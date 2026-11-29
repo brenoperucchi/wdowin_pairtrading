@@ -4,6 +4,9 @@ import pandas as pd
 from .black76 import black76_gamma
 from .mt5_prices import get_b3_expected_win_contract
 
+# MaxGamma/MinGamma so valem dentro desta banda em torno do WIN (ver calculate_gex_profile).
+EXTREME_BAND = 0.15
+
 def calculate_gex_profile(options_df, current_win, current_ibov, iv=0.20, expiry_days=27, r=0.1425, use_anchored_factor=True, ref_date=None):
     """
     Calcula o perfil GEX completo e gera as Magic Walls Walls.
@@ -216,58 +219,60 @@ def calculate_gex_profile(options_df, current_win, current_ibov, iv=0.20, expiry
         g_spot = float(_eval_curve(options_df, np.array([atm_win], dtype=float))[0])
         flip_price = float(min_wall_win if g_spot >= 0.0 else max_wall_win)
 
-    # MaxGamma: pico positivo real (local -> expandido -> acima do flip)
+    # MaxGamma/MinGamma so valem dentro de +-EXTREME_BAND do WIN. A curva larga pode ter picos de calls ou puts
+    # muito fora do preco (26/11/2026: MaxGamma em +34%, puxado por IBOVL240/L220) que nao servem de nivel
+    # operacional. Sem pico (interior da banda, nao a borda) o nivel fica indisponivel (nao entra na lista) em vez de inventado.
+    if gex_wide is not None:
+        band_mask = np.abs(prices_wide / current_win - 1.0) <= EXTREME_BAND
+        prices_band, gex_band = prices_wide[band_mask], gex_wide[band_mask]
+    else:
+        prices_band = gex_band = np.array([], dtype=float)
+
+    # MaxGamma: pico positivo real (local -> curva larga dentro da banda -> indisponivel)
+    max_gamma_price = max_gamma_val = None
     if float(np.max(gex_values)) > 0.0:
         max_gamma_idx = int(np.argmax(gex_values))
         max_gamma_price = float(prices[max_gamma_idx])
         max_gamma_val = float(gex_values[max_gamma_idx])
-    elif gex_wide is not None and float(np.max(gex_wide)) > 0.0:
-        max_wide_idx = int(np.argmax(gex_wide))
-        max_gamma_price = float(prices_wide[max_wide_idx])
-        max_gamma_val = float(gex_wide[max_wide_idx])
-    else:
-        above_mask = prices >= flip_price
-        sub_p = prices[above_mask] if np.any(above_mask) else prices
-        sub_g = gex_values[above_mask] if np.any(above_mask) else gex_values
-        sub_idx = int(np.argmax(sub_g))
-        max_gamma_price = float(sub_p[sub_idx])
-        max_gamma_val = float(sub_g[sub_idx])
+    elif gex_band.size and float(np.max(gex_band)) > 0.0:
+        max_band_idx = int(np.argmax(gex_band))
+        # Pico na borda da banda e curva ainda subindo: nao e pico, e o corte da janela.
+        if 0 < max_band_idx < gex_band.size - 1:
+            max_gamma_price = float(prices_band[max_band_idx])
+            max_gamma_val = float(gex_band[max_band_idx])
 
-    # MinGamma: vale negativo real (local -> expandido -> abaixo do MaxGamma)
+    # MinGamma: vale negativo real (local -> curva larga dentro da banda -> indisponivel)
+    min_gamma_price = min_gamma_val = None
     if float(np.min(gex_values)) < 0.0:
         min_gamma_idx = int(np.argmin(gex_values))
         min_gamma_price = float(prices[min_gamma_idx])
         min_gamma_val = float(gex_values[min_gamma_idx])
-    elif gex_wide is not None and float(np.min(gex_wide)) < 0.0:
-        min_wide_idx = int(np.argmin(gex_wide))
-        min_gamma_price = float(prices_wide[min_wide_idx])
-        min_gamma_val = float(gex_wide[min_wide_idx])
-    else:
-        below_mask = prices <= max_gamma_price
-        sub_p = prices[below_mask] if np.any(below_mask) else prices
-        sub_g = gex_values[below_mask] if np.any(below_mask) else gex_values
-        sub_idx = int(np.argmin(sub_g))
-        min_gamma_price = float(sub_p[sub_idx])
-        min_gamma_val = float(sub_g[sub_idx])
-    
+    elif gex_band.size and float(np.min(gex_band)) < 0.0:
+        min_band_idx = int(np.argmin(gex_band))
+        if 0 < min_band_idx < gex_band.size - 1:
+            min_gamma_price = float(prices_band[min_band_idx])
+            min_gamma_val = float(gex_band[min_band_idx])
+
     # Adicionar niveis especiais
-    walls.append({
-        "price": round(max_gamma_price, 3),
-        "type": "MaxGamma",
-        "color": "#00ff00",  # clGreen
-        "width": 3,
-        "style": 0,
-        "gex": max_gamma_val
-    })
-    
-    walls.append({
-        "price": round(min_gamma_price, 3),
-        "type": "MinGamma",
-        "color": "#ff0000",  # clRed
-        "width": 3,
-        "style": 0,
-        "gex": min_gamma_val
-    })
+    if max_gamma_price is not None:
+        walls.append({
+            "price": round(max_gamma_price, 3),
+            "type": "MaxGamma",
+            "color": "#00ff00",  # clGreen
+            "width": 3,
+            "style": 0,
+            "gex": max_gamma_val
+        })
+
+    if min_gamma_price is not None:
+        walls.append({
+            "price": round(min_gamma_price, 3),
+            "type": "MinGamma",
+            "color": "#ff0000",  # clRed
+            "width": 3,
+            "style": 0,
+            "gex": min_gamma_val
+        })
     
     walls.append({
         "price": round(flip_price, 3),
@@ -281,8 +286,8 @@ def calculate_gex_profile(options_df, current_win, current_ibov, iv=0.20, expiry
 
     annotate_wall_structure(walls, current_win, band_pct=0.045)
 
-    print(f"  MaxGamma:  {max_gamma_price:.1f}")
-    print(f"  MinGamma:  {min_gamma_price:.1f}")
+    print("  MaxGamma:  " + (f"{max_gamma_price:.1f}" if max_gamma_price is not None else f"indisponivel (sem pico positivo ate +-{EXTREME_BAND:.0%} do WIN)"))
+    print("  MinGamma:  " + (f"{min_gamma_price:.1f}" if min_gamma_price is not None else f"indisponivel (sem vale negativo ate +-{EXTREME_BAND:.0%} do WIN)"))
     print(f"  GammaFlip: {flip_price:.1f}")
     
     return walls
