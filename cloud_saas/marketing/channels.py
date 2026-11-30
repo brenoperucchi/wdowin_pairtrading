@@ -17,6 +17,12 @@ from typing import Any, Callable, Optional
 HttpFn = Callable[[str, str, Optional[dict]], dict]
 
 
+def is_permission_error(exc: "ChannelError") -> bool:
+    """Erro da Meta por falta de permissão ou token vencido (não some tentando de novo)."""
+    text = str(exc).lower()
+    return "permission" in text or "oauthexception 10:" in text or "oauthexception 200:" in text or "oauthexception 190:" in text
+
+
 class ChannelError(Exception):
     def __init__(self, code: str, message: str) -> None:
         self.code = code
@@ -87,6 +93,62 @@ class InstagramChannel:
         acct = self._call("GET", self._uid, {"fields": "id,username"})
         limit = self._call("GET", f"{self._uid}/content_publishing_limit", {"fields": "quota_usage,config"})
         return {"account": acct, "limit": limit}
+
+    # ── leitura: o que a conta já publicou e como foi (somente GET, nunca publica) ──
+    MEDIA_FIELDS = "id,caption,media_type,media_product_type,permalink,timestamp,like_count,comments_count"
+    INSIGHT_METRICS = ("reach", "views", "likes", "comments", "saved", "shares", "total_interactions")
+
+    def list_media(self, limit: int = 50, max_pages: int = 4) -> tuple[list[dict], bool]:
+        """Mídias da conta, da mais nova para a mais antiga. Devolve (itens, completa): `completa` é True quando
+        a listagem chegou ao fim; se o limite cortou antes, o que não veio pode apenas estar mais para trás."""
+        if not self.configured:
+            raise ChannelError("NOT_CONFIGURED", "token ou id da conta ausentes")
+        items: list[dict] = []
+        after = ""
+        for _ in range(max_pages):
+            params = {"fields": self.MEDIA_FIELDS, "limit": min(50, max(1, limit))}
+            if after:
+                params["after"] = after
+            page = self._call("GET", f"{self._uid}/media", params)
+            items.extend(page.get("data") or [])
+            paging = page.get("paging") or {}
+            after = (paging.get("cursors") or {}).get("after") or ""
+            if not paging.get("next") or not after:
+                return items[:limit], len(items) <= limit
+            if len(items) >= limit:
+                return items[:limit], False
+        return items[:limit], False
+
+    @staticmethod
+    def _insight_values(resp: dict) -> dict:
+        out: dict = {}
+        for m in resp.get("data") or []:
+            if "total_value" in m and isinstance(m["total_value"], dict):
+                out[m["name"]] = m["total_value"].get("value")
+            elif m.get("values"):
+                out[m["name"]] = m["values"][0].get("value")
+        return out
+
+    def media_insights(self, media_id: str) -> dict:
+        """Métricas de uma mídia. Nem toda métrica existe para todo tipo de mídia: se o pedido conjunto falha,
+        tenta uma a uma e guarda as que vierem. Falta de permissão sobe na hora (não adianta insistir)."""
+        try:
+            return self._insight_values(self._call("GET", f"{media_id}/insights", {"metric": ",".join(self.INSIGHT_METRICS)}))
+        except ChannelError as exc:
+            if is_permission_error(exc):
+                raise
+            last = exc
+        got: dict = {}
+        for metric in self.INSIGHT_METRICS:
+            try:
+                got.update(self._insight_values(self._call("GET", f"{media_id}/insights", {"metric": metric})))
+            except ChannelError as exc:
+                if is_permission_error(exc):
+                    raise
+                last = exc
+        if not got:
+            raise last
+        return got
 
     def publish(self, *, media_url: str, media_type: str, caption: str) -> str:
         if not self.configured:

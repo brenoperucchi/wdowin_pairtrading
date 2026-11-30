@@ -1930,7 +1930,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         )
         return {"ok": True, "user": _sanitize_user_public(updated, cfg.terms_version)}
 
-    register_marketing(app, cfg, auth_admin)
+    app.state.marketing_store = register_marketing(app, cfg, auth_admin)
 
     return app
 

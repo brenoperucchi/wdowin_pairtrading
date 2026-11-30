@@ -63,6 +63,20 @@ class MarketingStore:
                     detail TEXT NOT NULL DEFAULT '{}'
                 );
                 CREATE INDEX IF NOT EXISTS idx_events_post ON events(post_id);
+                CREATE TABLE IF NOT EXISTS remote_media (
+                    external_id TEXT PRIMARY KEY,
+                    channel TEXT NOT NULL DEFAULT 'instagram',
+                    media_type TEXT NOT NULL DEFAULT '',
+                    product_type TEXT NOT NULL DEFAULT '',
+                    permalink TEXT NOT NULL DEFAULT '',
+                    caption TEXT NOT NULL DEFAULT '',
+                    posted_at TEXT NOT NULL DEFAULT '',
+                    like_count INTEGER,
+                    comments_count INTEGER,
+                    metrics TEXT NOT NULL DEFAULT '{}',
+                    fetched_at TEXT NOT NULL,
+                    missing INTEGER NOT NULL DEFAULT 0
+                );
                 CREATE TABLE IF NOT EXISTS switches (
                     key TEXT PRIMARY KEY,
                     value TEXT NOT NULL
@@ -157,6 +171,67 @@ class MarketingStore:
         with self._lock:
             rows = self._conn.execute("SELECT status, COUNT(*) FROM posts GROUP BY status").fetchall()
         return {r[0]: int(r[1]) for r in rows}
+
+    def delete_post(self, post_id: str) -> None:
+        """Apaga o registro do post e a trilha dele (a mídia em disco é apagada por quem chama)."""
+        with self._lock:
+            self._conn.execute("DELETE FROM events WHERE post_id=?", (post_id,))
+            self._conn.execute("DELETE FROM posts WHERE id=?", (post_id,))
+            self._conn.commit()
+
+    # ── espelho do que a Meta tem (mídias e métricas lidas pela sincronização) ─
+    def upsert_remote(self, item: dict, metrics: Optional[dict] = None) -> None:
+        """Grava a mídia lida da Meta. `metrics=None` mantém as métricas já guardadas (insights indisponíveis agora)."""
+        with self._lock:
+            old = self._conn.execute("SELECT metrics FROM remote_media WHERE external_id=?", (item["external_id"],)).fetchone()
+            kept = old[0] if old else "{}"
+            self._conn.execute(
+                "INSERT INTO remote_media (external_id, channel, media_type, product_type, permalink, caption, posted_at,"
+                " like_count, comments_count, metrics, fetched_at, missing) VALUES (?,?,?,?,?,?,?,?,?,?,?,0)"
+                " ON CONFLICT(external_id) DO UPDATE SET media_type=excluded.media_type, product_type=excluded.product_type,"
+                " permalink=excluded.permalink, caption=excluded.caption, posted_at=excluded.posted_at,"
+                " like_count=excluded.like_count, comments_count=excluded.comments_count, metrics=excluded.metrics,"
+                " fetched_at=excluded.fetched_at, missing=0",
+                (
+                    item["external_id"], item.get("channel", "instagram"), item.get("media_type", ""),
+                    item.get("product_type", ""), item.get("permalink", ""), item.get("caption", ""),
+                    item.get("posted_at", ""), item.get("like_count"), item.get("comments_count"),
+                    json.dumps(metrics, ensure_ascii=False) if metrics is not None else kept, _now(),
+                ),
+            )
+            self._conn.commit()
+
+    def mark_missing(self, channel: str, seen_ids: list[str], newer_than: str) -> int:
+        """Marca como removidas as mídias que a listagem completa não trouxe mais.
+
+        Só vale para as postadas desde `newer_than` (a mais antiga que a listagem alcançou): o que é mais velho
+        pode simplesmente estar além da página lida.
+        """
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT external_id FROM remote_media WHERE channel=? AND missing=0 AND posted_at>=?", (channel, newer_than)
+            ).fetchall()
+            gone = [r[0] for r in rows if r[0] not in set(seen_ids)]
+            for ext in gone:
+                self._conn.execute("UPDATE remote_media SET missing=1 WHERE external_id=?", (ext,))
+            self._conn.commit()
+        return len(gone)
+
+    def list_remote(self, channel: str = "instagram") -> list[dict]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM remote_media WHERE channel=? ORDER BY posted_at DESC", (channel,)
+            ).fetchall()
+        out = []
+        for r in rows:
+            d = dict(r)
+            try:
+                d["metrics"] = json.loads(d.get("metrics") or "{}")
+            except ValueError:
+                d["metrics"] = {}
+            d["missing"] = bool(d["missing"])
+            out.append(d)
+        return out
 
     # ── eventos e chave geral ──────────────────────────────────────────────
     def add_event(self, post_id: str, actor: str, action: str, detail: Optional[dict] = None) -> None:

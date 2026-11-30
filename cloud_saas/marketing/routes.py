@@ -20,7 +20,7 @@ from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from cloud_saas.marketing.channels import ChannelError, InstagramChannel
+from cloud_saas.marketing.channels import ChannelError, InstagramChannel, is_permission_error
 from cloud_saas.marketing.store import MarketingStore
 
 DISCLAIMER = "Conteúdo educacional. Sem recomendação de investimento."
@@ -54,6 +54,10 @@ class PublishBody(BaseModel):
 
 class SwitchBody(BaseModel):
     enabled: bool
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
 
 def _problem(status: int, code: str, detail: str):
@@ -124,6 +128,10 @@ def register_marketing(
         )
         return out
 
+    def _remote_view(r: dict) -> dict:
+        return {k: r[k] for k in ("external_id", "media_type", "product_type", "permalink", "caption", "posted_at",
+                                  "like_count", "comments_count", "metrics", "fetched_at", "missing")}
+
     def _need(post_id: str) -> dict:
         post = store.get_post(post_id)
         if not post:
@@ -181,7 +189,93 @@ def register_marketing(
 
     @router.get("/posts")
     def list_posts(status: str = "", channel: str = "", limit: int = 100, _user: dict = Depends(auth_admin)):
-        return {"ok": True, "posts": [_view(p) for p in store.list_posts(status=status, channel=channel, limit=limit)]}
+        remote = {r["external_id"]: r for r in store.list_remote()}
+        out = []
+        for p in store.list_posts(status=status, channel=channel, limit=limit):
+            v = _view(p)
+            r = remote.get(p.get("external_id") or "")
+            v["remote"] = _remote_view(r) if r else None
+            out.append(v)
+        return {"ok": True, "posts": out}
+
+    @router.get("/remote")
+    def list_remote(_user: dict = Depends(auth_admin)):
+        """Mídias da conta na Meta que NÃO vieram do nosso sistema (postadas no app ou antes da automação)."""
+        ours = {p["external_id"] for p in store.list_posts(limit=500) if p.get("external_id")}
+        return {
+            "ok": True,
+            "external": [_remote_view(r) for r in store.list_remote() if r["external_id"] not in ours],
+            "last_sync": store.get_switch("last_sync", ""),
+            "last_sync_error": store.get_switch("last_sync_error", ""),
+        }
+
+    @router.post("/sync")
+    def sync(limit: int = 50, user: dict = Depends(human_admin)):
+        """Lê da Meta as mídias da conta e as métricas de cada uma. Só leitura: nunca publica nem altera nada lá."""
+        ch = _channels().get("instagram")
+        if ch is None or not ch.configured:
+            _problem(409, "NOT_CONFIGURED", "O Instagram não está configurado no servidor.")
+        limit = max(1, min(int(limit), 100))
+        try:
+            items, _ = ch.list_media(limit)
+        except ChannelError as exc:
+            store.set_switch("last_sync_error", str(exc))
+            _problem(502, "META_PERMISSION" if is_permission_error(exc) else "CHANNEL_ERROR", str(exc))
+        insights_error = ""
+        with_metrics = 0
+        for it in items:
+            metrics = None
+            if not insights_error:
+                try:
+                    metrics = ch.media_insights(str(it["id"]))
+                    with_metrics += 1
+                except ChannelError as exc:
+                    # Sem permissão de insights: guarda curtidas e comentários (vêm no próprio item) e não insiste.
+                    # Falha pontual (ex.: mídia sem métricas) não para a sincronização: segue para a próxima.
+                    if is_permission_error(exc):
+                        insights_error = str(exc)
+            store.upsert_remote(
+                {
+                    "external_id": str(it["id"]), "media_type": it.get("media_type", ""),
+                    "product_type": it.get("media_product_type", ""), "permalink": it.get("permalink", ""),
+                    "caption": it.get("caption", ""), "posted_at": it.get("timestamp", ""),
+                    "like_count": it.get("like_count"), "comments_count": it.get("comments_count"),
+                },
+                metrics,
+            )
+        gone = 0
+        stamps = sorted(it.get("timestamp", "") for it in items if it.get("timestamp"))
+        if stamps:
+            gone = store.mark_missing("instagram", [str(it["id"]) for it in items], stamps[0])
+        store.set_switch("last_sync", _now_iso())
+        store.set_switch("last_sync_error", insights_error)
+        store.add_event("-", _actor(user), "sync", {"media": len(items), "with_metrics": with_metrics, "missing": gone})
+        return {"ok": True, "synced": len(items), "with_metrics": with_metrics, "removed_on_instagram": gone, "insights_error": insights_error}
+
+    @router.delete("/posts/{post_id}")
+    def delete_post(post_id: str, user: dict = Depends(human_admin)):
+        post = _need(post_id)
+        if post["status"] in ("published", "publishing"):
+            _problem(
+                409, "PUBLISHED_CANNOT_DELETE",
+                "A Meta não deixa apagar post pela API. Apague no app do Instagram; a próxima sincronização marca como removido aqui.",
+            )
+        if post["status"] == "approved":
+            _problem(409, "WITHDRAW_FIRST", "Tire o post da fila antes de apagá-lo.")
+        _remove_file(post.get("media_path") or "")
+        store.delete_post(post_id)
+        store.add_event("-", _actor(user), "post_deleted", {"id": post_id, "asset": post["asset"], "ref_date": post["ref_date"], "status": post["status"]})
+        return {"ok": True}
+
+    @router.post("/posts/{post_id}/withdraw")
+    def withdraw(post_id: str, user: dict = Depends(human_admin)):
+        """Tira da fila um post aprovado que ainda não foi publicado: volta a rascunho, sem perder legenda nem mídia."""
+        post = _need(post_id)
+        if post["status"] != "approved":
+            _problem(409, "NOT_APPROVED", "Só um post aprovado e ainda não publicado pode sair da fila.")
+        post = store.update_post(post_id, status="draft", approved_by="", approved_at="")
+        store.add_event(post_id, _actor(user), "withdrawn")
+        return {"ok": True, "post": _view(post)}
 
     @router.post("/posts")
     def create_post(body: CreatePostBody, user: dict = Depends(auth_admin)):
