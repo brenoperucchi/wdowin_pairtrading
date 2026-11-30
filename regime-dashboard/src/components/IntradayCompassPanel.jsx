@@ -45,6 +45,13 @@ const IconFullscreen = ({ exit = false }) => (
     </svg>
 );
 
+const IconReset = () => (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M3 12a9 9 0 1 0 3-6.7" />
+        <polyline points="3 4 3 9 8 9" />
+    </svg>
+);
+
 const IconChevLeft = () => (
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <polyline points="15 18 9 12 15 6" />
@@ -2140,6 +2147,19 @@ function FluxoRealAsgChart({
         || (!useM1Active && (viewMode === "CUSTOM" || rightGapPx !== 28))
         || (useM1Active && viewMode === "CUSTOM");
 
+    const resetZoom = () => {
+        setPriceAutoScale(true);
+        setYZoomFactor(1.0);
+        setPriceYOffset(0);
+        setFlowAutoScale(true);
+        setFlowYZoom(1.0);
+        setFlowYOffset(0);
+        setRightGapPx(28);
+        setPanOffsetRight(0);
+        setViewMode(useM1Active ? "M1_WINDOW" : "HOJE");
+        if (useM1Active) setVisibleCount(m1WinSize);
+    };
+
     const m1FirstTime = series[0]?.time ? String(series[0].time).slice(0, 5) : "09:00";
     const m1LastTime = series[series.length - 1]?.time ? String(series[series.length - 1].time).slice(0, 5) : "18:30";
 
@@ -2192,6 +2212,37 @@ function FluxoRealAsgChart({
             >
                 <IconFullscreen exit={isFull} />
             </button>
+
+            {/* Resetar zoom: ícone dentro do gráfico, ao lado da tela cheia. Só aparece quando o zoom ou a escala foram alterados. */}
+            {showResetZoomBtn && (
+                <button
+                    type="button"
+                    data-testid="chart-reset-btn"
+                    onClick={resetZoom}
+                    aria-label="Resetar zoom"
+                    title="Resetar zoom: restaurar escala automática e zoom padrão"
+                    style={{
+                        position: "absolute",
+                        top: (viewport.chromeH || 56) + 6,
+                        right: 8 + 32 + 6,
+                        zIndex: 5,
+                        width: 32,
+                        height: 28,
+                        padding: 0,
+                        display: "inline-flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        cursor: "pointer",
+                        color: "#7dd3fc",
+                        background: "rgba(22,28,40,0.96)",
+                        border: "1px solid #7dd3fc",
+                        borderRadius: 5,
+                        boxShadow: "0 1px 6px rgba(0,0,0,0.55)",
+                    }}
+                >
+                    <IconReset />
+                </button>
+            )}
 
             {/* ── Barra Superior Unificada Ink Azul ── */}
             <div
@@ -2460,28 +2511,6 @@ function FluxoRealAsgChart({
                             );
                         })()}
                     </div>
-
-                    {showResetZoomBtn && (
-                        <button
-                            type="button"
-                            className="mw-btn mw-btn-secondary"
-                            onClick={() => {
-                                setPriceAutoScale(true);
-                                setYZoomFactor(1.0);
-                                setPriceYOffset(0);
-                                setFlowAutoScale(true);
-                                setFlowYZoom(1.0);
-                                setFlowYOffset(0);
-                                setRightGapPx(28);
-                                setPanOffsetRight(0);
-                                setViewMode(useM1Active ? "M1_WINDOW" : "HOJE");
-                                if (useM1Active) setVisibleCount(m1WinSize);
-                            }}
-                            title="Restaurar escala automática e zoom padrão"
-                        >
-                            Resetar zoom
-                        </button>
-                    )}
 
                     {capitalDrawerInfo && (
                         <button
