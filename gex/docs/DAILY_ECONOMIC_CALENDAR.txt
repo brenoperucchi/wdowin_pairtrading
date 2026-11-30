@@ -1,20 +1,8 @@
 ============================================================
-  CALENDARIO ECONOMICO (BRASIL & EUA) - 27/11/2026
+  CALENDARIO ECONOMICO (BRASIL & EUA) - 30/11/2026
   Fuso Horario: Brasilia (GMT-3) | Fonte: Investing.com
 ============================================================
 
- [!] ALTO IMPACTO (Volatilidade Maxima / Foco Operacional):
-   - [08:00] [BRL] IGP-M (Mensal) (Nov) [Prev: 1,47% | Proj: 0,90%]
-   - [09:00] [BRL] Taxa de Desemprego no Brasil (Oct) [Prev: 5,2% | Proj: 5,1%]
-   - [18:30] [USD] Balanço Patrimonial do Federal Reserve [Prev: 6.741B]
-
- [*] MEDIO IMPACTO:
-   - [08:30] [BRL] Empréstimos Bancários (Mensal) (Oct) [Prev: 0,4%]
-   - [10:30] [USD] Balança Comercial de Bens (Oct) [Prev: -135,08B | Proj: -135,90B]
-   - [10:30] [USD] Nível de Estoques do Varejo excluindo Automóveis (Oct) [Prev: 0,5%]
-
- [-] BAIXO IMPACTO / CFTC:
-   - [10:30] [USD] Estoques no Atacado (Mensal) (Oct) [Prev: 0,7% | Proj: 0,5%]
-   - [18:30] [USD] Saldos de reservas com bancos do Federal Reserve [Prev: 3,001T]
+ [-] Nenhum evento economico (USD/BRL) agendado para hoje.
 
 ============================================================
