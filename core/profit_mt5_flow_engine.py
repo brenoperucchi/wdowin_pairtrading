@@ -1364,42 +1364,55 @@ class ProfitMt5FlowEngine:
         self._rtd_ckpt_loaded_date = ""
         self._rtd_ckpt_saved_ts = 0.0
 
-    def _detect_mt5_contracts(self):
-        if not self.win_state.active_contract:
-            syms_w = mt5.symbols_get("WIN*") or []
-            best_w, best_score = "WINZ26", (-1, -1)
-            for s in syms_w:
-                if re.match(r"^WIN[A-Z]\d{2}$", s.name):
-                    mt5.symbol_select(s.name, True)
-                    deals = int(getattr(s, "session_deals", 0))
-                    d1_vol = 0
-                    if deals == 0:
-                        r = mt5.copy_rates_from_pos(s.name, mt5.TIMEFRAME_D1, 0, 1)
-                        if r is not None and len(r) > 0:
-                            d1_vol = int(r[0]["tick_volume"])
-                    score = (deals, d1_vol)
-                    if score > best_score and score != (0, 0):
-                        best_score = score
-                        best_w = s.name
-            self.win_state.active_contract = best_w
+    @staticmethod
+    def _best_liquid_contract(pattern: str, prefix: str):
+        """Contrato de maior liquidez do dia (negócios, depois volume D1). Devolve "" se ninguém tem liquidez."""
+        syms = mt5.symbols_get(prefix + "*") or []
+        best, best_score = "", (-1, -1)
+        for s in syms:
+            if re.match(pattern, s.name):
+                mt5.symbol_select(s.name, True)
+                deals = int(getattr(s, "session_deals", 0))
+                d1_vol = 0
+                if deals == 0:
+                    r = mt5.copy_rates_from_pos(s.name, mt5.TIMEFRAME_D1, 0, 1)
+                    if r is not None and len(r) > 0:
+                        d1_vol = int(r[0]["tick_volume"])
+                score = (deals, d1_vol)
+                if score > best_score and score != (0, 0):
+                    best_score = score
+                    best = s.name
+        return best
 
-        if not self.wdo_state.active_contract:
-            syms_d = mt5.symbols_get("WDO*") or []
-            best_d, best_score = "WDOX26", (-1, -1)
-            for s in syms_d:
-                if re.match(r"^WDO[A-Z]\d{2}$", s.name):
-                    mt5.symbol_select(s.name, True)
-                    deals = int(getattr(s, "session_deals", 0))
-                    d1_vol = 0
-                    if deals == 0:
-                        r = mt5.copy_rates_from_pos(s.name, mt5.TIMEFRAME_D1, 0, 1)
-                        if r is not None and len(r) > 0:
-                            d1_vol = int(r[0]["tick_volume"])
-                    score = (deals, d1_vol)
-                    if score > best_score and score != (0, 0):
-                        best_score = score
-                        best_d = s.name
-            self.wdo_state.active_contract = best_d
+    @staticmethod
+    def _expected_wdo_contract() -> str:
+        """Contrato WDO do calendário oficial da B3 para hoje (rola no último dia útil do mês), se o MT5 o conhece."""
+        try:
+            from gex.engine.mt5_prices import get_b3_expected_wdo_contract
+            expected, _ = get_b3_expected_wdo_contract(datetime.now().date())
+            if expected and mt5.symbol_info(expected) is not None:
+                mt5.symbol_select(expected, True)
+                return expected
+        except Exception:
+            pass
+        return ""
+
+    def _detect_mt5_contracts(self):
+        # Refaz a escolha uma vez por dia por ativo: um servidor ligado desde a sexta continuava no contrato que
+        # vence na segunda (30/11/2026: WDOZ26 em vez de WDOF27). O dia só conta como feito quando a escolha
+        # achou um contrato; antes da abertura, sem negócios, mantém o atual e tenta de novo no próximo ciclo.
+        today = datetime.now().strftime("%Y-%m-%d")
+        days = self.__dict__.setdefault("_contracts_day", {})
+        for key, state, prefix, default in (("WIN", self.win_state, "WIN", "WINZ26"), ("WDO", self.wdo_state, "WDO", "WDOX26")):
+            if state.active_contract and days.get(key) == today:
+                continue
+            pick = ""
+            if key == "WDO":
+                pick = self._expected_wdo_contract()
+            pick = pick or self._best_liquid_contract(rf"^{prefix}[A-Z]\d{{2}}$", prefix)
+            if pick:
+                days[key] = today
+            state.active_contract = pick or state.active_contract or default
 
     def _rtd_checkpoint_path(self, today_iso: str) -> str:
         cache_dir = os.path.join(PROJECT_ROOT, "data", "processed")

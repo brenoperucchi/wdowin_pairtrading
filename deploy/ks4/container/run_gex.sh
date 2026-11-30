@@ -22,7 +22,9 @@ for mod in gex.engine.main gex.engine.main_dol; do
 done
 D="${EXP:8:2}-${EXP:5:2}-${EXP:0:4}"
 CSV="gex/data/Posições em aberto-$D.csv"
-if [ -f "$CSV" ] && [ "$(stat -c %s "$CSV")" -gt 1000000 ]; then
+if [ "$rc" -ne 0 ]; then
+  echo "GEX: algum modulo falhou (rc=$rc); o dia NAO foi marcado como concluido e o timer tenta de novo."
+elif [ -f "$CSV" ] && [ "$(stat -c %s "$CSV")" -gt 1000000 ]; then
   touch "$MARK"; echo "GEX: OI de $EXP completo, dia concluido"
 else
   echo "GEX: OI de $EXP ainda incompleto na B3; walls calculadas com o ultimo arquivo local. Nova tentativa pelo timer."
