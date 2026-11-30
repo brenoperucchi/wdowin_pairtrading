@@ -99,7 +99,13 @@ test("ações seguem a regra do servidor: publicado não apaga, aprovado sai da 
     assert.equal(mk("approved").withdraw, true);
     assert.match(mk("approved").removeBlockedReason, /fila/);
     assert.equal(mk("published").remove, false);
-    assert.match(mk("published").removeBlockedReason, /app do Instagram/);
+    assert.equal(mk("published", { external_id: "m1" }).removeOnInstagram, true);
+    assert.equal(mk("published", { external_id: "" }).removeOnInstagram, false);
+    assert.match(mk("published", { external_id: "" }).removeBlockedReason, /app do Instagram/);
+    assert.equal(mk("published", { external_id: "m1", remote: remote({ missing: true }) }).removeOnInstagram, false);
+    assert.equal(mk("draft").removeOnInstagram, false);
+    assert.equal(mk("approved").removeOnInstagram, false);
+    assert.match(mk("publishing").removeBlockedReason, /publicada agora/);
     assert.equal(mk("draft").withdraw, false);
     assert.equal(mk("published", { remote: remote() }).openInstagram, true);
     assert.equal(mk("published", { remote: remote({ missing: true }) }).openInstagram, false);

@@ -201,6 +201,16 @@ class MarketingStore:
             )
             self._conn.commit()
 
+    def mark_remote_removed(self, external_id: str, channel: str = "instagram") -> None:
+        """Marca a mídia como removida no canal (cria o registro se a sincronização ainda não a tinha visto)."""
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO remote_media (external_id, channel, fetched_at, missing) VALUES (?,?,?,1)"
+                " ON CONFLICT(external_id) DO UPDATE SET missing=1",
+                (external_id, channel, _now()),
+            )
+            self._conn.commit()
+
     def mark_missing(self, channel: str, seen_ids: list[str], newer_than: str) -> int:
         """Marca como removidas as mídias que a listagem completa não trouxe mais.
 

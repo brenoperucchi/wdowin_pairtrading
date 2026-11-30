@@ -142,12 +142,16 @@ export function rowActions(row) {
         openStudio: Boolean(studioLink(row)),
         withdraw: status === "approved",
         remove: ["draft", "rejected", "failed"].includes(status),
+        // Publicado e ainda no ar: apaga do Instagram pela API (irreversível; o registro do post fica aqui).
+        removeOnInstagram: status === "published" && row.status !== "removed" && Boolean(p?.external_id),
         removeBlockedReason:
-            status === "published" || status === "publishing"
-                ? "A Meta não deixa apagar pela API. Apague no app do Instagram: a próxima atualização marca como removida aqui."
+            status === "publishing"
+                ? "Está sendo publicada agora. Espere terminar."
                 : status === "approved"
                     ? "Tire da fila antes de apagar."
-                    : "",
+                    : status === "published" && row.status !== "removed" && !p?.external_id
+                        ? "Esta publicação não tem o id do Instagram: apague no app do Instagram."
+                        : "",
     };
 }
 

@@ -44,6 +44,11 @@ const TEXT = {
     withdraw: "Tirar da fila",
     withdrawn: "Publicação tirada da fila: voltou para rascunho.",
     remove: "Apagar",
+    removeOnInstagram: "Apagar do Instagram",
+    confirmRemoveOnInstagram: "Confirmar: apagar do Instagram",
+    removeOnInstagramWarning: "Isto apaga a publicação do Instagram e não tem volta. O registro continua aqui, como removida.",
+    removedOnInstagram: "Publicação apagada do Instagram.",
+    removedDryRun: "Simulação: nada foi apagado no Instagram.",
     confirmRemove: "Confirmar apagar",
     cancel: "Cancelar",
     removed: "Publicação apagada.",
@@ -116,7 +121,7 @@ function MediaPreview({ postId }) {
     return <img src={src} alt={TEXT.preview} data-testid={`publication-media-${postId}`} style={{ width: 180, maxWidth: "100%", borderRadius: 8, border: "1px solid var(--mw-hairline-strong)" }} />;
 }
 
-function Details({ row, version, busy, onWithdraw, onRemove }) {
+function Details({ row, version, busy, onWithdraw, onRemove, onRemoveOnInstagram }) {
     const post = row.post;
     const postId = post?.id;
     const actions = rowActions(row);
@@ -189,6 +194,16 @@ function Details({ row, version, busy, onWithdraw, onRemove }) {
                             <button type="button" className="mw-btn mw-btn-secondary" data-testid={`publication-delete-cancel-${post.id}`} disabled={busy} onClick={() => setConfirming(false)}>{TEXT.cancel}</button>
                         </>
                     )}
+                    {actions.removeOnInstagram && !confirming && (
+                        <button type="button" className="mw-btn mw-btn-secondary" style={{ color: "var(--mw-neg)" }} data-testid={`publication-delete-instagram-${post.id}`} disabled={busy} onClick={() => setConfirming(true)}>{TEXT.removeOnInstagram}</button>
+                    )}
+                    {actions.removeOnInstagram && confirming && (
+                        <>
+                            <button type="button" className="mw-btn mw-btn-primary" style={{ background: "var(--mw-neg)" }} data-testid={`publication-delete-instagram-confirm-${post.id}`} disabled={busy} onClick={() => onRemoveOnInstagram(post.id)}>{TEXT.confirmRemoveOnInstagram}</button>
+                            <button type="button" className="mw-btn mw-btn-secondary" data-testid={`publication-delete-cancel-${post.id}`} disabled={busy} onClick={() => setConfirming(false)}>{TEXT.cancel}</button>
+                            <span data-testid={`publication-delete-instagram-warning-${post.id}`} style={{ fontSize: 12, color: "var(--mw-neg)", flexBasis: "100%" }}>{TEXT.removeOnInstagramWarning}</span>
+                        </>
+                    )}
                     {actions.removeBlockedReason && (
                         <span data-testid={`publication-delete-blocked-${post.id}`} style={{ fontSize: 12, color: "var(--mw-text-3)", flexBasis: "100%" }}>{actions.removeBlockedReason}</span>
                     )}
@@ -249,15 +264,16 @@ export default function AdminPublications() {
         setBusy(true);
         setMessage("");
         let ok = false;
+        let result = null;
         try {
-            await fn();
+            result = await fn();
             ok = true;
         } catch (e) {
             setError(`${TEXT.actionError}: ${e.message}`);
         }
         try {
             await load();
-            if (ok) { setError(""); setMessage(okMessage); }
+            if (ok) { setError(""); setMessage(typeof okMessage === "function" ? okMessage(result) : okMessage); }
         } catch (e) {
             setError(`${TEXT.loadError}: ${e.message}`);
         }
@@ -287,6 +303,8 @@ export default function AdminPublications() {
     };
 
     const withdraw = (id) => act(() => call(`/posts/${id}/withdraw`, { method: "POST" }), TEXT.withdrawn);
+    const removeOnInstagram = (id) =>
+        act(() => call(`/posts/${id}?confirm=true`, { method: "DELETE" }), (r) => (r?.dry_run ? TEXT.removedDryRun : TEXT.removedOnInstagram));
     const remove = async (id) => {
         const ok = await act(() => call(`/posts/${id}`, { method: "DELETE" }), TEXT.removed);
         if (ok) writeParams({ post: "" });
@@ -396,7 +414,7 @@ export default function AdminPublications() {
                                             {open && (
                                                 <tr>
                                                     <td colSpan={colSpan} style={{ ...td, background: "var(--mw-bg)" }}>
-                                                        <Details key={row.key} row={row} version={version} busy={busy} onWithdraw={withdraw} onRemove={remove} />
+                                                        <Details key={row.key} row={row} version={version} busy={busy} onWithdraw={withdraw} onRemove={remove} onRemoveOnInstagram={removeOnInstagram} />
                                                     </td>
                                                 </tr>
                                             )}

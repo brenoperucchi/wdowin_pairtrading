@@ -80,8 +80,8 @@ class InstagramChannel:
         url = f"{self._base}/{path}"
         payload = dict(data or {}, access_token=self._token)
         try:
-            if method == "GET":
-                return self._http("GET", url + "?" + urllib.parse.urlencode(payload), None)
+            if method in ("GET", "DELETE"):
+                return self._http(method, url + "?" + urllib.parse.urlencode(payload), None)
             return self._http("POST", url, payload)
         except ChannelError as exc:
             raise ChannelError(exc.code, self._scrub(str(exc))) from None
@@ -149,6 +149,18 @@ class InstagramChannel:
         if not got:
             raise last
         return got
+
+    def delete_media(self, media_id: str) -> None:
+        """Apaga uma mídia da conta (DELETE /{ig-media-id}, API do Instagram com login do Facebook).
+
+        Irreversível. Pede as permissões instagram_basic e instagram_manage_contents. Vale para post fora de anúncio,
+        Reels, Stories e carrossel inteiro. Quem chama exige confirmação explícita antes.
+        """
+        if not self.configured:
+            raise ChannelError("NOT_CONFIGURED", "token ou id da conta ausentes")
+        resp = self._call("DELETE", str(media_id))
+        if not resp.get("success"):
+            raise ChannelError("DELETE_FAILED", "a Meta não confirmou a exclusão")
 
     def publish(self, *, media_url: str, media_type: str, caption: str) -> str:
         if not self.configured:

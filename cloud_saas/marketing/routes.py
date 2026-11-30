@@ -252,14 +252,39 @@ def register_marketing(
         store.add_event("-", _actor(user), "sync", {"media": len(items), "with_metrics": with_metrics, "missing": gone})
         return {"ok": True, "synced": len(items), "with_metrics": with_metrics, "removed_on_instagram": gone, "insights_error": insights_error}
 
+    def _delete_on_instagram(post: dict, actor: str) -> dict:
+        """Apaga o post publicado no Instagram (irreversível). Em simulação só registra o evento."""
+        ext = str(post.get("external_id") or "")
+        if not ext:
+            _problem(409, "NO_EXTERNAL_ID", "Este post não tem o id do Instagram: apague no app.")
+        channel = _channels().get(post["channel"])
+        if channel is None or not channel.configured:
+            _problem(409, "CHANNEL_NOT_CONFIGURED", "O canal não está configurado no servidor.")
+        remote = next((r for r in store.list_remote() if r["external_id"] == ext), None)
+        if remote and remote["missing"]:
+            _problem(409, "ALREADY_REMOVED", "Esta publicação já foi removida do Instagram.")
+        if not _live():
+            store.add_event(post["id"], actor, "dry_run_delete", {"external_id": ext})
+            return {"ok": True, "dry_run": True}
+        try:
+            channel.delete_media(ext)
+        except ChannelError as exc:
+            store.add_event(post["id"], actor, "delete_failed", {"code": exc.code, "error": str(exc)[:400]})
+            _problem(502, "META_PERMISSION" if is_permission_error(exc) else "CHANNEL_ERROR", str(exc))
+        store.mark_remote_removed(ext)
+        store.add_event(post["id"], actor, "deleted_on_instagram", {"external_id": ext})
+        return {"ok": True, "removed": True}
+
     @router.delete("/posts/{post_id}")
-    def delete_post(post_id: str, user: dict = Depends(human_admin)):
+    def delete_post(post_id: str, confirm: bool = False, user: dict = Depends(human_admin)):
         post = _need(post_id)
-        if post["status"] in ("published", "publishing"):
-            _problem(
-                409, "PUBLISHED_CANNOT_DELETE",
-                "A Meta não deixa apagar post pela API. Apague no app do Instagram; a próxima sincronização marca como removido aqui.",
-            )
+        if post["status"] == "publishing":
+            _problem(409, "PUBLISHING_NOW", "O post está sendo publicado agora. Espere terminar.")
+        if post["status"] == "published":
+            # Apagar do Instagram é irreversível: pede confirmação explícita e mantém o registro do post.
+            if not confirm:
+                _problem(400, "CONFIRM_REQUIRED", "Apagar do Instagram não tem volta. Confirme com confirm=true.")
+            return _delete_on_instagram(post, _actor(user))
         if post["status"] == "approved":
             _problem(409, "WITHDRAW_FIRST", "Tire o post da fila antes de apagá-lo.")
         _remove_file(post.get("media_path") or "")
