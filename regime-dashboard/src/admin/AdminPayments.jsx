@@ -42,10 +42,19 @@ const TEXT = {
 };
 
 const card = { background: "var(--mw-card)", border: "1px solid var(--mw-hairline)", borderRadius: 10, padding: 14 };
+const toolbar = { display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-end" };
+const fieldLabel = { display: "grid", gap: 4, fontSize: 12, color: "var(--mw-text-3)", fontWeight: 600 };
 const th = { textAlign: "left", fontSize: 12, color: "var(--mw-text-3)", fontWeight: 600, padding: "6px 8px", whiteSpace: "nowrap" };
 const td = { padding: "8px", fontSize: 13, borderTop: "1px solid var(--mw-hairline)", verticalAlign: "middle" };
-const input = { height: 32, padding: "0 10px", borderRadius: 6, border: "1px solid var(--mw-hairline-strong)", background: "var(--mw-bg)", color: "var(--mw-text-1)", fontSize: 13 };
+const input = { height: 34, boxSizing: "border-box", padding: "0 10px", borderRadius: 6, border: "1px solid var(--mw-hairline-strong)", background: "var(--mw-bg)", color: "var(--mw-text-1)", fontSize: 13 };
 const TONE = { ok: "var(--mw-pos)", warn: "var(--mw-flip)", neg: "var(--mw-neg)", info: "var(--mw-accent)", muted: "var(--mw-text-3)" };
+
+// Contagem ao lado do nome da opção (só para as situações que o servidor conta).
+function countSuffix(filter, counts, summary) {
+    if (filter === "all") return ` (${summary.total ?? 0})`;
+    if (filter === "not_paying") return ` (${summary.not_paying ?? 0})`;
+    return ` (${counts[filter] ?? 0})`;
+}
 
 function Badge({ tone, children, testId }) {
     const color = TONE[tone] || TONE.muted;
@@ -236,21 +245,27 @@ export default function AdminPayments() {
 
                 {tab === "customers" && (
                     <section style={{ ...card, display: "grid", gap: 10 }}>
-                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-                            {STATUS_FILTERS.map((s) => (
-                                <Chip key={s} testId={`filter-${s}`} active={status === s} onClick={() => goStatus(s)}>
-                                    {FILTER_LABEL[s]}{s !== "all" && s !== "not_paying" && summary ? ` (${counts[s] ?? 0})` : ""}
-                                </Chip>
-                            ))}
-                            <input
-                                type="search"
-                                data-testid="payments-search"
-                                aria-label={TEXT.search}
-                                placeholder={TEXT.search}
-                                value={search}
-                                onChange={(e) => setSearch(e.target.value)}
-                                style={{ ...input, marginLeft: "auto", minWidth: 220 }}
-                            />
+                        <div style={toolbar}>
+                            <label style={fieldLabel}>
+                                Situação
+                                <select data-testid="payments-status-select" value={status} onChange={(e) => goStatus(e.target.value)} style={{ ...input, minWidth: 190 }}>
+                                    {STATUS_FILTERS.map((f) => (
+                                        <option key={f} value={f}>{FILTER_LABEL[f]}{summary ? countSuffix(f, counts, summary) : ""}</option>
+                                    ))}
+                                </select>
+                            </label>
+                            <label style={{ ...fieldLabel, flex: 1, minWidth: 220 }}>
+                                Busca
+                                <input
+                                    type="search"
+                                    data-testid="payments-search"
+                                    aria-label={TEXT.search}
+                                    placeholder={TEXT.search}
+                                    value={search}
+                                    onChange={(e) => setSearch(e.target.value)}
+                                    style={{ ...input, width: "100%" }}
+                                />
+                            </label>
                         </div>
 
                         <div style={{ overflowX: "auto" }}>
@@ -304,12 +319,13 @@ export default function AdminPayments() {
 
                 {tab === "events" && (
                     <section style={{ ...card, display: "grid", gap: 10 }}>
-                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                            {EVENT_FILTERS.map((f) => (
-                                <Chip key={f} testId={`event-filter-${f}`} active={eventFilter === f} onClick={() => goEvents(f)}>
-                                    {f === "all" ? "Todos" : eventStatus(f).label}
-                                </Chip>
-                            ))}
+                        <div style={toolbar}>
+                            <label style={fieldLabel}>
+                                Situação do aviso
+                                <select data-testid="event-status-select" value={eventFilter} onChange={(e) => goEvents(e.target.value)} style={{ ...input, minWidth: 190 }}>
+                                    {EVENT_FILTERS.map((f) => <option key={f} value={f}>{f === "all" ? "Todos" : eventStatus(f).label}</option>)}
+                                </select>
+                            </label>
                         </div>
                         {eventUser > 0 && (
                             <div data-testid="events-user-filter" style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
