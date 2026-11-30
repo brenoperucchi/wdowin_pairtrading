@@ -858,10 +858,9 @@ export function CardHeaderAndKpis({
         : "—";
     const netIsNeg = summary.netPts < 0;
     const netValCol = summary.totalSignals === 0 ? INK.text2 : (netIsNeg ? INK.neg : INK.pos);
-    // Os dois números juntos: o teto (soma dos melhores pontos) e o que sobra saindo no sinal oposto.
     const netSubTxt = summary.totalSignals === 0
         ? "Aguardando sinais"
-        : `Revertendo no sinal oposto: ${formatPtsLabel(summary.reverseNetPts, isWdo)}`;
+        : `Soma das ${summary.totalSignals} operações`;
 
     const dateLabel = dateInfo.weekday ? `${dateInfo.weekday}, ${dateInfo.short}` : dateInfo.short;
     // protegido = andou o mínimo a favor antes do stop; sinal sem desfecho (ex.: entrou na última barra) é outra coisa
@@ -1013,14 +1012,12 @@ export function SignalListSection({
         isWdo ? 10 : 200,
         summary.bestSignal?.mfePts || 0,
         ...activeSignals.map((s) => Math.abs(s.resultPts || 0)),
-        ...activeSignals.map((s) => Math.abs(s.reversePts || 0)),
     );
 
     const headerH = 38;
-    const colHeadH = count > 0 ? 18 : 0; // títulos das duas colunas de resultado
+    const colHeadH = count > 0 ? 18 : 0; // título da coluna de pontos
     const listTop = y + headerH + colHeadH;
     const listH = Math.max(60, h - headerH - colHeadH);
-    const REV_W = 128; // largura da coluna "Revertendo"
     const barW2 = detailed ? 150 : 120;
 
     const minRowH = detailed ? 62 : 54;
@@ -1088,20 +1085,14 @@ export function SignalListSection({
                         <text x={x + 2} y={rowsEndY + 24} fill={INK.text3} fontSize="13" fontFamily={FONT_SANS}>
                             <tspan fill={INK.text2} fontWeight="600">Melhor ponto</tspan> é o maior movimento a favor antes do sinal oposto, só conhecido depois.
                         </text>
-                        <text x={x + 2} y={rowsEndY + 44} fill={INK.text3} fontSize="13" fontFamily={FONT_SANS}>
-                            <tspan fill={INK.text2} fontWeight="600">Revertendo</tspan> é o que sobra saindo no preço do sinal oposto, sem proteção.
-                        </text>
                     </g>
                 );
             })()}
 
             {count > 0 && !useTwoCols && (
                 <g>
-                    <text x={w - 20 - REV_W - 14 + x} y={y + headerH + 12} fill={INK.text3} fontSize="11" fontWeight="500" fontFamily={FONT_MONO} textAnchor="end" letterSpacing="0.6">
-                        MELHOR PONTO
-                    </text>
                     <text x={w - 20 + x} y={y + headerH + 12} fill={INK.text3} fontSize="11" fontWeight="500" fontFamily={FONT_MONO} textAnchor="end" letterSpacing="0.6">
-                        REVERTENDO
+                        PONTOS
                     </text>
                 </g>
             )}
@@ -1199,9 +1190,6 @@ export function SignalListSection({
                                         : formatPtsLabel(sig.mfePts, isWdo)}
                                 </text>
 
-                                <text x={cardW - 14} y={cardH / 2 + 19} fill={sig.reversePts < 0 ? INK.neg : INK.text3} fontSize="12" fontWeight="400" fontFamily={FONT_MONO} textAnchor="end">
-                                    {`revertendo ${formatPtsLabel(sig.reversePts, isWdo)}`}
-                                </text>
                                 <rect x="50" y={cardH - 9} width={cardW - 64} height="4" rx="2" fill={INK.raised} />
                                 <rect x="50" y={cardH - 9} width={(cardW - 64) * barRatio} height="4" rx="2" fill={outcomeCol} />
                             </g>
@@ -1363,7 +1351,7 @@ export function SignalListSection({
 
                                 {/* Badge Melhor ou Stop */}
                                 {(sig.isBest && !sig.isStopped) && (
-                                    <g transform={`translate(${w - 20 - REV_W - 14 - barW2 - 76}, ${rowH / 2 - 12})`}>
+                                    <g transform={`translate(${w - 20 - barW2 - 76}, ${rowH / 2 - 12})`}>
                                         <rect x="0" y="0" width="64" height="22" rx="6" fill={INK.flipSoft} stroke={INK.flip} strokeOpacity="0.45" strokeWidth="1" />
                                         <text x="32" y="15" fill={INK.flip} fontSize="12" fontWeight="500" fontFamily={FONT_SANS} textAnchor="middle">
                                             Melhor
@@ -1371,7 +1359,7 @@ export function SignalListSection({
                                     </g>
                                 )}
                                 {sig.isStopped && (
-                                    <g transform={`translate(${w - 20 - REV_W - 14 - barW2 - 70}, ${rowH / 2 - 12})`}>
+                                    <g transform={`translate(${w - 20 - barW2 - 70}, ${rowH / 2 - 12})`}>
                                         <rect x="0" y="0" width="58" height="22" rx="6" fill={INK.negSoft} stroke={INK.neg} strokeOpacity="0.5" strokeWidth="1" />
                                         <text x="29" y="15" fill={INK.neg} fontSize="12" fontWeight="500" fontFamily={FONT_SANS} textAnchor="middle">
                                             Stop
@@ -1379,34 +1367,19 @@ export function SignalListSection({
                                     </g>
                                 )}
 
-                                {/* Duas colunas: melhor ponto (teto, só conhecido depois) e revertendo (sai no sinal oposto) */}
+                                {/* Pontos da operação: melhor ponto (ou a perda, se o stop foi tocado) */}
                                 {(() => {
-                                    const revX = w - 20;
-                                    const bestX = w - 20 - REV_W - 14;
-                                    const revCol = sig.reversePts < 0 ? INK.neg : sig.reversePts > 0 ? INK.pos : INK.text2;
+                                    const bestX = w - 20;
                                     const yMain = isCompactRow ? rowH / 2 + 6 : rowH / 2 - 3;
-                                    const exitTxt = sig.isStopped
-                                        ? `stop ${formatBrNumber(sig.stopPrice, dec)}`
-                                        : sig.reverseExitPrice == null
-                                            ? ""
-                                            : sig.reverseOpen
-                                                ? `aberta a ${formatBrNumber(sig.reverseExitPrice, dec)}`
-                                                : `sai ${formatBrNumber(sig.reverseExitPrice, dec)}`;
                                     return (
                                         <g>
                                             <text x={bestX} y={yMain} fill={outcomeCol} fontSize={detailed ? "24" : "22"} fontWeight="600" fontFamily={FONT_MONO} textAnchor="end">
                                                 {sig.isStopped ? formatPtsLabel(sig.resultPts, isWdo) : formatPtsLabel(sig.mfePts, isWdo)}
                                             </text>
-                                            <text x={revX} y={yMain} fill={revCol} fontSize={detailed ? "22" : "20"} fontWeight="600" fontFamily={FONT_MONO} textAnchor="end">
-                                                {formatPtsLabel(sig.reversePts, isWdo)}
-                                            </text>
                                             {!isCompactRow && (
                                                 <g>
                                                     <rect x={bestX - barW2} y={rowH / 2 + 12} width={barW2} height="4" rx="2" fill={INK.raised} />
                                                     <rect x={bestX - barW2} y={rowH / 2 + 12} width={barW2 * barRatio} height="4" rx="2" fill={outcomeCol} />
-                                                    <text x={revX} y={rowH / 2 + 22} fill={INK.text3} fontSize="11.5" fontWeight="400" fontFamily={FONT_MONO} textAnchor="end">
-                                                        {exitTxt}
-                                                    </text>
                                                 </g>
                                             )}
                                         </g>
