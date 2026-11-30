@@ -1,19 +1,20 @@
 import { useCallback, useEffect, useState } from "react";
-import { parseEnum, useUrlParam } from "../utils/urlState";
+import { parseEnum, parseIsoDate, useUrlParam } from "../utils/urlState";
 import { call, countOpenPosts, STATUS_LABEL } from "../marketing/marketingApi";
 import { OPEN_POSTS_EVENT } from "../marketing/useOpenPostCount";
 import CardStudio from "../marketing/studio/CardStudio";
-import { StatusPill } from "../marketing/studio/PostStages";
 
-// Página administrativa de Marketing (somente plano admin). Caminho /admin/marketing; a aba vem da URL (?tab=win|wdo|history).
+// Tela Criar do Marketing (somente plano admin). Caminho /admin/marketing/create; a aba vem da URL (?tab=win|wdo).
+// A lista de publicações (histórico, métricas, apagar) fica em /admin/marketing. O botão "Abrir no estúdio" de lá chega aqui
+// com ?date=AAAA-MM-DD&post=<id> e o estúdio abre nesse dia e nesse post.
 // Uma aba por ativo (WIN, WDO); em cada uma o post anda por Criar, Aprovar e Enviar dentro do próprio card.
 // O servidor impõe as regras (aprovação, simulação, aviso fixo); aqui é só a interface.
 
-const TAB_FROM_URL = { win: "WIN", wdo: "WDO", history: "HIST" };
-const TAB_TO_URL = { WIN: "win", WDO: "wdo", HIST: "history" };
+const TAB_FROM_URL = { win: "WIN", wdo: "WDO" };
+const TAB_TO_URL = { WIN: "win", WDO: "wdo" };
 
 const TEXT = {
-    title: "Marketing",
+    title: "Criar publicação",
     subtitle: "Criar, aprovar e enviar. Nada sai sem aprovação e confirmação.",
     loading: "Carregando…",
     loadError: "Não foi possível carregar. Tente de novo.",
@@ -27,12 +28,6 @@ const TEXT = {
     turnOn: "Ligar",
     channelOk: "Instagram conectado",
     channelMissing: "Instagram não configurado no servidor",
-    kinds: { morning: "Manhã (marcações)", end_of_day: "Fim do dia", other: "Outro" },
-    history: "Histórico",
-    historyTitle: "Histórico de posts",
-    historyHint: "Só consulta. Clicar abre o post na aba do ativo, na etapa em que ele está.",
-    filterAll: "Todos",
-    empty: "Nenhum post.",
     soon: "em breve",
     videoSoon: "O estúdio de vídeo chega depois.",
     saved: "Salvo.",
@@ -61,7 +56,7 @@ function Pill({ children, tone, testId, title }) {
     );
 }
 
-function MainTab({ id, selected, onClick, children, count, disabled, open }) {
+function MainTab({ id, selected, onClick, children, disabled, open }) {
     return (
         <button
             type="button"
@@ -95,9 +90,6 @@ function MainTab({ id, selected, onClick, children, count, disabled, open }) {
                     style={{ width: 8, height: 8, borderRadius: "50%", background: "var(--mw-flip)", display: "inline-block" }}
                 />
             )}
-            {count != null && (
-                <span style={{ background: "var(--mw-accent)", color: "var(--mw-accent-on)", borderRadius: 999, fontSize: 11, fontWeight: 700, padding: "0 7px" }}>{count}</span>
-            )}
         </button>
     );
 }
@@ -106,12 +98,17 @@ export default function MarketingAdmin() {
     const [state, setState] = useState(null);
     const [posts, setPosts] = useState([]);
     const [version, setVersion] = useState(0); // sobe a cada ação: quem mostra detalhe de um post recarrega
-    // A aba é a URL: ?tab=win | wdo | history (sem o parâmetro = win). Colar o endereço reabre a mesma aba.
+    // A aba é a URL: ?tab=win | wdo (sem o parâmetro = win). Colar o endereço reabre a mesma aba.
     const [tabParam, setTabParam] = useUrlParam("tab");
+    const [dateParam] = useUrlParam("date");
+    const [postParam] = useUrlParam("post");
     const tab = TAB_FROM_URL[parseEnum(tabParam, Object.keys(TAB_FROM_URL), "win")];
     const setTab = (id) => setTabParam(TAB_TO_URL[id] === "win" ? "" : TAB_TO_URL[id]);
-    const [filter, setFilter] = useState("");
-    const [focus, setFocus] = useState(null);
+    // Vindo da lista de Publicações (?date=...&post=<id>), o estúdio abre nesse dia e nesse post. Só vale na carga da tela.
+    const [focus] = useState(() => {
+        const date = parseIsoDate(dateParam);
+        return date && postParam ? { date, postId: postParam, key: `${postParam}:${Date.now()}` } : null;
+    });
     const [message, setMessage] = useState("");
     const [busy, setBusy] = useState(false);
     const [loadError, setLoadError] = useState("");
@@ -185,15 +182,7 @@ export default function MarketingAdmin() {
         }, () => (reset.length ? `${TEXT.studioSaved} ${TEXT.approvalReset(reset)}` : TEXT.studioSaved));
     };
 
-    const openFromHistory = (p) => {
-        setFocus({ date: p.ref_date, postId: p.id, key: `${p.id}:${Date.now()}` });
-        setTab(p.asset);
-        setMessage("");
-    };
-
     const channelConfigured = state?.channels?.instagram?.configured;
-    const shownPosts = filter ? posts.filter((p) => p.status === filter) : posts;
-    const asset = tab === "HIST" ? null : tab;
     const openByAsset = countOpenPosts(posts);
 
     return (
@@ -254,77 +243,11 @@ export default function MarketingAdmin() {
                     <MainTab id="VIDEO" selected={false} disabled>
                         Vídeo <span style={{ fontSize: 11, color: "var(--mw-text-3)", border: "1px solid var(--mw-hairline-strong)", borderRadius: 999, padding: "0 7px" }}>{TEXT.soon}</span>
                     </MainTab>
-                    <span style={{ flex: 1 }} />
-                    <MainTab id="HIST" selected={tab === "HIST"} onClick={() => setTab("HIST")} count={posts.length}>
-                        {TEXT.history}
-                    </MainTab>
                 </div>
 
-                {/* O estúdio fica sempre montado (só some da tela no Histórico) para não perder o que foi gerado. */}
-                <div style={{ display: asset ? "block" : "none" }}>
-                    <CardStudio onSave={saveToQueue} busy={busy} posts={posts} active={asset} focus={focus} appState={state} run={run} version={version} />
+                <div>
+                    <CardStudio onSave={saveToQueue} busy={busy} posts={posts} active={tab} focus={focus} appState={state} run={run} version={version} />
                 </div>
-
-                {tab === "HIST" && (
-                    <section style={{ ...card, maxWidth: 760 }} data-testid="history-panel">
-                        <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
-                            <h2 style={{ fontSize: 15, margin: 0, flex: 1 }}>{TEXT.historyTitle}</h2>
-                            <select
-                                aria-label={TEXT.historyTitle}
-                                value={filter}
-                                onChange={(e) => setFilter(e.target.value)}
-                                data-testid="filter-select"
-                                style={{ background: "var(--mw-bg)", color: "var(--mw-text-1)", border: "1px solid var(--mw-hairline-strong)", borderRadius: 6, padding: "6px 8px" }}
-                            >
-                                <option value="">{TEXT.filterAll}</option>
-                                {Object.entries(STATUS_LABEL).map(([k, v]) => (
-                                    <option key={k} value={k}>{v}</option>
-                                ))}
-                            </select>
-                        </div>
-                        {shownPosts.length === 0 ? (
-                            <div style={{ color: "var(--mw-text-3)", fontSize: 13 }}>{TEXT.empty}</div>
-                        ) : (
-                            <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 6 }} data-testid="post-list">
-                                {shownPosts.map((p) => {
-                                    const openable = p.kind === "end_of_day" && (p.asset === "WIN" || p.asset === "WDO");
-                                    return (
-                                        <li key={p.id}>
-                                            <button
-                                                type="button"
-                                                data-testid="post-item"
-                                                disabled={!openable}
-                                                onClick={() => openFromHistory(p)}
-                                                style={{
-                                                    width: "100%",
-                                                    textAlign: "left",
-                                                    cursor: openable ? "pointer" : "default",
-                                                    background: "var(--mw-raised)",
-                                                    border: "1px solid var(--mw-hairline)",
-                                                    borderRadius: 8,
-                                                    padding: "8px 10px",
-                                                    color: "var(--mw-text-1)",
-                                                    display: "flex",
-                                                    gap: 8,
-                                                    alignItems: "center",
-                                                    opacity: openable ? 1 : 0.6,
-                                                }}
-                                            >
-                                                <span style={{ flex: 1, fontSize: 13 }}>
-                                                    {TEXT.kinds[p.kind] || p.kind}
-                                                    {p.asset ? ` · ${p.asset}` : ""}
-                                                    {p.ref_date ? ` · ${p.ref_date}` : ""}
-                                                </span>
-                                                <StatusPill status={p.status} testId="status-badge" />
-                                            </button>
-                                        </li>
-                                    );
-                                })}
-                            </ul>
-                        )}
-                        <p style={{ margin: "10px 0 0", fontSize: 12, color: "var(--mw-text-3)" }}>{TEXT.historyHint}</p>
-                    </section>
-                )}
             </div>
         </div>
     );

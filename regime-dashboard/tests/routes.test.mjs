@@ -9,13 +9,14 @@ test("cada rota tem um caminho em inglês e a leitura volta à mesma chave", () 
         assert.equal(routeKeyFromPathname(path, ""), key);
     }
     assert.deepEqual(Object.values(ROUTE_PATHS).sort(), [
-        "/", "/admin", "/admin/marketing", "/admin/payments", "/admin/users", "/manual", "/morning-video",
+        "/", "/admin", "/admin/marketing", "/admin/marketing/create", "/admin/payments", "/admin/users", "/manual", "/morning-video",
         "/subscription", "/subscription/success", "/subscription/cancelled", "/subscription/expired",
     ].sort());
 });
 
 test("barra final, index.html e prefixo do túnel não mudam a rota; caminho desconhecido é notFound", () => {
     assert.equal(routeKeyFromPathname("/admin/marketing/", ""), "adminMarketing");
+    assert.equal(routeKeyFromPathname("/admin/marketing/create", ""), "adminMarketingCreate");
     assert.equal(routeKeyFromPathname("/index.html", ""), "charts");
     assert.equal(routeKeyFromPathname("/magicwall", ""), "charts");
     assert.equal(routeKeyFromPathname("/magicwall/manual", ""), "manual");
@@ -37,7 +38,7 @@ test("o prefixo de implantação vem do base do build e é descontado em um luga
 });
 
 test("hrefForRoute: só filtro e aba na query; vazio é omitido; rota desconhecida falha", () => {
-    assert.equal(hrefForRoute("adminMarketing", { tab: "history" }, ""), "/admin/marketing?tab=history");
+    assert.equal(hrefForRoute("adminMarketing", { status: "open" }, ""), "/admin/marketing?status=open");
     assert.equal(hrefForRoute("charts", { date: "2026-11-26", tf: "m1", tab: "" }, ""), "/?date=2026-11-26&tf=m1");
     assert.throws(() => hrefForRoute("nope"));
 });

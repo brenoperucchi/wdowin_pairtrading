@@ -5,6 +5,7 @@ import MorningWallsVideoModal from './components/MorningWallsVideoModal.jsx'
 import SaasAuthGate from './components/SaasAuthGate.jsx'
 import { CheckoutResultScreen, SubscriptionScreen } from './billing/SubscriptionScreen.jsx'
 import MarketingAdmin from './components/MarketingAdmin.jsx'
+import AdminPublications from './admin/AdminPublications.jsx'
 import { ADMIN_SCREENS } from './admin/adminScreens.jsx'
 import AdminLayout from './admin/AdminLayout.jsx'
 import { pageForPathname } from './admin/adminPages.js'
@@ -19,7 +20,7 @@ applyTheme(readTheme())
 const routeKey = routeKeyFromPathname(typeof window !== 'undefined' ? window.location.pathname : '/');
 const adminPage = pageForPathname(typeof window !== 'undefined' ? window.location.pathname : '/');
 const isMorningVideoStandalone = routeKey === 'morningVideo';
-const isMarketingStandalone = routeKey === 'adminMarketing';
+const isMarketingStandalone = routeKey === 'adminMarketing' || routeKey === 'adminMarketingCreate';
 
 const saasEnabled = isSaasAuthEnabled();
 
@@ -92,7 +93,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(
     ) : routeKey === 'notFound' ? (
       <NotFound />
     ) : isMarketingStandalone ? (
-      <MarketingAdmin />
+      routeKey === 'adminMarketingCreate' ? <MarketingAdmin /> : <AdminPublications />
     ) : isMorningVideoStandalone ? (
       <MorningWallsVideoModal isOpen={true} standalone={true} />
     ) : (

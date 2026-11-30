@@ -16,7 +16,7 @@ export default function AdminHome() {
                                 data-testid={`admin-home-${p.key}`}
                                 style={{ display: "block", padding: "12px 14px", borderRadius: 8, border: "1px solid var(--mw-hairline)", background: "var(--mw-card)", color: "var(--mw-text-1)", textDecoration: "none", fontWeight: 600 }}
                             >
-                                {p.label}
+                                {p.group ? `${p.group} > ${p.label}` : p.label}
                             </a>
                         </li>
                     ))}

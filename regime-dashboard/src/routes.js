@@ -10,6 +10,7 @@ export const ROUTE_PATHS = {
     morningVideo: "/morning-video",
     admin: "/admin",
     adminMarketing: "/admin/marketing",
+    adminMarketingCreate: "/admin/marketing/create",
     adminUsers: "/admin/users",
     adminPayments: "/admin/payments",
     subscription: "/subscription",

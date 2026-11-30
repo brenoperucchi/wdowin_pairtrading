@@ -10,10 +10,12 @@
 import { hrefForRoute, routeKeyFromPathname, routePathFromPathname } from "../routes.js";
 
 // Ordem = ordem do sidebar da administração (a barra do topo mostra só Gráficos e Administração).
+// `group` (opcional): itens seguidos com o mesmo grupo aparecem sob um rótulo no sidebar (ex.: Marketing > Publicações, Criar).
 export const ADMIN_PAGES = [
     { key: "charts", label: "Gráficos", route: "charts" },
     { key: "users", label: "Logins", route: "adminUsers" },
-    { key: "marketing", label: "Marketing", route: "adminMarketing" },
+    { key: "marketing", label: "Publicações", route: "adminMarketing", group: "Marketing" },
+    { key: "marketingCreate", label: "Criar", route: "adminMarketingCreate", group: "Marketing" },
     { key: "payments", label: "Pagamentos", route: "adminPayments" },
 ];
 

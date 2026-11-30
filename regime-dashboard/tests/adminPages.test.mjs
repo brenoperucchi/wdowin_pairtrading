@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import { ADMIN_PAGES, ADMIN_SECTIONS, visibleAdminPages, pageKeyFromPathname, pageForPathname, hrefForPage, isAdminUser, isAdminSectionPath } from "../src/admin/adminPages.js";
 import { ROUTE_PATHS } from "../src/routes.js";
 
-test("administrador vê Gráficos, Logins, Marketing e Pagamentos, nessa ordem", () => {
+test("administrador vê Gráficos, Logins, Marketing (Publicações e Criar) e Pagamentos, nessa ordem", () => {
     const pages = visibleAdminPages({ saasEnabled: true, user: { plan: "admin" } });
-    assert.deepEqual(pages.map((p) => p.key), ["charts", "users", "marketing", "payments"]);
-    assert.deepEqual(ADMIN_SECTIONS.map((p) => p.key), ["users", "marketing", "payments"]);
+    assert.deepEqual(pages.map((p) => p.key), ["charts", "users", "marketing", "marketingCreate", "payments"]);
+    assert.deepEqual(ADMIN_SECTIONS.map((p) => p.key), ["users", "marketing", "marketingCreate", "payments"]);
 });
 
 test("usuário comum, sem login ou plano vazio não vê nenhuma página administrativa", () => {
@@ -26,6 +26,8 @@ test("plano admin é reconhecido sem depender de caixa ou espaços", () => {
 
 test("a página atual vem do caminho da URL; /admin, /manual e desconhecido não destacam nada", () => {
     assert.equal(pageKeyFromPathname("/admin/marketing"), "marketing");
+    assert.equal(pageKeyFromPathname("/admin/marketing/create"), "marketingCreate");
+    assert.equal(pageKeyFromPathname("/admin/marketing/create/"), "marketingCreate");
     assert.equal(pageKeyFromPathname("/admin/users"), "users");
     assert.equal(pageKeyFromPathname("/admin/users/"), "users");
     assert.equal(pageKeyFromPathname("/admin/payments"), "payments");
@@ -33,13 +35,15 @@ test("a página atual vem do caminho da URL; /admin, /manual e desconhecido não
     assert.equal(pageKeyFromPathname("/admin"), "");
     assert.equal(pageKeyFromPathname("/manual"), "");
     assert.equal(pageKeyFromPathname("/qualquer"), "");
-    assert.equal(pageForPathname("/admin/marketing").label, "Marketing");
+    assert.equal(pageForPathname("/admin/marketing").label, "Publicações");
+    assert.equal(pageForPathname("/admin/marketing/create").label, "Criar");
 });
 
 test("endereços: cada página é o caminho dela, sem ?mode= nem outro parâmetro", () => {
-    const [charts, users, marketing, payments] = ADMIN_PAGES;
+    const [charts, users, marketing, marketingCreate, payments] = ADMIN_PAGES;
     assert.equal(hrefForPage(charts), "/");
     assert.equal(hrefForPage(marketing), "/admin/marketing");
+    assert.equal(hrefForPage(marketingCreate), "/admin/marketing/create");
     assert.equal(hrefForPage(users), "/admin/users");
     assert.equal(hrefForPage(payments), "/admin/payments");
     for (const p of ADMIN_PAGES) assert.ok(!hrefForPage(p).includes("?"), p.key);
@@ -57,6 +61,14 @@ test("registro: chaves e rotas são únicas, toda rota existe e as de admin fica
 });
 
 test('o item "Administração" da barra fica ativo em /admin e em qualquer tela sob ele, e só nelas', () => {
-    for (const p of ["/admin", "/admin/", "/admin/users", "/admin/marketing", "/admin/payments", "/admin/payments/"]) assert.equal(isAdminSectionPath(p), true, p);
+    for (const p of ["/admin", "/admin/", "/admin/users", "/admin/marketing", "/admin/marketing/create", "/admin/payments", "/admin/payments/"]) assert.equal(isAdminSectionPath(p), true, p);
     for (const p of ["/", "/manual", "/subscription", "/administrador", "/morning-video"]) assert.equal(isAdminSectionPath(p), false, p);
+});
+
+test("Publicações e Criar formam o grupo Marketing; os demais itens não têm grupo", () => {
+    const groups = Object.fromEntries(ADMIN_PAGES.map((p) => [p.key, p.group || ""]));
+    assert.deepEqual(groups, { charts: "", users: "", marketing: "Marketing", marketingCreate: "Marketing", payments: "" });
+    // Itens do mesmo grupo ficam juntos (o sidebar abre o rótulo quando o grupo muda).
+    const seq = ADMIN_SECTIONS.map((p) => p.group || "");
+    assert.equal(seq.join("|"), ["", "Marketing", "Marketing", ""].join("|"));
 });
