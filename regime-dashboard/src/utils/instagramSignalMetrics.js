@@ -228,7 +228,13 @@ export function buildInstagramSignals(bars = [], divergences = [], symKey = "WIN
     resolved.sort((a, b) => (a.entryIdx - b.entryIdx) || (a.pivotIdx - b.pivotIdx) || (a.rawIdx - b.rawIdx));
 
     // Helper to compute transparent Wall Stop + Protection + Option A MFE on an ordered list
+    const lastBar = bars[bars.length - 1];
+    const lastClose = Number(lastBar?.close);
+    const lastBarTime = String(lastBar?.time || "").slice(0, 5);
     const computeMetrics = (list) => {
+        // Rótulo por direção (C1, V1, C2, V2): numerar tudo em sequência faz uma compra e a venda seguinte
+        // parecerem entrada e saída da mesma operação.
+        const labelCount = { C: 0, V: 0 };
         return list.map((sig, i) => {
             // Find next opposite signal confirmed strictly after this entry bar
             let nextOpp = null;
@@ -299,6 +305,36 @@ export function buildInstagramSignals(bars = [], divergences = [], symKey = "WIN
             }
 
             const cleanMfe = roundPts(mfePts);
+
+            // Resultado ao reverter: sai no preço de entrada do sinal oposto seguinte (ou no último fechamento, em aberto).
+            // Stop tocado continua sendo a perda realizada. Não simula a proteção: é o caso "sem gerenciar".
+            const dirSign = sig.isBull ? 1 : -1;
+            let reverseExitPrice = null;
+            let reverseExitTime = "";
+            let reverseOpen = false;
+            let reversePts = 0;
+            if (isStopped) {
+                reverseExitPrice = stopPrice;
+                reverseExitTime = stopTime;
+                reversePts = -stopPts;
+            } else {
+                if (nextOpp) {
+                    reverseExitPrice = nextOpp.entryPrice;
+                    reverseExitTime = nextOpp.entryTime;
+                } else if (Number.isFinite(lastClose) && lastClose > 0) {
+                    reverseExitPrice = lastClose;
+                    reverseExitTime = lastBarTime;
+                    reverseOpen = true;
+                }
+                reversePts = reverseExitPrice == null ? 0 : roundPts(dirSign * (reverseExitPrice - sig.entryPrice));
+            }
+            labelCount[sig.isBull ? "C" : "V"] += 1;
+            const label = `${sig.isBull ? "C" : "V"}${labelCount[sig.isBull ? "C" : "V"]}`;
+            // Barra M5 só fecha 5 min depois do horário que ela carrega: é quando dá para agir.
+            const entryMinKnown = parseTimeToMinutes(sig.entryTime);
+            const knownTime = entryMinKnown >= 0
+                ? `${String(Math.floor((entryMinKnown + 5) / 60)).padStart(2, "0")}:${String((entryMinKnown + 5) % 60).padStart(2, "0")}`
+                : sig.entryTime;
             const status = isStopped ? "STOP" : isProtected ? "PROTECTED" : "NEUTRAL";
             const resultPts = isStopped ? -stopPts : cleanMfe;
 
@@ -311,6 +347,12 @@ export function buildInstagramSignals(bars = [], divergences = [], symKey = "WIN
             return {
                 ...sig,
                 num: i + 1,
+                label,
+                knownTime,
+                reversePts,
+                reverseExitPrice,
+                reverseExitTime,
+                reverseOpen,
                 status,
                 isStopped,
                 isProtected,
@@ -346,8 +388,10 @@ export function buildInstagramSignals(bars = [], divergences = [], symKey = "WIN
     let winCount = 0;
     let stopCount = 0;
     let neutralCount = 0;
+    let reverseSum = 0;
 
     activeSignals.forEach((s) => {
+        reverseSum += s.reversePts;
         if (s.isBull) buyCount += 1;
         else sellCount += 1;
 
@@ -387,6 +431,7 @@ export function buildInstagramSignals(bars = [], divergences = [], symKey = "WIN
             grossMfePts: grossRounded,
             totalStopPts: stopsRounded,
             netPts: netRounded,
+            reverseNetPts: roundPts(reverseSum),
             totalMfePts: netRounded,
             avgMfePts: avgRounded,
             positiveCount: winCount,
@@ -494,19 +539,20 @@ export function buildInstagramCaption({ symKey, dateInfo, activeSignals, summary
     const lines = activeSignals.map((s) => {
         const dirWord = s.isBull ? "Compra" : "Venda";
         if (s.isStopped) {
-            return `• #${s.num} · ${s.entryTime} · ${s.anchorCode} ${dirWord} (${formatBrNumber(s.entryPrice, dec)}) → Stop ${formatPtsLabel(s.resultPts, isWdo)} (${formatBrNumber(s.stopPrice, dec)} às ${s.stopTime})`;
+            return `• ${s.label} · ${s.entryTime} · ${s.anchorCode} ${dirWord} (${formatBrNumber(s.entryPrice, dec)}) → Stop ${formatPtsLabel(s.resultPts, isWdo)} (${formatBrNumber(s.stopPrice, dec)} às ${s.stopTime})`;
         }
         const bestTag = s.isBest ? " [Melhor pernada]" : "";
-        return `• #${s.num} · ${s.entryTime} · ${s.anchorCode} ${dirWord} (${formatBrNumber(s.entryPrice, dec)}) → ${formatPtsLabel(s.mfePts, isWdo)}${bestTag}`;
+        const revTxt = Number.isFinite(s.reversePts) ? ` · revertendo ${formatPtsLabel(s.reversePts, isWdo)}${s.reverseOpen ? " (em aberto)" : ""}` : "";
+        return `• ${s.label} · ${s.entryTime} · ${s.anchorCode} ${dirWord} (${formatBrNumber(s.entryPrice, dec)}) → melhor ponto ${formatPtsLabel(s.mfePts, isWdo)}${revTxt}${bestTag}`;
     });
     const bestTxt = summary.bestSignal && summary.bestSignal.mfePts > 0
-        ? `Melhor pernada: ${formatPtsLabel(summary.bestSignal.mfePts, isWdo)} (#${summary.bestSignal.num} às ${summary.bestSignal.entryTime})`
+        ? `Melhor pernada: ${formatPtsLabel(summary.bestSignal.mfePts, isWdo)} (${summary.bestSignal.label} às ${summary.bestSignal.entryTime})`
         : "";
     const stopsDetail = summary.stopCount > 0
         ? ` · ${summary.stopCount} stop${summary.stopCount > 1 ? "s" : ""} (-${formatPtsLabel(summary.totalStopPts, isWdo, false)})`
         : " · 0 stops";
     const neutralDetail = summary.neutralCount > 0 ? ` · ${summary.neutralCount} sem desfecho` : "";
-    const sumTxt = `Total: ${summary.totalSignals} sinais (${summary.winCount} protegido${summary.winCount === 1 ? "" : "s"} ≥${protTxt}${stopsDetail}${neutralDetail}) · Saldo máx. a favor: ${formatPtsLabel(summary.netPts, isWdo)}`;
+    const sumTxt = `Total: ${summary.totalSignals} operações (${summary.winCount} protegido${summary.winCount === 1 ? "" : "s"} ≥${protTxt}${stopsDetail}${neutralDetail}) · Saldo máx. a favor (soma dos melhores pontos): ${formatPtsLabel(summary.netPts, isWdo)}${Number.isFinite(summary.reverseNetPts) ? ` · revertendo no sinal oposto: ${formatPtsLabel(summary.reverseNetPts, isWdo)}` : ""}`;
     const cleanHandle = handle ? handle.trim() : "@magicwallsb3";
     const footer = [
         `Terminal GEX + Fluxo Smart Money: www.magicwalls.com.br`,
