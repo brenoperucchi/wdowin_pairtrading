@@ -13,7 +13,7 @@ import SaasWelcomePortal from "./SaasWelcomePortal";
 import ThemeToggle from "./ThemeToggle";
 import AdminNav from "../admin/AdminNav";
 import { pageKeyFromPathname } from "../admin/adminPages";
-import { hrefForRoute } from "../routes";
+import { hrefForRoute, isBillingRoute, routeKeyFromPathname } from "../routes";
 
 const FONT_SANS = "'IBM Plex Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif";
 const FONT_MONO = "'IBM Plex Mono', 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace";
@@ -42,7 +42,6 @@ export default function SaasAuthGate({ children }) {
         turnstile_site_key: "",
         terms_version: "2026.11",
     });
-    const [expiredTrialInfo, setExpiredTrialInfo] = useState(null);
 
     const forceLogoutWithReason = useCallback((msg) => {
         clearStoredAuth();
@@ -50,6 +49,21 @@ export default function SaasAuthGate({ children }) {
         setChecking(false);
         if (msg) setBannerMsg(msg);
     }, []);
+
+    // Trial vencido ou plano suspenso: a sessão fica, mas só abre as telas de assinatura (o servidor também só deixa essas rotas).
+    const enterRestricted = useCallback((code) => {
+        const current = getStoredAuth();
+        if (!current?.access_token || current.restricted === code) return;
+        const next = { ...current, restricted: code };
+        setStoredAuth(next);
+        setAuthState(next);
+    }, []);
+
+    const onBillingRoute = isBillingRoute(routeKeyFromPathname(typeof window !== "undefined" ? window.location.pathname : "/"));
+    const mustLeaveForSubscribe = Boolean(authState?.restricted) && !onBillingRoute;
+    useEffect(() => {
+        if (mustLeaveForSubscribe) window.location.replace(hrefForRoute("subscription"));
+    }, [mustLeaveForSubscribe]);
 
     const fetchTrialConfig = useCallback(async () => {
         try {
@@ -78,45 +92,50 @@ export default function SaasAuthGate({ children }) {
             return;
         }
         try {
-            const res = await authFetch(`${API_BASE}/auth/me`);
+            // Sessão restrita não passa em /auth/me (403 por definição); a checagem de sessão única vai por /billing/status.
+            const wasRestricted = Boolean(current.restricted);
+            const res = await authFetch(`${API_BASE}${wasRestricted ? "/api/v1/billing/status" : "/auth/me"}`);
             if (res.status === 401 || res.status === 403) {
                 const payload = await res.json().catch(() => ({}));
-                if (payload?.code === "TRIAL_EXPIRED") {
-                    setExpiredTrialInfo({
-                        email: current?.user?.email || "",
-                        token: current?.access_token || "",
-                        submitted: false,
-                        submitting: false,
-                        msg: "",
-                    });
-                    forceLogoutWithReason("");
+                if (payload?.code === "TRIAL_EXPIRED" || payload?.code === "SUBSCRIPTION_INACTIVE") {
+                    enterRestricted(payload.code);
                     return;
                 }
                 if (payload?.code === "SESSION_REPLACED") {
                     forceLogoutWithReason("Acesso iniciado em outro dispositivo. Esta sessão foi encerrada.");
                 } else if (payload?.code === "ACCOUNT_ABUSE_BLOCKED") {
                     forceLogoutWithReason(payload.detail || "Conta bloqueada por excesso de trocas de dispositivo.");
-                } else if (payload?.code === "SUBSCRIPTION_INACTIVE") {
-                    forceLogoutWithReason(payload.detail || "Assinatura inativa ou expirada.");
                 } else {
                     forceLogoutWithReason("Sessão expirada. Faça login novamente.");
                 }
                 return;
             }
-            if (res.ok) {
-                const json = await res.json();
-                if (json?.user) {
-                    const updated = { ...current, user: json.user };
+            if (!res.ok) return;
+            const json = await res.json();
+            if (wasRestricted) {
+                // Pagamento confirmado: o acesso voltou, então busca o usuário completo e sai do modo restrito.
+                if (!json?.active) return;
+                const me = await authFetch(`${API_BASE}/auth/me`);
+                const meJson = me.ok ? await me.json().catch(() => null) : null;
+                if (meJson?.user) {
+                    const { restricted: _gone, ...rest } = current;
+                    const updated = { ...rest, user: meJson.user };
                     setStoredAuth(updated);
                     setAuthState(updated);
                 }
+                return;
+            }
+            if (json?.user) {
+                const updated = { ...current, user: json.user };
+                setStoredAuth(updated);
+                setAuthState(updated);
             }
         } catch {
             // falha momentânea de rede não derruba a sessão local já carregada
         } finally {
             setChecking(false);
         }
-    }, [forceLogoutWithReason]);
+    }, [forceLogoutWithReason, enterRestricted]);
 
     useEffect(() => {
         verifySession();
@@ -126,31 +145,21 @@ export default function SaasAuthGate({ children }) {
     useEffect(() => {
         const onAuthError = (ev) => {
             const { code, detail } = ev.detail || {};
-            if (code === "TRIAL_EXPIRED") {
-                const current = getStoredAuth();
-                setExpiredTrialInfo({
-                    email: current?.user?.email || "",
-                    token: current?.access_token || "",
-                    submitted: false,
-                    submitting: false,
-                    msg: "",
-                });
-                forceLogoutWithReason("");
+            if (code === "TRIAL_EXPIRED" || code === "SUBSCRIPTION_INACTIVE") {
+                enterRestricted(code);
             } else if (code === "SESSION_REPLACED") {
                 forceLogoutWithReason("Acesso iniciado em outro dispositivo. Esta sessão foi encerrada.");
             } else if (code === "UNAUTHENTICATED") {
                 forceLogoutWithReason("Sessão expirada. Faça login novamente.");
             } else if (code === "ACCOUNT_ABUSE_BLOCKED") {
                 forceLogoutWithReason(detail || "Conta bloqueada preventivamente por excesso de trocas de dispositivo.");
-            } else if (code === "SUBSCRIPTION_INACTIVE") {
-                forceLogoutWithReason(detail || "Assinatura inativa ou expirada.");
             } else if (code === "TERMS_NOT_ACCEPTED") {
                 setAuthState((prev) => (prev?.user ? { ...prev, user: { ...prev.user, terms_accepted: false } } : prev));
             }
         };
         window.addEventListener("mw-saas-auth-error", onAuthError);
         return () => window.removeEventListener("mw-saas-auth-error", onAuthError);
-    }, [forceLogoutWithReason]);
+    }, [forceLogoutWithReason, enterRestricted]);
 
     // Heartbeat de sessão única a cada 2.5s (reduzido para 15s em aba oculta; garante desconexão imediata ao voltar)
     useEffect(() => {
@@ -234,17 +243,6 @@ export default function SaasAuthGate({ children }) {
             });
             const json = await res.json().catch(() => ({}));
             if (!res.ok || !json.access_token) {
-                if (json?.code === "TRIAL_EXPIRED") {
-                    setExpiredTrialInfo({
-                        email: email.trim(),
-                        token: "",
-                        submitted: false,
-                        submitting: false,
-                        msg: "",
-                    });
-                    setBannerMsg("");
-                    return;
-                }
                 setBannerMsg(json.detail || "Não foi possível entrar. Verifique e-mail e senha.");
                 return;
             }
@@ -252,10 +250,11 @@ export default function SaasAuthGate({ children }) {
                 access_token: json.access_token,
                 session_id: json.session_id,
                 user: json.user,
+                // Trial vencido ou plano suspenso entram só nas telas de assinatura.
+                ...(json.restricted ? { restricted: json.restricted } : {}),
             };
             setStoredAuth(nextAuth);
             setAuthState(nextAuth);
-            setExpiredTrialInfo(null);
             setPassword("");
             setBannerMsg("");
         } catch {
@@ -294,7 +293,6 @@ export default function SaasAuthGate({ children }) {
             };
             setStoredAuth(nextAuth);
             setAuthState(nextAuth);
-            setExpiredTrialInfo(null);
             setBannerMsg("");
             return { ok: true };
         } catch {
@@ -328,52 +326,6 @@ export default function SaasAuthGate({ children }) {
                 code: "NETWORK_ERROR",
                 detail: "Erro de conexão com o servidor SaaS. Tente novamente.",
             };
-        }
-    };
-
-    const handleConversionIntent = async () => {
-        if (!expiredTrialInfo || expiredTrialInfo.submitting || expiredTrialInfo.submitted) return;
-        setExpiredTrialInfo((prev) => (prev ? { ...prev, submitting: true, msg: "" } : prev));
-        try {
-            const headers = { "Content-Type": "application/json" };
-            if (expiredTrialInfo.token) {
-                headers.Authorization = `Bearer ${expiredTrialInfo.token}`;
-            }
-            const res = await fetch(`${API_BASE}/auth/trial/conversion-intent`, {
-                method: "POST",
-                headers,
-                body: JSON.stringify({
-                    email: expiredTrialInfo.email || "",
-                    note: "Solicitação após encerramento do trial de 15 dias",
-                }),
-            });
-            const json = await res.json().catch(() => ({}));
-            if (res.ok && json.ok) {
-                setExpiredTrialInfo((prev) =>
-                    prev
-                        ? {
-                              ...prev,
-                              submitting: false,
-                              submitted: true,
-                              msg: json.message || "Interesse registrado. Nossa equipe avisará no WhatsApp e e-mail.",
-                          }
-                        : prev
-                );
-            } else {
-                setExpiredTrialInfo((prev) =>
-                    prev
-                        ? {
-                              ...prev,
-                              submitting: false,
-                              msg: json.detail || "Não foi possível registrar agora. Fale em @magicwallsb3.",
-                          }
-                        : prev
-                );
-            }
-        } catch {
-            setExpiredTrialInfo((prev) =>
-                prev ? { ...prev, submitting: false, msg: "Erro de conexão. Tente novamente ou fale em @magicwallsb3." } : prev
-            );
         }
     };
 
@@ -418,134 +370,6 @@ export default function SaasAuthGate({ children }) {
         );
     }
 
-    // 1. Tela dedicada quando o período de teste de 15 dias terminou
-    if (!authState?.access_token && expiredTrialInfo) {
-        return (
-            <div
-                style={{
-                    minHeight: "100svh",
-                    background: "#0a0c12",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    padding: 24,
-                    fontFamily: FONT_SANS,
-                    color: "#eef0f5",
-                }}
-            >
-                <div
-                    data-testid="saas-trial-expired-view"
-                    style={{
-                        width: "100%",
-                        maxWidth: 520,
-                        background: "#131720",
-                        border: "1px solid rgba(238, 240, 245, 0.12)",
-                        borderRadius: 12,
-                        padding: 24,
-                        display: "flex",
-                        flexDirection: "column",
-                        gap: 16,
-                    }}
-                >
-                    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                            <MagicWallsMark size={18} variant="small" />
-                            <span style={{ fontFamily: FONT_MONO, fontSize: 12, color: "#d4a259" }}>
-                                Período de teste encerrado · 15 dias
-                            </span>
-                        </div>
-                        <h2 style={{ margin: 0, fontSize: 20, fontWeight: 500, color: "#eef0f5", letterSpacing: "-0.015em" }}>
-                            Seu acesso experimental foi concluído
-                        </h2>
-                        {expiredTrialInfo.email && (
-                            <span style={{ fontFamily: FONT_MONO, fontSize: 12, color: "#848da2" }}>
-                                {expiredTrialInfo.email}
-                            </span>
-                        )}
-                    </div>
-
-                    <div
-                        style={{
-                            padding: 16,
-                            borderRadius: 8,
-                            background: "#0e1118",
-                            border: "1px solid rgba(238, 240, 245, 0.08)",
-                            fontSize: 13.5,
-                            color: "#a3a9b8",
-                            lineHeight: 1.6,
-                        }}
-                    >
-                        Os 15 dias de teste do terminal Magic Walls para WIN e WDO terminaram. Assim que o checkout oficial abrir, você poderá manter esta mesma conta com seu e-mail e senha atuais.
-                    </div>
-
-                    {expiredTrialInfo.msg && (
-                        <div
-                            data-testid="saas-trial-intent-msg"
-                            style={{
-                                padding: "10px 12px",
-                                borderRadius: 8,
-                                background: expiredTrialInfo.submitted ? "#10231b" : "#261316",
-                                border: expiredTrialInfo.submitted
-                                    ? "1px solid rgba(76, 195, 138, 0.36)"
-                                    : "1px solid rgba(229, 72, 77, 0.36)",
-                                color: expiredTrialInfo.submitted ? "#4cc38a" : "#fca5a5",
-                                fontSize: 13,
-                                lineHeight: 1.45,
-                            }}
-                        >
-                            {expiredTrialInfo.msg}
-                        </div>
-                    )}
-
-                    <button
-                        type="button"
-                        data-testid="saas-trial-intent-btn"
-                        disabled={expiredTrialInfo.submitting || expiredTrialInfo.submitted}
-                        onClick={handleConversionIntent}
-                        style={{
-                            height: 42,
-                            padding: "0 16px",
-                            borderRadius: 8,
-                            border: "1px solid #38bdf8",
-                            background: expiredTrialInfo.submitted ? "#1b212e" : "#38bdf8",
-                            color: expiredTrialInfo.submitted ? "#7dd3fc" : "#070a10",
-                            fontSize: 14,
-                            fontWeight: 500,
-                            cursor: expiredTrialInfo.submitting || expiredTrialInfo.submitted ? "default" : "pointer",
-                            boxShadow: expiredTrialInfo.submitted ? "none" : "inset 0 1px 0 rgba(255, 255, 255, 0.22)",
-                        }}
-                    >
-                        {expiredTrialInfo.submitted
-                            ? "Interesse registrado"
-                            : expiredTrialInfo.submitting
-                              ? "Registrando interesse..."
-                              : "Quero ser avisado quando abrir o pagamento"}
-                    </button>
-
-                    <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
-                        <a
-                            href="https://instagram.com/magicwallsb3"
-                            target="_blank"
-                            rel="noreferrer noopener"
-                            className="mw-btn mw-btn-secondary"
-                            style={{ height: 36, padding: "0 14px", textDecoration: "none", display: "inline-flex", alignItems: "center", fontSize: 13 }}
-                        >
-                            Falar no @magicwallsb3
-                        </a>
-                        <button
-                            type="button"
-                            onClick={() => setExpiredTrialInfo(null)}
-                            className="mw-btn mw-btn-secondary"
-                            style={{ height: 36, padding: "0 14px", fontSize: 13 }}
-                        >
-                            Voltar ao login
-                        </button>
-                    </div>
-                </div>
-            </div>
-        );
-    }
-
     // 2. Portal Técnico de Boas-Vindas + Autenticação + Trial 15 dias (GEX + Fluxo)
     if (!authState?.access_token || !authState?.user) {
         return (
@@ -565,6 +389,15 @@ export default function SaasAuthGate({ children }) {
                 onTrialRegister={handleTrialRegister}
                 onWaitlistSubmit={handleWaitlistSubmit}
             />
+        );
+    }
+
+    // Sessão restrita fora das telas de assinatura: o efeito acima já está levando para /subscription.
+    if (mustLeaveForSubscribe) {
+        return (
+            <div style={{ minHeight: "100svh", background: "#0e1118", color: "#a3a9b8", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: FONT_MONO, fontSize: 13 }}>
+                Abrindo a assinatura...
+            </div>
         );
     }
 
@@ -675,7 +508,7 @@ export default function SaasAuthGate({ children }) {
     // 3. Usuário autenticado + Termos aceitos: Terminal + Watermark Forense
     const feedLabel = feedStatus === "live" ? "Ao vivo" : feedStatus === "stale" ? "Atrasado" : "Offline";
     const feedColor = feedStatus === "live" ? "#4cc38a" : feedStatus === "stale" ? "#d4a259" : "#e5484d";
-    const isTrialUser = Boolean(authState.user.is_trial || String(authState.user.plan || "").toLowerCase() === "trial");
+    const isTrialUser = !authState.restricted && Boolean(authState.user.is_trial || String(authState.user.plan || "").toLowerCase() === "trial");
     const trialDaysLeft = authState.user.trial_days_left;
     const isTrialUrgent = typeof trialDaysLeft === "number" && trialDaysLeft <= 3;
     const trialBadgeText =
@@ -730,12 +563,11 @@ export default function SaasAuthGate({ children }) {
                             <span>{trialBadgeText}</span>
                             {isTrialUrgent && (
                                 <a
-                                    href="https://instagram.com/magicwallsb3"
-                                    target="_blank"
-                                    rel="noreferrer noopener"
+                                    href={hrefForRoute("subscription")}
+                                    data-testid="saas-trial-subscribe"
                                     style={{ color: "#eef0f5", textDecoration: "underline", marginLeft: 4 }}
                                 >
-                                    Garantir vaga
+                                    Assinar
                                 </a>
                             )}
                         </span>
@@ -751,6 +583,15 @@ export default function SaasAuthGate({ children }) {
                         Feed {feedLabel}
                     </span>
                     <ThemeToggle />
+                    {!authState.restricted && (
+                        <a
+                            href={hrefForRoute("subscription")}
+                            data-testid="saas-subscription-link"
+                            style={{ color: "var(--mw-text-2, #a3a9b8)", textDecoration: "none" }}
+                        >
+                            Assinatura
+                        </a>
+                    )}
                     <button
                         data-testid="saas-logout-btn"
                         onClick={handleLogout}

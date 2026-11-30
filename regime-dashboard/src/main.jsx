@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client'
 import App from './App.jsx'
 import MorningWallsVideoModal from './components/MorningWallsVideoModal.jsx'
 import SaasAuthGate from './components/SaasAuthGate.jsx'
+import { CheckoutResultScreen, SubscriptionScreen } from './billing/SubscriptionScreen.jsx'
 import MarketingAdmin from './components/MarketingAdmin.jsx'
 import { ADMIN_SCREENS } from './admin/adminScreens.jsx'
 import { pageForPathname } from './admin/adminPages.js'
@@ -73,6 +74,10 @@ function NotFound() {
 function pickScreen() {
   if (routeKey === 'notFound') return <NotFound />;
   if (routeKey === 'admin') return <SaasAdminScreen screen={ADMIN_SCREENS.home} />;
+  if (routeKey === 'subscription') return <SubscriptionScreen />;
+  if (routeKey === 'subscriptionSuccess') return <CheckoutResultScreen kind="success" />;
+  if (routeKey === 'subscriptionCancelled') return <CheckoutResultScreen kind="cancelled" />;
+  if (routeKey === 'subscriptionExpired') return <CheckoutResultScreen kind="expired" />;
   const Screen = adminPage && ADMIN_SCREENS[adminPage.key];
   if (Screen) return <SaasAdminScreen screen={Screen} />;
   if (isMorningVideoStandalone) return <SaasMorningVideoEntry />;

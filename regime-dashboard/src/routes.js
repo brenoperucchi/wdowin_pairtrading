@@ -11,7 +11,18 @@ export const ROUTE_PATHS = {
     admin: "/admin",
     adminMarketing: "/admin/marketing",
     adminUsers: "/admin/users",
+    subscription: "/subscription",
+    subscriptionSuccess: "/subscription/success",
+    subscriptionCancelled: "/subscription/cancelled",
+    subscriptionExpired: "/subscription/expired",
 };
+
+/** Telas de assinatura: as únicas que uma sessão restrita (trial vencido ou plano suspenso) pode abrir. */
+export const BILLING_ROUTE_KEYS = ["subscription", "subscriptionSuccess", "subscriptionCancelled", "subscriptionExpired"];
+
+export function isBillingRoute(key) {
+    return BILLING_ROUTE_KEYS.includes(key);
+}
 
 // Prefixo do painel público por túnel (scripts/painel_publico.py), que serve o app sob /magicwall.
 const TUNNEL_PREFIX = "/magicwall";

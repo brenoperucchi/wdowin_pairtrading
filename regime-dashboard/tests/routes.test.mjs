@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { appBasePath, hrefForRoute, routeKeyFromPathname, routePathFromPathname, ROUTE_PATHS } from "../src/routes.js";
+import { appBasePath, hrefForRoute, isBillingRoute, routeKeyFromPathname, routePathFromPathname, ROUTE_PATHS } from "../src/routes.js";
 import { parseEnum, parseIsoDate, readParam, withParams } from "../src/utils/urlState.js";
 
 test("cada rota tem um caminho em inglês e a leitura volta à mesma chave", () => {
@@ -8,7 +8,10 @@ test("cada rota tem um caminho em inglês e a leitura volta à mesma chave", () 
         assert.match(path, /^\/[a-z-]*(\/[a-z-]+)*$/, `${key}: ${path}`);
         assert.equal(routeKeyFromPathname(path, ""), key);
     }
-    assert.deepEqual(Object.values(ROUTE_PATHS).sort(), ["/", "/admin", "/admin/marketing", "/admin/users", "/manual", "/morning-video"].sort());
+    assert.deepEqual(Object.values(ROUTE_PATHS).sort(), [
+        "/", "/admin", "/admin/marketing", "/admin/users", "/manual", "/morning-video",
+        "/subscription", "/subscription/success", "/subscription/cancelled", "/subscription/expired",
+    ].sort());
 });
 
 test("barra final, index.html e prefixo do túnel não mudam a rota; caminho desconhecido é notFound", () => {
@@ -54,4 +57,11 @@ test("URL editada à mão nunca quebra: enum e data inválidos caem no padrão",
     assert.equal(parseIsoDate("2026-11-26"), "2026-11-26");
     assert.equal(parseIsoDate("26/11/2026"), "");
     assert.equal(parseIsoDate("<script>"), "");
+});
+
+test("só as telas de assinatura contam como rota de cobrança (a sessão restrita não abre outras)", () => {
+    for (const key of Object.keys(ROUTE_PATHS)) {
+        assert.equal(isBillingRoute(key), key.startsWith("subscri"), key);
+    }
+    assert.equal(isBillingRoute("notFound"), false);
 });
