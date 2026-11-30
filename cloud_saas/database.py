@@ -523,6 +523,14 @@ class BaseDatabase:
     def finish_billing_event(self, source: str, event_id: str, status: str, detail: str = "") -> None:
         raise NotImplementedError
 
+    def list_billing_customers(self) -> list[dict[str, Any]]:
+        """Perfil + assinatura de todos os usuários, para a tela administrativa de pagamentos."""
+        raise NotImplementedError
+
+    def list_billing_events(self, status: str = "", limit: int = 200) -> list[dict[str, Any]]:
+        """Eventos de webhook de pagamento, do mais novo para o mais antigo (sem o payload)."""
+        raise NotImplementedError
+
 
 class SQLiteDatabase(BaseDatabase):
     """Repositório SQLite local com schema espelho 5+1 do Supabase para dev/testes."""
@@ -1453,6 +1461,33 @@ class SQLiteDatabase(BaseDatabase):
         d["details"] = _parse_json_obj(d.get("details"))
         return d
 
+    def list_billing_customers(self) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT p.id AS user_id, p.email, p.full_name, p.is_blocked, p.trial_started_at,
+                       p.created_at, p.last_login_at,
+                       s.plan, s.status, s.expires_at, s.gateway, s.external_sub_id
+                FROM profiles p
+                LEFT JOIN subscriptions s ON s.user_id = p.id
+                ORDER BY p.id DESC
+                """
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def list_billing_events(self, status: str = "", limit: int = 200) -> list[dict[str, Any]]:
+        cols = "id, source, event_id, event_type, status, detail, created_at, processed_at"
+        with self._lock:
+            if status:
+                rows = self._conn.execute(
+                    f"SELECT {cols} FROM billing_events WHERE status = ? ORDER BY id DESC LIMIT ?", (status, int(limit))
+                ).fetchall()
+            else:
+                rows = self._conn.execute(
+                    f"SELECT {cols} FROM billing_events ORDER BY id DESC LIMIT ?", (int(limit),)
+                ).fetchall()
+            return [dict(r) for r in rows]
+
     def claim_billing_event(self, source: str, event_id: str, event_type: str, payload: dict[str, Any]) -> bool:
         now = utc_now_iso()
         raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))[:200000]
@@ -2279,6 +2314,53 @@ class SupabaseRestDatabase(BaseDatabase):
         d = dict(rows[0])
         d["details"] = _parse_json_obj(d.get("details"))
         return d
+
+    def list_billing_customers(self) -> list[dict[str, Any]]:
+        profiles = self._get(
+            "profiles",
+            {
+                "select": "id,email,full_name,is_blocked,trial_started_at,created_at,last_login_at",
+                "order": "id.desc",
+                "limit": "5000",
+            },
+        )
+        subs = {
+            int(r["user_id"]): r
+            for r in self._get(
+                "subscriptions",
+                {"select": "user_id,plan,status,expires_at,gateway,external_sub_id", "limit": "5000"},
+            )
+        }
+        out = []
+        for p in profiles:
+            sub = subs.get(int(p["id"]), {})
+            out.append(
+                {
+                    "user_id": p["id"],
+                    "email": p.get("email"),
+                    "full_name": p.get("full_name"),
+                    "is_blocked": p.get("is_blocked"),
+                    "trial_started_at": p.get("trial_started_at"),
+                    "created_at": p.get("created_at"),
+                    "last_login_at": p.get("last_login_at"),
+                    "plan": sub.get("plan"),
+                    "status": sub.get("status"),
+                    "expires_at": sub.get("expires_at"),
+                    "gateway": sub.get("gateway"),
+                    "external_sub_id": sub.get("external_sub_id"),
+                }
+            )
+        return out
+
+    def list_billing_events(self, status: str = "", limit: int = 200) -> list[dict[str, Any]]:
+        params = {
+            "select": "id,source,event_id,event_type,status,detail,created_at,processed_at",
+            "order": "id.desc",
+            "limit": str(int(limit)),
+        }
+        if status:
+            params["status"] = f"eq.{status}"
+        return self._get("billing_events", params)
 
     def claim_billing_event(self, source: str, event_id: str, event_type: str, payload: dict[str, Any]) -> bool:
         row = {

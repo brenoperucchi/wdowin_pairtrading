@@ -7,13 +7,24 @@
 //   3. o componente da tela em ADMIN_SCREENS, em src/admin/adminScreens.jsx.
 // A barra do topo, o índice de /admin e o roteamento do main.jsx saem desta lista; nada mais muda.
 
-import { hrefForRoute, routeKeyFromPathname } from "../routes.js";
+import { hrefForRoute, routeKeyFromPathname, routePathFromPathname } from "../routes.js";
 
+// Ordem = ordem do sidebar da administração (a barra do topo mostra só Gráficos e Administração).
 export const ADMIN_PAGES = [
     { key: "charts", label: "Gráficos", route: "charts" },
-    { key: "marketing", label: "Marketing", route: "adminMarketing" },
     { key: "users", label: "Logins", route: "adminUsers" },
+    { key: "marketing", label: "Marketing", route: "adminMarketing" },
+    { key: "payments", label: "Pagamentos", route: "adminPayments" },
 ];
+
+/** Seções da área administrativa (tudo menos os gráficos): os itens do sidebar. */
+export const ADMIN_SECTIONS = ADMIN_PAGES.filter((p) => p.key !== "charts");
+
+/** True para /admin e qualquer tela sob /admin: é quando o item "Administração" da barra fica ativo. */
+export function isAdminSectionPath(pathname) {
+    const p = routePathFromPathname(pathname);
+    return p === "/admin" || p.startsWith("/admin/");
+}
 
 export function isAdminUser(user) {
     return String(user?.plan || "").trim().toLowerCase() === "admin";

@@ -1,11 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ADMIN_PAGES, visibleAdminPages, pageKeyFromPathname, pageForPathname, hrefForPage, isAdminUser } from "../src/admin/adminPages.js";
+import { ADMIN_PAGES, ADMIN_SECTIONS, visibleAdminPages, pageKeyFromPathname, pageForPathname, hrefForPage, isAdminUser, isAdminSectionPath } from "../src/admin/adminPages.js";
 import { ROUTE_PATHS } from "../src/routes.js";
 
-test("administrador vê Gráficos, Marketing e Logins", () => {
+test("administrador vê Gráficos, Logins, Marketing e Pagamentos, nessa ordem", () => {
     const pages = visibleAdminPages({ saasEnabled: true, user: { plan: "admin" } });
-    assert.deepEqual(pages.map((p) => p.key), ["charts", "marketing", "users"]);
+    assert.deepEqual(pages.map((p) => p.key), ["charts", "users", "marketing", "payments"]);
+    assert.deepEqual(ADMIN_SECTIONS.map((p) => p.key), ["users", "marketing", "payments"]);
 });
 
 test("usuário comum, sem login ou plano vazio não vê nenhuma página administrativa", () => {
@@ -27,6 +28,7 @@ test("a página atual vem do caminho da URL; /admin, /manual e desconhecido não
     assert.equal(pageKeyFromPathname("/admin/marketing"), "marketing");
     assert.equal(pageKeyFromPathname("/admin/users"), "users");
     assert.equal(pageKeyFromPathname("/admin/users/"), "users");
+    assert.equal(pageKeyFromPathname("/admin/payments"), "payments");
     assert.equal(pageKeyFromPathname("/"), "charts");
     assert.equal(pageKeyFromPathname("/admin"), "");
     assert.equal(pageKeyFromPathname("/manual"), "");
@@ -35,10 +37,11 @@ test("a página atual vem do caminho da URL; /admin, /manual e desconhecido não
 });
 
 test("endereços: cada página é o caminho dela, sem ?mode= nem outro parâmetro", () => {
-    const [charts, marketing, users] = ADMIN_PAGES;
+    const [charts, users, marketing, payments] = ADMIN_PAGES;
     assert.equal(hrefForPage(charts), "/");
     assert.equal(hrefForPage(marketing), "/admin/marketing");
     assert.equal(hrefForPage(users), "/admin/users");
+    assert.equal(hrefForPage(payments), "/admin/payments");
     for (const p of ADMIN_PAGES) assert.ok(!hrefForPage(p).includes("?"), p.key);
 });
 
@@ -51,4 +54,9 @@ test("registro: chaves e rotas são únicas, toda rota existe e as de admin fica
         assert.ok(ROUTE_PATHS[p.route] !== undefined, `rota inexistente: ${p.route}`);
         if (p.key !== "charts") assert.ok(ROUTE_PATHS[p.route].startsWith("/admin/"), p.key);
     }
+});
+
+test('o item "Administração" da barra fica ativo em /admin e em qualquer tela sob ele, e só nelas', () => {
+    for (const p of ["/admin", "/admin/", "/admin/users", "/admin/marketing", "/admin/payments", "/admin/payments/"]) assert.equal(isAdminSectionPath(p), true, p);
+    for (const p of ["/", "/manual", "/subscription", "/administrador", "/morning-video"]) assert.equal(isAdminSectionPath(p), false, p);
 });

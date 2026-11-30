@@ -6,6 +6,7 @@ import SaasAuthGate from './components/SaasAuthGate.jsx'
 import { CheckoutResultScreen, SubscriptionScreen } from './billing/SubscriptionScreen.jsx'
 import MarketingAdmin from './components/MarketingAdmin.jsx'
 import { ADMIN_SCREENS } from './admin/adminScreens.jsx'
+import AdminLayout from './admin/AdminLayout.jsx'
 import { pageForPathname } from './admin/adminPages.js'
 import { routeKeyFromPathname } from './routes.js'
 import { canAccessMediaStudio, isSaasAuthEnabled } from './utils/saasAuth.js'
@@ -46,7 +47,7 @@ function SaasAdminScreen({ screen }) {
     return () => window.removeEventListener('mw-saas-auth-updated', sync);
   }, []);
 
-  return allowed ? React.createElement(screen) : <AccessDenied />;
+  return allowed ? <AdminLayout current={adminPage?.key || ''}>{React.createElement(screen)}</AdminLayout> : <AccessDenied />;
 }
 
 /* eslint-disable-next-line react-refresh/only-export-components */

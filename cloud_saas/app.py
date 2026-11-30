@@ -34,9 +34,11 @@ from cloud_saas.billing.asaas import (
     AsaasClient,
     AsaasError,
     AsaasNotFoundError,
+    is_sandbox_key,
     parse_asaas_event,
     parse_external_reference,
 )
+from cloud_saas.billing.admin_view import build_customer_rows, filter_customers, map_charge, summarize
 from cloud_saas.billing.checkout import (
     METHODS as CHECKOUT_METHODS,
     CheckoutError,
@@ -1729,6 +1731,51 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         ov["ok"] = True
         ov["feed"] = feed_status()
         return ov
+
+    # ── Administração de pagamentos (tela /admin/payments) ──────────────────────
+
+    def _billing_customers() -> list[dict]:
+        return build_customer_rows(db.list_billing_customers(), plan_catalog)
+
+    @app.get("/api/v1/admin/payments/summary", dependencies=[Depends(_admin_key_or_session)])
+    def admin_payments_summary():
+        out = summarize(_billing_customers(), db.list_billing_events(limit=1000))
+        out["ok"] = True
+        out["sandbox"] = is_sandbox_key(cfg.asaas_api_key) if cfg.asaas_api_key else None
+        return out
+
+    @app.get("/api/v1/admin/payments/customers", dependencies=[Depends(_admin_key_or_session)])
+    def admin_payments_customers(category: str = "", q: str = "", limit: int = 100, offset: int = 0):
+        rows = filter_customers(_billing_customers(), category, q)
+        limit = max(1, min(int(limit), 500))
+        offset = max(0, int(offset))
+        return {"ok": True, "total": len(rows), "limit": limit, "offset": offset, "customers": rows[offset:offset + limit]}
+
+    @app.get("/api/v1/admin/payments/customers/{user_id}/charges", dependencies=[Depends(_admin_key_or_session)])
+    def admin_payments_charges(user_id: int):
+        """Cobranças da assinatura do cliente na Asaas. O link da cobrança é o que se manda ao cliente."""
+        user = db.get_user_by_id(user_id)
+        if not user:
+            raise ApiRuleError(404, "USER_NOT_FOUND", "Usuário não encontrado.")
+        sub_id = str(user.get("external_sub_id") or "")
+        if str(user.get("gateway") or "") != "asaas" or not sub_id:
+            return {"ok": True, "charges": [], "reason": "no_subscription"}
+        if not cfg.asaas_api_key:
+            raise ApiRuleError(503, "ASAAS_NOT_CONFIGURED", "Asaas não configurada neste ambiente.")
+        client = app.state.asaas_factory()
+        try:
+            payments = client.list_subscription_payments(sub_id)
+        except AsaasError as exc:
+            raise ApiRuleError(502, "ASAAS_ERROR", f"Falha ao consultar a Asaas: {exc}")
+        finally:
+            client.close()
+        charges = sorted((map_charge(p) for p in payments), key=lambda c: str(c["due_date"] or ""), reverse=True)
+        return {"ok": True, "charges": charges, "subscription_id": sub_id}
+
+    @app.get("/api/v1/admin/payments/events", dependencies=[Depends(_admin_key_or_session)])
+    def admin_payments_events(status: str = "", limit: int = 100):
+        rows = db.list_billing_events(status.strip().lower(), max(1, min(int(limit), 500)))
+        return {"ok": True, "events": rows}
 
     @app.post("/api/v1/admin/users", dependencies=[Depends(_require_admin)])
     def admin_upsert_user(req: AdminUpsertUserRequest):
