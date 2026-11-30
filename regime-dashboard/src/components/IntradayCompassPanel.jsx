@@ -4301,6 +4301,9 @@ function FluxoRealAsgChart({
                                 const dirCol = sg.isBull ? "#4cc38a" : "#e5484d";
                                 const xE = toX(iEntry);
                                 const yE = clampY(sg.entryPrice);
+                                // Passou o mouse (ou selecionou) no marcador desta operação: o "L" ganha brilho e as outras apagam.
+                                const isFocusedOp = Boolean(activeFocusDivId) && swingDivergences[sg.rawIdx]?.divId === activeFocusDivId;
+                                const opOpacity = activeFocusDivId && !isFocusedOp ? 0.3 : 1;
                                 if (sg.isStopped) {
                                     const iS = idxAtTime(sg.stopTime);
                                     if (iS < 0) return null;
@@ -4308,9 +4311,16 @@ function FluxoRealAsgChart({
                                     const yS = clampY(sg.stopPrice);
                                     const k = 4.5;
                                     return (
-                                        <g key={`p1-end-${sg.id}`}>
-                                            <line x1={xE} y1={yE} x2={xS} y2={yE} stroke="#e5484d" strokeWidth="1.2" strokeDasharray="3,3" strokeOpacity="0.7" pointerEvents="none" />
-                                            <line x1={xS} y1={yE} x2={xS} y2={yS} stroke="#e5484d" strokeWidth="1.8" strokeOpacity="0.8" pointerEvents="none" />
+                                        <g key={`p1-end-${sg.id}`} opacity={opOpacity}>
+                                            {isFocusedOp && (
+                                                <g pointerEvents="none">
+                                                    <line x1={xE} y1={yE} x2={xS} y2={yE} stroke="#e5484d" strokeWidth="6" strokeOpacity="0.22" strokeLinecap="round" />
+                                                    <line x1={xS} y1={yE} x2={xS} y2={yS} stroke="#e5484d" strokeWidth="7" strokeOpacity="0.22" strokeLinecap="round" />
+                                                    <circle cx={xE} cy={yE} r="4.5" fill="#e5484d" stroke="#0e1118" strokeWidth="1.2" />
+                                                </g>
+                                            )}
+                                            <line x1={xE} y1={yE} x2={xS} y2={yE} stroke="#e5484d" strokeWidth={isFocusedOp ? 2.2 : 1.2} strokeDasharray={isFocusedOp ? "5,3" : "3,3"} strokeOpacity={isFocusedOp ? 1 : 0.7} pointerEvents="none" />
+                                            <line x1={xS} y1={yE} x2={xS} y2={yS} stroke="#e5484d" strokeWidth={isFocusedOp ? 3 : 1.8} strokeOpacity={isFocusedOp ? 1 : 0.8} pointerEvents="none" />
                                             <g>
                                                 <title>{`${sg.label} stop às ${sg.stopTime} · ${fmtNum(sg.stopPrice, dec)} (${formatPtsLabel(-sg.stopPts, isWdoSym)})`}</title>
                                                 <line x1={xS - k} y1={yS - k} x2={xS + k} y2={yS + k} stroke="#e5484d" strokeWidth="2.2" strokeLinecap="round" />
@@ -4327,12 +4337,32 @@ function FluxoRealAsgChart({
                                 const col = sg.isBest ? "#d4a259" : dirCol;
                                 const d = 5.5;
                                 return (
-                                    <g key={`p1-end-${sg.id}`}>
-                                        <line x1={xE} y1={yE} x2={xP} y2={yE} stroke={dirCol} strokeWidth="1.2" strokeOpacity="0.8" strokeDasharray="3,3" pointerEvents="none" />
-                                        <line x1={xP} y1={yE} x2={xP} y2={yP} stroke={dirCol} strokeWidth="1.8" strokeOpacity="0.9" pointerEvents="none" />
+                                    <g key={`p1-end-${sg.id}`} opacity={opOpacity}>
+                                        {isFocusedOp && (
+                                            <g pointerEvents="none">
+                                                <line x1={xE} y1={yE} x2={xP} y2={yE} stroke={dirCol} strokeWidth="6" strokeOpacity="0.22" strokeLinecap="round" />
+                                                <line x1={xP} y1={yE} x2={xP} y2={yP} stroke={dirCol} strokeWidth="7" strokeOpacity="0.22" strokeLinecap="round" />
+                                                <circle cx={xE} cy={yE} r="4.5" fill={dirCol} stroke="#0e1118" strokeWidth="1.2" />
+                                            </g>
+                                        )}
+                                        <line x1={xE} y1={yE} x2={xP} y2={yE} stroke={dirCol} strokeWidth={isFocusedOp ? 2.2 : 1.2} strokeOpacity={isFocusedOp ? 1 : 0.8} strokeDasharray={isFocusedOp ? "5,3" : "3,3"} pointerEvents="none" />
+                                        <line x1={xP} y1={yE} x2={xP} y2={yP} stroke={dirCol} strokeWidth={isFocusedOp ? 3 : 1.8} strokeOpacity={isFocusedOp ? 1 : 0.9} pointerEvents="none" />
+                                        {isFocusedOp && (() => {
+                                            // Etiqueta com o nome e os pontos da operação, ao lado do melhor ponto
+                                            const tag = `${sg.label} ${formatPtsLabel(sg.mfePts, isWdoSym)}`;
+                                            const tw = tag.length * 6.4 + 12;
+                                            const tx = xP + 12 + tw > padL + plotW ? xP - 12 - tw : xP + 12;
+                                            const ty = Math.max(p1Top + 4, Math.min(p1Bot - 22, yP - 10));
+                                            return (
+                                                <g pointerEvents="none">
+                                                    <rect x={tx} y={ty} width={tw} height="18" rx="5" fill="#0e1118" stroke={col} strokeWidth="1.4" />
+                                                    <text x={tx + tw / 2} y={ty + 12.5} textAnchor="middle" fill={col} fontSize="10.5" fontWeight="600" fontFamily="var(--mono)">{tag}</text>
+                                                </g>
+                                            );
+                                        })()}
                                         <g>
                                             <title>{`${sg.label} melhor ponto às ${sg.peakTime} · ${fmtNum(sg.bestPx, dec)} (${formatPtsLabel(sg.mfePts, isWdoSym)}) · janela até ${sg.endedBy === "FECHAMENTO" ? "o fechamento" : `${sg.windowEndTime} (sinal oposto)`}`}</title>
-                                            <polygon points={`${xP},${yP - d} ${xP + d},${yP} ${xP},${yP + d} ${xP - d},${yP}`} fill="#0e1118" stroke={col} strokeWidth="1.8" />
+                                            <polygon points={`${xP},${yP - d * (isFocusedOp ? 1.3 : 1)} ${xP + d * (isFocusedOp ? 1.3 : 1)},${yP} ${xP},${yP + d * (isFocusedOp ? 1.3 : 1)} ${xP - d * (isFocusedOp ? 1.3 : 1)},${yP}`} fill="#0e1118" stroke={col} strokeWidth={isFocusedOp ? 2.6 : 1.8} />
                                         </g>
                                     </g>
                                 );
