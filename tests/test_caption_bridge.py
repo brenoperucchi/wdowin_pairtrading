@@ -138,7 +138,9 @@ def test_success_sends_the_right_contract(env):
     assert req["body"]["project"] == "magicwalls-marketing"
     assert req["body"]["response_format"]["json_schema"]["strict"] is True
     assert set(req["body"]["response_format"]["json_schema"]["schema"]["properties"]) == {"gancho", "fechamento"}
-    assert req["body"]["max_tokens"] <= 4096 and "model" not in req["body"]
+    # Sem "model" o gateway usa o perfil fixo no Qwen, que pode estar fechado por manutenção (503 strata_maintenance).
+    # "default" leva ao Inkling ativo, como o projeto cic. Foi a causa do 503 de 30/11/2026.
+    assert req["body"]["max_tokens"] <= 4096 and req["body"]["model"] == "default"
     assert "chave-de-teste" not in json.dumps(out)
 
 

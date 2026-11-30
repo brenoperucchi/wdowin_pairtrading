@@ -202,6 +202,8 @@ def call_gateway(key: str, original: str, asset: str, feedback: Optional[List[st
         user += "\n\nA tentativa anterior foi recusada por: " + "; ".join(feedback) + ". Corrija e use apenas números da legenda."
     payload = {
         "project": PROJECT,
+        # Sem "model" o gateway cai no perfil fixo no Qwen (pode estar em manutenção: 503). "default" usa o modelo ativo.
+        "model": "default",
         "messages": [{"role": "system", "content": system_prompt(tone)}, {"role": "user", "content": user}],
         "response_format": {"type": "json_schema", "json_schema": {"name": "variante_legenda", "strict": True, "schema": SCHEMA}},
         "max_tokens": 1200,
