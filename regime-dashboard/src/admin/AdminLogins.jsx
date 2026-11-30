@@ -31,9 +31,14 @@ function fmtDate(v) {
 
 const PAY_TONE = { ok: "var(--mw-pos)", warn: "var(--mw-flip)", neg: "var(--mw-neg)", info: "var(--mw-accent)", muted: "var(--mw-text-3)" };
 
-function PaymentBadge({ category }) {
+// O próprio selo é o link para o cliente em Pagamentos.
+function PaymentBadge({ category, href, testId }) {
     const color = PAY_TONE[CATEGORY_TONE[category]] || PAY_TONE.muted;
-    return <span data-testid="payment-badge" style={{ color, border: `1px solid ${color}`, borderRadius: 999, padding: "1px 8px", fontSize: 12, whiteSpace: "nowrap" }}>{CATEGORY_LABEL[category] || category || "—"}</span>;
+    return (
+        <a href={href} data-testid={testId} title="Ver pagamentos deste cliente" style={{ color, border: `1px solid ${color}`, borderRadius: 999, padding: "1px 8px", fontSize: 12, whiteSpace: "nowrap", textDecoration: "none" }}>
+            {CATEGORY_LABEL[category] || category || "—"}
+        </a>
+    );
 }
 
 function Badge({ status }) {
@@ -175,8 +180,7 @@ export default function AdminLogins() {
                                         <td style={td}>{u.plan || "—"}</td>
                                         <td style={td}><Badge status={u.status} /></td>
                                         <td style={td}>
-                                            <PaymentBadge category={u.payment_category} />{" "}
-                                            <a href={paymentsLinkFor(u)} data-testid={`payments-link-${u.id}`} style={{ color: "var(--mw-accent)", fontSize: 12, textDecoration: "none" }}>Ver pagamentos</a>
+                                            <PaymentBadge category={u.payment_category} href={paymentsLinkFor(u)} testId={`payments-link-${u.id}`} />
                                         </td>
                                         <td style={td}>{fmtDate(u.expires_at)}</td>
                                         <td style={td}>{fmtDate(u.last_login_at)}</td>
