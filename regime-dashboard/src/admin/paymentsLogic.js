@@ -72,6 +72,26 @@ export function customersQuery({ status, q, page }) {
     return p.toString();
 }
 
+/** Id de cliente da URL (`?user=`): inteiro positivo ou 0 (sem filtro). */
+export function readUserId(value) {
+    const n = Number.parseInt(value, 10);
+    return Number.isFinite(n) && n >= 1 ? n : 0;
+}
+
+/** Parâmetros da consulta de avisos de pagamento à API. */
+export function eventsQuery({ status, user }) {
+    const p = new URLSearchParams();
+    if (status && status !== "all") p.set("status", status);
+    if (user) p.set("user_id", String(user));
+    p.set("limit", "200");
+    return p.toString();
+}
+
+/** Como o aviso foi ligado ao cliente, em palavras (vazio se não foi). */
+export function matchLabel(matchedBy) {
+    return { reference: "pela referência da cobrança", subscription: "pela assinatura" }[matchedBy] || "";
+}
+
 export function pageCount(total) {
     return Math.max(1, Math.ceil((total || 0) / PAGE_SIZE));
 }

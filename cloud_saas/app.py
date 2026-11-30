@@ -38,7 +38,7 @@ from cloud_saas.billing.asaas import (
     parse_asaas_event,
     parse_external_reference,
 )
-from cloud_saas.billing.admin_view import build_customer_rows, filter_customers, map_charge, summarize
+from cloud_saas.billing.admin_view import attribute_event, build_customer_rows, filter_customers, map_charge, summarize
 from cloud_saas.billing.checkout import (
     METHODS as CHECKOUT_METHODS,
     CheckoutError,
@@ -1773,9 +1773,21 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         return {"ok": True, "charges": charges, "subscription_id": sub_id}
 
     @app.get("/api/v1/admin/payments/events", dependencies=[Depends(_admin_key_or_session)])
-    def admin_payments_events(status: str = "", limit: int = 100):
-        rows = db.list_billing_events(status.strip().lower(), max(1, min(int(limit), 500)))
-        return {"ok": True, "events": rows}
+    def admin_payments_events(status: str = "", user_id: int = 0, limit: int = 100):
+        """Avisos de pagamento (webhook) com o cliente identificado. `user_id` filtra os de um cliente só."""
+        limit = max(1, min(int(limit), 500))
+        customers = db.list_billing_customers()
+        users = {int(c["user_id"]): c for c in customers}
+        sub_to_user = {
+            str(c["external_sub_id"]): int(c["user_id"])
+            for c in customers
+            if c.get("external_sub_id") and str(c.get("gateway") or "") == "asaas"
+        }
+        fetch = 1000 if user_id else limit
+        rows = [attribute_event(e, sub_to_user, users) for e in db.list_billing_events(status.strip().lower(), fetch, with_payload=True)]
+        if user_id:
+            rows = [e for e in rows if e["user"] and e["user"]["id"] == int(user_id)]
+        return {"ok": True, "events": rows[:limit]}
 
     @app.post("/api/v1/admin/users", dependencies=[Depends(_require_admin)])
     def admin_upsert_user(req: AdminUpsertUserRequest):

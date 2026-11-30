@@ -8,8 +8,10 @@ para o Supabase. A tela é /admin/payments; os endpoints ficam em app.py sob /ap
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import json
 from typing import Any, Iterable, Optional
 
+from cloud_saas.billing.asaas import parse_asaas_event, parse_external_reference
 from cloud_saas.billing.plans import CYCLE_DAYS, PAID_PLANS, Plan
 
 # Categorias de cliente, na ordem em que a tela as lista.
@@ -146,3 +148,43 @@ def map_charge(payment: dict[str, Any]) -> dict[str, Any]:
         "invoice_url": str(payment.get("invoiceUrl") or ""),
         "deleted": bool(payment.get("deleted")),
     }
+
+
+def attribute_event(event: dict[str, Any], sub_to_user: dict[str, int], users: dict[int, dict[str, Any]]) -> dict[str, Any]:
+    """Aviso de pagamento com o cliente e a cobrança identificados, e sem o corpo bruto.
+
+    O cliente vem da referência externa (`mw:<id do usuário>:<plano>`) e, se ela não existir ou não for nossa,
+    do id da assinatura. Sem nenhum dos dois, `user` fica nulo (ex.: cobrança criada fora do sistema).
+    """
+    payload = event.get("payload")
+    if isinstance(payload, str):
+        try:
+            payload = json.loads(payload)
+        except ValueError:
+            payload = {}
+    payload = payload if isinstance(payload, dict) else {}
+    ev = parse_asaas_event(payload)
+    payment = payload.get("payment") if isinstance(payload.get("payment"), dict) else {}
+
+    user_id: Optional[int] = None
+    how = ""
+    ref = parse_external_reference(ev.external_reference)
+    if ref and ref[0] in users:
+        user_id, how = ref[0], "reference"
+    elif ev.subscription_id and ev.subscription_id in sub_to_user:
+        user_id, how = sub_to_user[ev.subscription_id], "subscription"
+
+    owner = users.get(user_id) if user_id is not None else None
+    out = {k: v for k, v in event.items() if k != "payload"}
+    out["user"] = (
+        {"id": user_id, "email": owner.get("email") or "", "full_name": owner.get("full_name") or "", "matched_by": how}
+        if owner else None
+    )
+    out["payment"] = {
+        "id": ev.payment_id,
+        "value": payment.get("value"),
+        "billing_type": str(payment.get("billingType") or ""),
+        "due_date": payment.get("dueDate"),
+        "status": str(payment.get("status") or ""),
+    }
+    return out

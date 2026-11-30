@@ -4,7 +4,7 @@ import { useUrlParam, writeParams } from "../utils/urlState";
 import {
     CATEGORY_LABEL, CATEGORY_TONE, EVENT_FILTERS, FILTER_LABEL, PAGE_SIZE, STATUS_FILTERS,
     billingTypeLabel, chargeStatus, customersQuery, eventStatus, formatDate, formatDateTime, formatMoney,
-    isResendable, pageCount, readEventFilter, readPage, readStatusFilter, readTab,
+    eventsQuery, isResendable, matchLabel, pageCount, readEventFilter, readPage, readStatusFilter, readTab, readUserId,
 } from "./paymentsLogic";
 
 // Administração de pagamentos (somente plano admin). Caminho /admin/payments.
@@ -33,6 +33,10 @@ const TEXT = {
     openLink: "Abrir cobrança",
     resendHint: "Para reenviar: copie o link e mande ao cliente. A Asaas já avisa o cliente por conta própria.",
     failedHint: "Eventos que falharam ficam parados. Corrija a causa e reenvie pelo painel da Asaas.",
+    noOwner: "Sem cliente identificado",
+    clientEvents: "Avisos",
+    filterUser: "Cliente",
+    clearUser: "Ver todos os avisos",
     prev: "Anterior",
     next: "Próxima",
 };
@@ -147,11 +151,13 @@ export default function AdminPayments() {
     const [pageParam, setPage] = useUrlParam("page");
     const [eventParam] = useUrlParam("event_status");
     const [customerParam, setCustomer] = useUrlParam("customer");
+    const [userParam] = useUrlParam("user");
     const tab = readTab(tabParam);
     const status = readStatusFilter(statusParam);
     const page = readPage(pageParam);
     const eventFilter = readEventFilter(eventParam);
     const openId = Number.parseInt(customerParam, 10) || 0;
+    const eventUser = readUserId(userParam);
 
     const [search, setSearch] = useState(qParam);
     const [summary, setSummary] = useState(null);
@@ -178,7 +184,7 @@ export default function AdminPayments() {
             setSummary(s);
             if (c) setList({ total: c.total, customers: c.customers || [] });
             if (tab === "events") {
-                const e = await adminCall(`/payments/events?limit=200${eventFilter !== "all" ? `&status=${eventFilter}` : ""}`);
+                const e = await adminCall(`/payments/events?${eventsQuery({ status: eventFilter, user: eventUser })}`);
                 setEvents(e.events || []);
             }
             setError("");
@@ -187,7 +193,7 @@ export default function AdminPayments() {
         } finally {
             setLoading(false);
         }
-    }, [tab, status, qParam, page, eventFilter]);
+    }, [tab, status, qParam, page, eventFilter, eventUser]);
 
     useEffect(() => { load(); }, [load, tick]);
 
@@ -197,7 +203,9 @@ export default function AdminPayments() {
     // Cada mudança de tela escreve a URL inteira de uma vez, sem deixar para trás o cliente aberto nem a página.
     const goStatus = (s) => writeParams({ tab: "", status: s === "all" ? "" : s, page: "", customer: "" });
     const goTab = (k) => writeParams({ tab: k === "customers" ? "" : k, page: "", customer: "" });
-    const goEvents = (f) => writeParams({ tab: "events", event_status: f === "all" ? "" : f, customer: "" });
+    const goEvents = (f) => writeParams({ tab: "events", event_status: f === "all" ? "" : f, customer: "", user: eventUser ? String(eventUser) : "" });
+    const goUserEvents = (id) => writeParams({ tab: "events", event_status: "", customer: "", user: String(id) });
+    const clearUser = () => writeParams({ user: "" });
 
     return (
         <div style={{ minHeight: "100vh", background: "var(--mw-bg)", color: "var(--mw-text-1)", padding: "20px 16px" }}>
@@ -264,7 +272,10 @@ export default function AdminPayments() {
                                                     <td style={td}><Badge tone={CATEGORY_TONE[c.category]}>{CATEGORY_LABEL[c.category] || c.category}</Badge></td>
                                                     <td style={td}>{formatDate(c.expires_at)}</td>
                                                     <td style={td}>{formatDate(c.last_login_at)}</td>
-                                                    <td style={{ ...td, textAlign: "right" }}>
+                                                    <td style={{ ...td, textAlign: "right", whiteSpace: "nowrap" }}>
+                                                        <button type="button" className="mw-btn mw-btn-secondary" data-testid={`customer-events-${c.user_id}`} onClick={() => goUserEvents(c.user_id)} style={{ marginRight: 6 }}>
+                                                            {TEXT.clientEvents}
+                                                        </button>
                                                         <button type="button" className="mw-btn mw-btn-secondary" data-testid={`customer-charges-${c.user_id}`} aria-expanded={open} onClick={() => setCustomer(open ? "" : c.user_id)}>
                                                             {open ? TEXT.hideCharges : TEXT.charges}
                                                         </button>
@@ -300,17 +311,38 @@ export default function AdminPayments() {
                                 </Chip>
                             ))}
                         </div>
+                        {eventUser > 0 && (
+                            <div data-testid="events-user-filter" style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
+                                <span style={{ color: "var(--mw-text-2)" }}>{TEXT.filterUser}:</span>
+                                <strong>{events.find((e) => e.user?.id === eventUser)?.user?.email || `#${eventUser}`}</strong>
+                                <button type="button" className="mw-btn mw-btn-secondary" data-testid="events-user-clear" onClick={clearUser}>{TEXT.clearUser}</button>
+                            </div>
+                        )}
                         {failed > 0 && <div data-testid="events-failed-hint" style={{ fontSize: 12, color: "var(--mw-neg)" }}>{TEXT.failedHint}</div>}
                         <div style={{ overflowX: "auto" }}>
                             <table style={{ width: "100%", borderCollapse: "collapse" }} data-testid="events-table">
-                                <thead><tr><th style={th}>Recebido em</th><th style={th}>Evento</th><th style={th}>Situação</th><th style={th}>Detalhe</th></tr></thead>
+                                <thead><tr><th style={th}>Recebido em</th><th style={th}>Cliente</th><th style={th}>Evento</th><th style={th}>Cobrança</th><th style={th}>Situação</th><th style={th}>Detalhe</th></tr></thead>
                                 <tbody>
                                     {events.map((e) => {
                                         const st = eventStatus(e.status);
                                         return (
                                             <tr key={e.id} data-testid={`event-${e.id}`}>
                                                 <td style={td}>{formatDateTime(e.created_at)}</td>
+                                                <td style={td} data-testid={`event-user-${e.id}`}>
+                                                    {e.user ? (
+                                                        <a href={`?customer=${e.user.id}&q=${encodeURIComponent(e.user.email)}`} title={matchLabel(e.user.matched_by)} style={{ color: "var(--mw-accent)", textDecoration: "none", fontWeight: 600 }}>
+                                                            {e.user.full_name || e.user.email}
+                                                        </a>
+                                                    ) : (
+                                                        <span style={{ color: "var(--mw-text-3)" }}>{TEXT.noOwner}</span>
+                                                    )}
+                                                    {e.user?.full_name && <div style={{ fontSize: 12, color: "var(--mw-text-3)" }}>{e.user.email}</div>}
+                                                </td>
                                                 <td style={{ ...td, fontFamily: "var(--mono, monospace)", fontSize: 12 }}>{e.event_type}</td>
+                                                <td style={td}>
+                                                    {e.payment?.value != null ? `${formatMoney(e.payment.value)} · ${billingTypeLabel(e.payment.billing_type)}` : "—"}
+                                                    {e.payment?.due_date && <div style={{ fontSize: 12, color: "var(--mw-text-3)" }}>venc. {formatDate(e.payment.due_date)}</div>}
+                                                </td>
                                                 <td style={td}><Badge tone={st.tone}>{st.label}</Badge></td>
                                                 <td style={{ ...td, color: "var(--mw-text-2)" }}>{e.detail || "—"}</td>
                                             </tr>

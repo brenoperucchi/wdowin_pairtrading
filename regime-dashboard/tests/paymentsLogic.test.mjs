@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import {
     CATEGORY_LABEL, CATEGORY_TONE, PAGE_SIZE, STATUS_FILTERS,
     billingTypeLabel, chargeStatus, customersQuery, eventStatus, formatDate, formatMoney, isResendable,
-    pageCount, readEventFilter, readPage, readStatusFilter, readTab,
+    eventsQuery, matchLabel, pageCount, readEventFilter, readPage, readStatusFilter, readTab, readUserId,
 } from "../src/admin/paymentsLogic.js";
 
 test("URL editada à mão nunca quebra a tela: valor desconhecido volta ao padrão", () => {
@@ -65,4 +65,17 @@ test("data sem deslocar o dia por fuso e dinheiro em reais", () => {
     assert.equal(formatDate(null), "—");
     assert.match(formatMoney(97), /97,00/);
     assert.equal(formatMoney("x"), "—");
+});
+
+test("filtro de avisos por cliente: id válido vira user_id; lixo na URL é ignorado", () => {
+    assert.equal(readUserId("7"), 7);
+    for (const bad of ["0", "-1", "abc", "", null, undefined]) assert.equal(readUserId(bad), 0, String(bad));
+    assert.equal(eventsQuery({ status: "all", user: 0 }), "limit=200");
+    assert.equal(eventsQuery({ status: "failed", user: 7 }), "status=failed&user_id=7&limit=200");
+});
+
+test("como o aviso foi ligado ao cliente", () => {
+    assert.equal(matchLabel("reference"), "pela referência da cobrança");
+    assert.equal(matchLabel("subscription"), "pela assinatura");
+    assert.equal(matchLabel(""), "");
 });

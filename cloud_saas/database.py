@@ -527,8 +527,8 @@ class BaseDatabase:
         """Perfil + assinatura de todos os usuários, para a tela administrativa de pagamentos."""
         raise NotImplementedError
 
-    def list_billing_events(self, status: str = "", limit: int = 200) -> list[dict[str, Any]]:
-        """Eventos de webhook de pagamento, do mais novo para o mais antigo (sem o payload)."""
+    def list_billing_events(self, status: str = "", limit: int = 200, with_payload: bool = False) -> list[dict[str, Any]]:
+        """Eventos de webhook de pagamento, do mais novo para o mais antigo. O payload só vem se pedido."""
         raise NotImplementedError
 
 
@@ -1475,8 +1475,8 @@ class SQLiteDatabase(BaseDatabase):
             ).fetchall()
             return [dict(r) for r in rows]
 
-    def list_billing_events(self, status: str = "", limit: int = 200) -> list[dict[str, Any]]:
-        cols = "id, source, event_id, event_type, status, detail, created_at, processed_at"
+    def list_billing_events(self, status: str = "", limit: int = 200, with_payload: bool = False) -> list[dict[str, Any]]:
+        cols = "id, source, event_id, event_type, status, detail, created_at, processed_at" + (", payload" if with_payload else "")
         with self._lock:
             if status:
                 rows = self._conn.execute(
@@ -2352,9 +2352,9 @@ class SupabaseRestDatabase(BaseDatabase):
             )
         return out
 
-    def list_billing_events(self, status: str = "", limit: int = 200) -> list[dict[str, Any]]:
+    def list_billing_events(self, status: str = "", limit: int = 200, with_payload: bool = False) -> list[dict[str, Any]]:
         params = {
-            "select": "id,source,event_id,event_type,status,detail,created_at,processed_at",
+            "select": "id,source,event_id,event_type,status,detail,created_at,processed_at" + (",payload" if with_payload else ""),
             "order": "id.desc",
             "limit": str(int(limit)),
         }

@@ -196,6 +196,37 @@ class AdminPaymentsEndpointTests(unittest.TestCase):
     def test_charges_unknown_user_is_404(self):
         self.assertEqual(self.client.get("/api/v1/admin/payments/customers/99999/charges", headers=ADMIN).status_code, 404)
 
+    def test_events_identify_the_customer_by_reference_then_by_subscription(self):
+        by_ref = {"id": "evt_ref", "event": "PAYMENT_RECEIVED", "payment": {"id": "pay_a", "value": 97.0, "billingType": "PIX", "status": "RECEIVED",
+                  "subscription": "sub_other", "externalReference": f"mw:{self.late['id']}:core"}}
+        by_sub = {"id": "evt_sub", "event": "PAYMENT_CREATED", "payment": {"id": "pay_b", "value": 97.0, "billingType": "PIX", "status": "PENDING",
+                  "subscription": "sub_ok", "externalReference": ""}}
+        orphan = {"id": "evt_none", "event": "PAYMENT_CREATED", "payment": {"id": "pay_c", "subscription": "sub_unknown", "externalReference": "mw:0:core:probe"}}
+        for p in (by_ref, by_sub, orphan):
+            self.db.claim_billing_event("asaas", p["id"], p["event"], p)
+            self.db.finish_billing_event("asaas", p["id"], "skipped", "x")
+        events = {e["event_id"]: e for e in self.client.get("/api/v1/admin/payments/events", headers=ADMIN).json()["events"]}
+        self.assertEqual(events["evt_ref"]["user"]["email"], "late@mw.com")      # a referência vence o id da assinatura
+        self.assertEqual(events["evt_ref"]["user"]["matched_by"], "reference")
+        self.assertEqual(events["evt_sub"]["user"]["email"], "pay@mw.com")
+        self.assertEqual(events["evt_sub"]["user"]["matched_by"], "subscription")
+        self.assertIsNone(events["evt_none"]["user"])
+        self.assertEqual(events["evt_sub"]["payment"], {"id": "pay_b", "value": 97.0, "billing_type": "PIX", "due_date": None, "status": "PENDING"})
+        self.assertNotIn("payload", events["evt_ref"])
+
+    def test_events_filtered_by_user(self):
+        for evt_id, ref in (("e1", f"mw:{self.paying['id']}:core"), ("e2", f"mw:{self.late['id']}:core"), ("e3", f"mw:{self.paying['id']}:core")):
+            p = {"id": evt_id, "event": "PAYMENT_CREATED", "payment": {"id": "p" + evt_id, "externalReference": ref}}
+            self.db.claim_billing_event("asaas", evt_id, p["event"], p)
+        r = self.client.get("/api/v1/admin/payments/events", params={"user_id": self.paying["id"]}, headers=ADMIN).json()
+        self.assertEqual(sorted(e["event_id"] for e in r["events"]), ["e1", "e3"])
+
+    def test_event_reference_of_a_deleted_user_does_not_attribute_to_anyone(self):
+        p = {"id": "e9", "event": "PAYMENT_CREATED", "payment": {"id": "p9", "externalReference": "mw:99999:core"}}
+        self.db.claim_billing_event("asaas", "e9", p["event"], p)
+        e = self.client.get("/api/v1/admin/payments/events", headers=ADMIN).json()["events"][0]
+        self.assertIsNone(e["user"])
+
     def test_events_lists_failed_without_payload(self):
         self.db.claim_billing_event("asaas", "evt_1", "PAYMENT_RECEIVED", {"secret": "x"})
         self.db.finish_billing_event("asaas", "evt_1", "failed", "boom")
