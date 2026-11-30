@@ -2,7 +2,7 @@
 // para ser testada. O servidor é quem classifica o cliente; aqui só se apresenta.
 
 export const TABS = ["customers", "events"];
-export const STATUS_FILTERS = ["all", "paying", "overdue", "suspended", "cancelled", "trial", "trial_expired", "not_paying", "blocked", "internal"];
+export const STATUS_FILTERS = ["all", "paying", "overdue", "suspended", "cancelled", "trial", "trial_expired", "manual", "not_paying", "blocked", "internal"];
 export const EVENT_FILTERS = ["all", "failed", "processed", "skipped"];
 export const PAGE_SIZE = 50;
 
@@ -13,13 +13,14 @@ export const CATEGORY_LABEL = {
     cancelled: "Cancelado",
     trial: "Em teste",
     trial_expired: "Teste vencido",
+    manual: "Plano manual",
     blocked: "Bloqueado",
     internal: "Interno",
     other: "Sem assinatura",
 };
 export const CATEGORY_TONE = {
     paying: "ok", overdue: "warn", suspended: "neg", cancelled: "muted", trial: "info",
-    trial_expired: "muted", blocked: "neg", internal: "muted", other: "muted",
+    trial_expired: "muted", manual: "info", blocked: "neg", internal: "muted", other: "muted",
 };
 export const FILTER_LABEL = { all: "Todos", not_paying: "Não pagantes", ...CATEGORY_LABEL };
 

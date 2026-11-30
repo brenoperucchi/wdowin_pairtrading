@@ -23,10 +23,31 @@ CATEGORIES = (
     "trial",          # período de teste em andamento
     "trial_expired",  # teste vencido sem assinar
     "blocked",        # conta bloqueada (abuso)
-    "internal",       # administradores e cortesias (plano admin)
+    "manual",         # plano pago dado à mão pelo admin (cortesia), fora da Asaas
+    "internal",       # administradores (plano admin)
     "other",          # sem assinatura nem teste
 )
 NOT_PAYING = ("overdue", "suspended", "cancelled", "trial_expired")
+
+
+# Planos que a tela de Logins pode atribuir à mão. "admin" fica de fora de propósito.
+ASSIGNABLE_PLANS = ("trial", "core", "pro", "quant")
+MANUAL_GATEWAY = "manual"
+
+
+def plan_change_block(category: str) -> str:
+    """Motivo de não poder mudar o plano à mão (vazio se pode).
+
+    Quem tem assinatura ativa na Asaas continua sendo cobrado: mudar o plano aqui não muda a cobrança e o
+    próximo pagamento sobrescreveria a mudança. Administrador e conta bloqueada também ficam de fora.
+    """
+    if category in ("paying", "overdue"):
+        return "ASAAS_ACTIVE"
+    if category == "internal":
+        return "ADMIN_PLAN"
+    if category == "blocked":
+        return "BLOCKED"
+    return ""
 
 
 def _parse_dt(value: Any) -> Optional[datetime]:
@@ -63,6 +84,9 @@ def classify_customer(row: dict[str, Any], now: Optional[datetime] = None) -> st
             return "overdue"
         return "paying"
 
+    if gateway == "manual" and plan in PAID_PLANS and not expired and status == "active":
+        return "manual"
+
     is_trial = plan == "trial" or gateway.startswith("trial") or bool(row.get("trial_started_at"))
     if is_trial:
         return "trial_expired" if (expired or status in ("suspended", "cancelled")) else "trial"
@@ -93,6 +117,7 @@ def build_customer_rows(rows: Iterable[dict[str, Any]], catalog: dict[str, Plan]
                 "expires_at": r.get("expires_at"),
                 "gateway": r.get("gateway") or "",
                 "has_subscription": bool(r.get("external_sub_id")) and str(r.get("gateway") or "") == "asaas",
+                "plan_change_block": plan_change_block(category),
                 "monthly_value": monthly_value(catalog.get(plan)) if category == "paying" else 0.0,
                 "created_at": r.get("created_at"),
                 "last_login_at": r.get("last_login_at"),

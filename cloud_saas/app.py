@@ -38,7 +38,9 @@ from cloud_saas.billing.asaas import (
     parse_asaas_event,
     parse_external_reference,
 )
-from cloud_saas.billing.admin_view import attribute_event, build_customer_rows, filter_customers, map_charge, summarize
+from cloud_saas.billing.admin_view import (
+    ASSIGNABLE_PLANS, MANUAL_GATEWAY, attribute_event, build_customer_rows, filter_customers, map_charge, plan_change_block, summarize,
+)
 from cloud_saas.billing.checkout import (
     METHODS as CHECKOUT_METHODS,
     CheckoutError,
@@ -158,6 +160,12 @@ class AdminInviteRequest(BaseModel):
 
 class AdminExtendTrialRequest(BaseModel):
     days: int = 15
+
+
+class AdminChangePlanRequest(BaseModel):
+    plan: str
+    days: int = 30
+    reason: str = ""
 
 
 def _parse_iso_utc(raw: Optional[str]) -> Optional[datetime]:
@@ -1730,6 +1738,13 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         ov = db.get_admin_overview()
         ov["ok"] = True
         ov["feed"] = feed_status()
+        # Mesma classificação da tela de Pagamentos, para as duas telas nunca discordarem.
+        pay = {int(c["user_id"]): c for c in _billing_customers()}
+        for u in ov.get("users", []):
+            c = pay.get(int(u["id"]))
+            u["payment_category"] = c["category"] if c else "other"
+            u["plan_change_block"] = c["plan_change_block"] if c else ""
+        ov["assignable_plans"] = list(ASSIGNABLE_PLANS)
         return ov
 
     # ── Administração de pagamentos (tela /admin/payments) ──────────────────────
@@ -1862,6 +1877,43 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             details={"code": clean_code, "trial_days": days, "max_uses": req.max_uses, "is_active": req.is_active, "by": getattr(request.state, "admin_actor", "admin_api")},
         )
         return {"ok": True, "invite": inv}
+
+    @app.post("/api/v1/admin/users/{user_id}/plan", dependencies=[Depends(_admin_key_or_session)])
+    def admin_change_plan(user_id: int, req: AdminChangePlanRequest, request: Request):
+        """Muda à mão o plano de quem NÃO paga pela Asaas (trial, cortesia). Quem tem assinatura ativa é recusado."""
+        plan = req.plan.strip().lower()
+        if plan not in ASSIGNABLE_PLANS:
+            raise ApiRuleError(400, "PLAN_NOT_ALLOWED", f"Plano inválido. Use: {', '.join(ASSIGNABLE_PLANS)}.")
+        days = max(1, min(365, int(req.days)))
+        user = db.get_user_by_id(int(user_id))
+        if not user:
+            raise ApiRuleError(404, "USER_NOT_FOUND", "Usuário não encontrado.")
+        row = next((c for c in db.list_billing_customers() if int(c["user_id"]) == int(user_id)), None)
+        category = build_customer_rows([row], plan_catalog)[0]["category"] if row else "other"
+        block = plan_change_block(category)
+        if block == "ASAAS_ACTIVE":
+            raise ApiRuleError(409, "PLAN_MANAGED_BY_ASAAS", "Este cliente paga pela Asaas: a mudança de plano é feita pelo checkout, não aqui.")
+        if block == "ADMIN_PLAN":
+            raise ApiRuleError(409, "ADMIN_PLAN_PROTECTED", "O plano de administrador não é alterado por esta tela.")
+        if block == "BLOCKED":
+            raise ApiRuleError(409, "USER_BLOCKED", "Conta bloqueada: desbloqueie antes de mudar o plano.")
+        previous = {"plan": user.get("plan"), "status": user.get("status"), "expires_at": user.get("expires_at"), "gateway": user.get("gateway")}
+        expires_at = (datetime.now(timezone.utc) + timedelta(days=days)).replace(microsecond=0).isoformat()
+        updated = db.upsert_user(
+            email=user["email"], plan=plan, status="active", expires_at=expires_at,
+            gateway=MANUAL_GATEWAY if plan != "trial" else str(user.get("gateway") or "trial_admin"),
+        )
+        _invalidate_user_cache(int(user_id))
+        _invalidate_trial_config_cache()
+        db.log_audit(
+            user_id=int(user_id),
+            event_type="ADMIN_CHANGE_PLAN",
+            details={
+                "from": previous, "to": {"plan": plan, "expires_at": expires_at, "days": days},
+                "reason": req.reason.strip()[:300], "by": getattr(request.state, "admin_actor", "admin_api"),
+            },
+        )
+        return {"ok": True, "user": _sanitize_user_public(updated, cfg.terms_version)}
 
     @app.post("/api/v1/admin/users/{user_id}/extend", dependencies=[Depends(_admin_key_or_session)])
     def admin_extend_user(user_id: int, req: AdminExtendTrialRequest, request: Request):

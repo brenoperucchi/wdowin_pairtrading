@@ -1,10 +1,14 @@
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import { adminCall } from "./adminApi";
 import { getStoredAuth } from "../utils/saasAuth";
+import { useUrlParam } from "../utils/urlState";
+import { CATEGORY_LABEL, CATEGORY_TONE } from "./paymentsLogic";
+import { DEFAULT_PLAN_DAYS, PLAN_LABEL, blockMessage, paymentsLinkFor, planChangeBody, readPlanUser } from "./loginsLogic";
 
 // Administração de logins (somente plano admin). Caminho /admin/users.
 // Consulta usuários, trials e convites; ações: estender trial, derrubar sessão, desbloquear e criar convite.
-// Criar usuário com senha e mudar plano continuam fora daqui (só pela chave administrativa).
+// Mudar plano: só de quem não paga pela Asaas (trial, cortesia). Quem tem assinatura ativa é bloqueado, porque a
+// cobrança não muda por aqui. Criar usuário com senha continua fora daqui (só pela chave administrativa).
 
 const card = { background: "var(--mw-card)", border: "1px solid var(--mw-hairline)", borderRadius: 10, padding: 14 };
 const th = { textAlign: "left", fontSize: 12, color: "var(--mw-text-3)", fontWeight: 600, padding: "6px 8px", whiteSpace: "nowrap" };
@@ -25,6 +29,13 @@ function fmtDate(v) {
     return Number.isNaN(d.getTime()) ? "—" : d.toLocaleDateString("pt-BR");
 }
 
+const PAY_TONE = { ok: "var(--mw-pos)", warn: "var(--mw-flip)", neg: "var(--mw-neg)", info: "var(--mw-accent)", muted: "var(--mw-text-3)" };
+
+function PaymentBadge({ category }) {
+    const color = PAY_TONE[CATEGORY_TONE[category]] || PAY_TONE.muted;
+    return <span data-testid="payment-badge" style={{ color, border: `1px solid ${color}`, borderRadius: 999, padding: "1px 8px", fontSize: 12, whiteSpace: "nowrap" }}>{CATEGORY_LABEL[category] || category || "—"}</span>;
+}
+
 function Badge({ status }) {
     const s = STATUS[status] || { label: status || "—", color: "var(--mw-text-3)" };
     return <span style={{ color: s.color, border: `1px solid ${s.color}`, borderRadius: 999, padding: "1px 8px", fontSize: 12 }}>{s.label}</span>;
@@ -39,6 +50,9 @@ export default function AdminLogins() {
     const [busy, setBusy] = useState(false);
     const [confirmKick, setConfirmKick] = useState(null);
     const [days, setDays] = useState(15);
+    const [planUserParam, setPlanUser] = useUrlParam("plan_user");
+    const planUser = readPlanUser(planUserParam);
+    const [planForm, setPlanForm] = useState({ plan: "", days: DEFAULT_PLAN_DAYS, reason: "" });
     const [inv, setInv] = useState({ code: "", label: "", trial_days: 15, max_uses: "" });
     const myEmail = String(getStoredAuth()?.user?.email || "").toLowerCase();
 
@@ -85,6 +99,19 @@ export default function AdminLogins() {
     };
 
     const extend = (u) => act(`Trial de ${u.email} estendido em ${days} dias.`, () => adminCall(`/users/${u.id}/extend`, { method: "POST", body: JSON.stringify({ days: Number(days) }) }));
+    const assignable = overview?.assignable_plans || [];
+    const changePlan = (u) => {
+        const body = planChangeBody(planForm, assignable);
+        if (!body) return;
+        act(`Plano de ${u.email} mudou para ${PLAN_LABEL[body.plan] || body.plan} por ${body.days} dias.`, async () => {
+            await adminCall(`/users/${u.id}/plan`, { method: "POST", body: JSON.stringify(body) });
+            setPlanUser("");
+        });
+    };
+    const openPlanForm = (u) => {
+        setPlanForm({ plan: assignable.includes(u.plan) ? u.plan : assignable[0] || "", days: DEFAULT_PLAN_DAYS, reason: "" });
+        setPlanUser(u.id);
+    };
     const kick = (u) => act(`Sessão de ${u.email} derrubada.`, () => adminCall(`/users/${u.id}/kick`, { method: "POST" }));
     const unblock = (u) => act(`${u.email} desbloqueado.`, () => adminCall(`/users/${u.id}/unblock`, { method: "POST" }));
     const createInvite = (ev) => {
@@ -134,20 +161,28 @@ export default function AdminLogins() {
                         </label>
                     </div>
                     <table style={{ width: "100%", borderCollapse: "collapse" }} data-testid="users-table">
-                        <thead><tr>{["E-mail", "Nome", "Plano", "Situação", "Expira", "Último acesso", "Ações"].map((h) => <th key={h} style={th}>{h}</th>)}</tr></thead>
+                        <thead><tr>{["E-mail", "Nome", "Plano", "Situação", "Pagamento", "Expira", "Último acesso", "Ações"].map((h) => <th key={h} style={th}>{h}</th>)}</tr></thead>
                         <tbody>
                             {users.map((u) => {
                                 const self = String(u.email || "").toLowerCase() === myEmail;
+                                const lock = blockMessage(u.plan_change_block);
+                                const formOpen = planUser === u.id && !lock;
                                 return (
-                                    <tr key={u.id} data-testid={`user-row-${u.id}`}>
+                                    <Fragment key={u.id}>
+                                    <tr data-testid={`user-row-${u.id}`}>
                                         <td style={td}>{u.email}{self ? " (você)" : ""}</td>
                                         <td style={td}>{u.full_name || "—"}</td>
                                         <td style={td}>{u.plan || "—"}</td>
                                         <td style={td}><Badge status={u.status} /></td>
+                                        <td style={td}>
+                                            <PaymentBadge category={u.payment_category} />{" "}
+                                            <a href={paymentsLinkFor(u)} data-testid={`payments-link-${u.id}`} style={{ color: "var(--mw-accent)", fontSize: 12, textDecoration: "none" }}>Ver pagamentos</a>
+                                        </td>
                                         <td style={td}>{fmtDate(u.expires_at)}</td>
                                         <td style={td}>{fmtDate(u.last_login_at)}</td>
                                         <td style={{ ...td, whiteSpace: "nowrap" }}>
                                             <button type="button" className="mw-btn mw-btn-secondary" data-testid={`extend-${u.id}`} disabled={busy} onClick={() => extend(u)}>+ {days} dias</button>{" "}
+                                            <button type="button" className="mw-btn mw-btn-secondary" data-testid={`plan-open-${u.id}`} disabled={busy || Boolean(lock)} title={lock || "Mudar o plano deste usuário"} aria-expanded={formOpen} onClick={() => (formOpen ? setPlanUser("") : openPlanForm(u))}>Mudar plano</button>{" "}
                                             {u.status === "blocked" && (
                                                 <button type="button" className="mw-btn mw-btn-secondary" data-testid={`unblock-${u.id}`} disabled={busy} onClick={() => unblock(u)}>Desbloquear</button>
                                             )}{" "}
@@ -161,9 +196,34 @@ export default function AdminLogins() {
                                             ))}
                                         </td>
                                     </tr>
+                                    {formOpen && (
+                                        <tr data-testid={`plan-form-row-${u.id}`}>
+                                            <td colSpan={8} style={{ ...td, background: "var(--mw-bg)" }}>
+                                                <form onSubmit={(ev) => { ev.preventDefault(); changePlan(u); }} data-testid="plan-form" style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "end" }}>
+                                                    <label style={{ fontSize: 12, color: "var(--mw-text-2)" }}>Novo plano<br />
+                                                        <select style={{ ...input, width: 120 }} value={planForm.plan} onChange={(e) => setPlanForm({ ...planForm, plan: e.target.value })} data-testid="plan-select">
+                                                            {assignable.map((p) => <option key={p} value={p}>{PLAN_LABEL[p] || p}</option>)}
+                                                        </select>
+                                                    </label>
+                                                    <label style={{ fontSize: 12, color: "var(--mw-text-2)" }}>Validade (dias)<br />
+                                                        <input type="number" min={1} max={365} style={{ ...input, width: 90 }} value={planForm.days} onChange={(e) => setPlanForm({ ...planForm, days: e.target.value })} data-testid="plan-days" />
+                                                    </label>
+                                                    <label style={{ fontSize: 12, color: "var(--mw-text-2)", flex: 1, minWidth: 200 }}>Motivo (fica no registro)<br />
+                                                        <input style={{ ...input, width: "100%" }} maxLength={300} value={planForm.reason} onChange={(e) => setPlanForm({ ...planForm, reason: e.target.value })} data-testid="plan-reason" placeholder="ex.: cortesia para parceiro" />
+                                                    </label>
+                                                    <button type="submit" className="mw-btn mw-btn-primary" disabled={busy || !planForm.plan} data-testid="plan-confirm">Aplicar plano</button>
+                                                    <button type="button" className="mw-btn mw-btn-secondary" onClick={() => setPlanUser("")}>Cancelar</button>
+                                                </form>
+                                                <p style={{ margin: "8px 0 0", fontSize: 12, color: "var(--mw-text-3)" }}>
+                                                    O acesso vale pelos dias informados a partir de agora e aparece como "Plano manual". Não cria cobrança na Asaas.
+                                                </p>
+                                            </td>
+                                        </tr>
+                                    )}
+                                    </Fragment>
                                 );
                             })}
-                            {!users.length && <tr><td style={td} colSpan={7}>{overview ? "Nenhum usuário." : "Carregando…"}</td></tr>}
+                            {!users.length && <tr><td style={td} colSpan={8}>{overview ? "Nenhum usuário." : "Carregando…"}</td></tr>}
                         </tbody>
                     </table>
                 </section>

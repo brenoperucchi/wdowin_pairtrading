@@ -25,6 +25,7 @@ from cloud_saas.billing.admin_view import (
     filter_customers,
     map_charge,
     monthly_value,
+    plan_change_block,
     summarize,
 )
 from cloud_saas.billing.asaas import AsaasClient
@@ -67,6 +68,24 @@ class ClassifyCustomerTests(unittest.TestCase):
         trial = {"plan": "trial", "status": "active", "gateway": "trial_self_serve", "external_sub_id": "", "is_blocked": 0}
         self.assertEqual(classify_customer({**trial, "expires_at": _iso(5)}, NOW), "trial")
         self.assertEqual(classify_customer({**trial, "expires_at": _iso(-2)}, NOW), "trial_expired")
+
+    def test_manual_courtesy_plan_is_its_own_category_not_paying(self):
+        row = {"plan": "pro", "status": "active", "gateway": "manual", "external_sub_id": "sub_antiga", "expires_at": _iso(10), "is_blocked": 0}
+        self.assertEqual(classify_customer(row, NOW), "manual")
+        self.assertEqual(classify_customer({**row, "expires_at": _iso(-1)}, NOW), "other")  # vencida: sai do plano manual
+
+    def test_cancelled_asaas_customer_given_manual_plan_stops_counting_as_asaas(self):
+        row = {"plan": "core", "status": "active", "gateway": "manual", "external_sub_id": "sub_cancelada", "expires_at": _iso(5), "is_blocked": 0}
+        self.assertNotEqual(classify_customer(row, NOW), "paying")
+        self.assertFalse(build_customer_rows([row], {}, NOW)[0]["has_subscription"])
+
+    def test_plan_change_block_reasons(self):
+        self.assertEqual(plan_change_block("paying"), "ASAAS_ACTIVE")
+        self.assertEqual(plan_change_block("overdue"), "ASAAS_ACTIVE")  # ainda é cobrado
+        self.assertEqual(plan_change_block("internal"), "ADMIN_PLAN")
+        self.assertEqual(plan_change_block("blocked"), "BLOCKED")
+        for free in ("trial", "trial_expired", "suspended", "cancelled", "manual", "other"):
+            self.assertEqual(plan_change_block(free), "", free)
 
     def test_no_subscription_is_other(self):
         self.assertEqual(classify_customer({"plan": "none", "status": "", "is_blocked": 0}, NOW), "other")
@@ -226,6 +245,63 @@ class AdminPaymentsEndpointTests(unittest.TestCase):
         self.db.claim_billing_event("asaas", "e9", p["event"], p)
         e = self.client.get("/api/v1/admin/payments/events", headers=ADMIN).json()["events"][0]
         self.assertIsNone(e["user"])
+
+    # ── mudança manual de plano (tela de Logins) ──
+    def _plan(self, user, plan="pro", days=30, **kw):
+        return self.client.post(f"/api/v1/admin/users/{user['id']}/plan", json={"plan": plan, "days": days, **kw}, headers=ADMIN)
+
+    def test_change_plan_requires_admin(self):
+        r = self.client.post(f"/api/v1/admin/users/{self.free['id']}/plan", json={"plan": "pro"})
+        self.assertIn(r.status_code, (401, 403))
+        self.assertEqual(self.db.get_user_by_id(self.free["id"])["plan"], "none")
+
+    def test_change_plan_of_a_non_asaas_user_sets_manual_plan_and_audits(self):
+        r = self._plan(self.free, "pro", 20, reason="cortesia para parceiro")
+        self.assertEqual(r.status_code, 200, r.text)
+        u = self.db.get_user_by_id(self.free["id"])
+        self.assertEqual((u["plan"], u["status"], u["gateway"]), ("pro", "active", "manual"))
+        left = (datetime.fromisoformat(u["expires_at"]) - datetime.now(timezone.utc)).days
+        self.assertIn(left, (19, 20))
+        audit = self.db.get_last_audit_event(self.free["id"], "ADMIN_CHANGE_PLAN")
+        self.assertEqual(audit["details"]["from"]["plan"], "none")
+        self.assertEqual(audit["details"]["to"]["plan"], "pro")
+        self.assertEqual(audit["details"]["reason"], "cortesia para parceiro")
+        cat = {c["email"]: c["category"] for c in self.client.get("/api/v1/admin/payments/customers", headers=ADMIN).json()["customers"]}
+        self.assertEqual(cat["free@mw.com"], "manual")
+        self.assertEqual(self.client.get("/api/v1/admin/payments/summary", headers=ADMIN).json()["paying"], 1)  # cortesia não conta como pagante
+
+    def test_change_plan_is_refused_for_active_asaas_customers_and_changes_nothing(self):
+        for user in (self.paying, self.late):
+            before = self.db.get_user_by_id(user["id"])
+            r = self._plan(user, "quant")
+            self.assertEqual(r.status_code, 409, user["email"])
+            self.assertEqual(r.json()["code"] if "code" in r.json() else r.json()["detail"]["code"], "PLAN_MANAGED_BY_ASAAS")
+            after = self.db.get_user_by_id(user["id"])
+            self.assertEqual((after["plan"], after["status"], after["gateway"]), (before["plan"], before["status"], before["gateway"]))
+            self.assertIsNone(self.db.get_last_audit_event(user["id"], "ADMIN_CHANGE_PLAN"))
+
+    def test_change_plan_rejects_admin_plan_unknown_plan_blocked_and_admin_target(self):
+        self.assertEqual(self._plan(self.free, "admin").status_code, 400)
+        self.assertEqual(self._plan(self.free, "inexistente").status_code, 400)
+        self.assertEqual(self.client.post("/api/v1/admin/users/999999/plan", json={"plan": "pro"}, headers=ADMIN).status_code, 404)
+        boss = self.db.upsert_user(email="boss@mw.com", password="Senha!12345", plan="admin", status="active")
+        self.assertEqual(self._plan(boss, "core").status_code, 409)
+        self.assertEqual(self.db.get_user_by_id(boss["id"])["plan"], "admin")
+        bad = self.db.upsert_user(email="bad@mw.com", password="Senha!12345", plan="core", status="blocked")
+        self.assertEqual(self._plan(bad, "pro").status_code, 409)
+        self.assertEqual(self.db.get_user_by_id(bad["id"])["status"], "blocked")  # a mudança nunca desbloqueia
+
+    def test_change_plan_days_are_clamped(self):
+        self._plan(self.free, "core", 99999)
+        u = self.db.get_user_by_id(self.free["id"])
+        self.assertLessEqual((datetime.fromisoformat(u["expires_at"]) - datetime.now(timezone.utc)).days, 365)
+
+    def test_overview_users_carry_payment_status_and_lock_reason(self):
+        users = {u["email"]: u for u in self.client.get("/api/v1/admin/overview", headers=ADMIN).json()["users"]}
+        self.assertEqual(users["pay@mw.com"]["payment_category"], "paying")
+        self.assertEqual(users["pay@mw.com"]["plan_change_block"], "ASAAS_ACTIVE")
+        self.assertEqual(users["free@mw.com"]["payment_category"], "other")
+        self.assertEqual(users["free@mw.com"]["plan_change_block"], "")
 
     def test_events_lists_failed_without_payload(self):
         self.db.claim_billing_event("asaas", "evt_1", "PAYMENT_RECEIVED", {"secret": "x"})
