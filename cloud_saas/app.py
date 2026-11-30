@@ -30,8 +30,22 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from cloud_saas.billing.asaas import (
+    AsaasClient,
+    AsaasError,
+    AsaasNotFoundError,
+    parse_asaas_event,
+    parse_external_reference,
+)
+from cloud_saas.billing.checkout import (
+    METHODS as CHECKOUT_METHODS,
+    CheckoutError,
+    cancel_pending_attempt,
+    start_checkout,
+)
+from cloud_saas.billing.plans import PAID_PLANS, load_catalog
 from cloud_saas.config import Settings
-from cloud_saas.database import compute_days_left, create_database, utc_today_str
+from cloud_saas.database import brt_today_str, compute_days_left, create_database, utc_today_str
 from cloud_saas.marketing import register_marketing
 from cloud_saas.security import (
     canonicalize_email,
@@ -125,6 +139,12 @@ class ConversionIntentRequest(BaseModel):
     note: str = ""
 
 
+class CheckoutRequest(BaseModel):
+    plan: str
+    method: str = "card"
+    cpf_cnpj: str = ""
+
+
 class AdminInviteRequest(BaseModel):
     code: str
     label: str = ""
@@ -200,6 +220,9 @@ def _check_subscription_access(user: dict[str, Any]) -> None:
 
 
 HEALTH_STALE_SEC = 120
+
+# Códigos de _check_subscription_access que ainda podem fazer login (sessão restrita às rotas de assinatura).
+_RESTRICTED_LOGIN_CODES = {"TRIAL_EXPIRED", "SUBSCRIPTION_INACTIVE"}
 
 
 def _read_health_file(name: str, *, public: bool) -> dict:
@@ -354,7 +377,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         if not x_admin_key or not hmac.compare_digest(x_admin_key, cfg.admin_api_key):
             raise ApiRuleError(401, "ADMIN_UNAUTHORIZED", "Chave administrativa inválida.")
 
-    def _make_auth_dep(min_plan: Optional[str] = None, require_terms: bool = True):
+    def _make_auth_dep(min_plan: Optional[str] = None, require_terms: bool = True, check_subscription: bool = True):
         def _dep(
             request: Request,
             authorization: str = Header(default=""),
@@ -390,7 +413,11 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             if not active_sess or payload["sid"] not in _session_ids(active_sess):
                 raise ApiRuleError(401, "SESSION_REPLACED", "Acesso iniciado em outro dispositivo.")
 
-            _check_subscription_access(user)
+            if check_subscription:
+                _check_subscription_access(user)
+            elif (user.get("status") or "").lower() == "blocked":
+                # Quem vai assinar pode estar com trial vencido ou plano suspenso, mas conta bloqueada por abuso não.
+                raise ApiRuleError(403, "ACCOUNT_ABUSE_BLOCKED", "Conta bloqueada preventivamente por excesso de trocas de dispositivo.")
 
             if require_terms and user.get("terms_version") != cfg.terms_version:
                 raise ApiRuleError(403, "TERMS_NOT_ACCEPTED", "É obrigatório aceitar os Termos de Uso CVM/LGPD.")
@@ -411,6 +438,10 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         return _dep
 
     auth_any_no_terms = _make_auth_dep(min_plan=None, require_terms=False)
+    # Para assinar: aceita trial vencido e plano suspenso, que as outras dependências recusariam.
+    auth_billing = _make_auth_dep(min_plan=None, require_terms=True, check_subscription=False)
+    # Só a sessão: aceitar termos e sair precisam funcionar também para quem está restrito (termos podem mudar de versão).
+    auth_session_only = _make_auth_dep(min_plan=None, require_terms=False, check_subscription=False)
     auth_core = _make_auth_dep(min_plan="core", require_terms=True)
     auth_pro = _make_auth_dep(min_plan="pro", require_terms=True)
     auth_admin = _make_auth_dep(min_plan="admin", require_terms=True)
@@ -591,7 +622,15 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         if not user or not verify_password(req.password, user["password_hash"]):
             raise ApiRuleError(401, "INVALID_CREDENTIALS", "E-mail ou senha inválidos.")
 
-        _check_subscription_access(user)
+        # Trial vencido e plano suspenso entram com sessão restrita (só rotas de assinatura, ver auth_billing).
+        # Conta bloqueada por abuso continua sem entrar.
+        restricted = ""
+        try:
+            _check_subscription_access(user)
+        except ApiRuleError as exc:
+            if exc.code not in _RESTRICTED_LOGIN_CODES:
+                raise
+            restricted = exc.code
 
         sid = secrets.token_urlsafe(24)
         client_ip = _extract_client_ip(request)
@@ -604,7 +643,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             device_fp=req.device_fp,
             user_agent=ua,
             max_switches=cfg.max_device_switches_per_day,
-            exempt_from_block=(str(user.get("plan") or "").lower() == "admin"),
+            exempt_from_block=(str(user.get("plan") or "").lower() == "admin" or bool(restricted)),
         )
         if abuse["blocked"]:
             store.delete(f"sess:{user['id']}")
@@ -666,11 +705,12 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             "access_token": token,
             "token_type": "bearer",
             "session_id": sid,
+            "restricted": restricted,
             "user": _sanitize_user_public(user, cfg.terms_version),
         }
 
     @app.post("/auth/accept-terms")
-    def accept_terms(req: AcceptTermsRequest, request: Request, user: dict = Depends(auth_any_no_terms)):
+    def accept_terms(req: AcceptTermsRequest, request: Request, user: dict = Depends(auth_session_only)):
         version = (req.terms_version or cfg.terms_version).strip()
         if version != cfg.terms_version:
             raise ApiRuleError(400, "TERMS_VERSION_MISMATCH", f"Versão de termos exigida: {cfg.terms_version}")
@@ -698,7 +738,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         }
 
     @app.post("/auth/logout")
-    def logout(request: Request, user: dict = Depends(auth_any_no_terms)):
+    def logout(request: Request, user: dict = Depends(auth_session_only)):
         this_sid = getattr(request.state, "session_id", "")
         current = store.get_json(f"sess:{user['id']}")
         others = [s for s in _session_ids(current) if s != this_sid] if current else []
@@ -1290,6 +1330,10 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         except Exception:
             raise ApiRuleError(400, "INVALID_JSON", "Payload JSON inválido.")
 
+        return _apply_billing_event(body)
+
+    def _apply_billing_event(body: dict[str, Any]) -> dict[str, Any]:
+        """Aplica um evento de cobrança já autenticado (formato interno, qualquer gateway)."""
         event = str(body.get("event") or "").strip().lower()
         email = str(body.get("email") or "").strip().lower()
         if not email:
@@ -1304,9 +1348,21 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         external_sub_id = str(body.get("external_sub_id") or body.get("subscription_id") or "").strip()[:128]
 
         if event in ("paid", "renewed", "subscription.active"):
-            expires_at = body.get("expires_at") or (
-                datetime.now(timezone.utc) + timedelta(days=days)
-            ).replace(microsecond=0).isoformat()
+            now_utc = datetime.now(timezone.utc)
+            base = now_utc
+            if body.get("extend_from_existing"):
+                # Renovação paga antes do vencimento soma ao que sobra; trial e conta sem plano começam agora.
+                prev = db.get_user_by_email(email)
+                prev_exp = _parse_iso_utc(prev.get("expires_at")) if prev else None
+                if (
+                    prev
+                    and str(prev.get("plan") or "").lower() in PAID_PLANS
+                    and str(prev.get("status") or "").lower() == "active"
+                    and prev_exp is not None
+                    and prev_exp > now_utc
+                ):
+                    base = prev_exp
+            expires_at = body.get("expires_at") or (base + timedelta(days=days)).replace(microsecond=0).isoformat()
             user = db.upsert_user(
                 email=email,
                 password=body.get("password"),
@@ -1364,6 +1420,306 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             return {"ok": True, "action": "suspended_and_revoked", "user_id": existing["id"]}
 
         return {"ok": True, "action": "ignored_event", "event": event}
+
+    # ── Webhook da Asaas ─────────────────────────────────────────────────────
+    # A Asaas pausa a fila de webhooks depois de 15 respostas não-2xx seguidas e descarta eventos após 14 dias.
+    # Por isso, depois de autenticado, este endpoint responde sempre 200; falhas ficam em billing_events.
+
+    plan_catalog = load_catalog(cfg.plans_json)
+
+    def _alert_admin(msg: str) -> None:
+        try:
+            notify_admin_telegram(cfg.telegram_bot_token, cfg.telegram_chat_id, msg)
+        except Exception:
+            pass  # alerta é só aviso: nunca derruba o processamento
+
+    def _cancel_at_asaas(sub_id: str, why: str, user_id: int) -> None:
+        """Melhor esforço: cancela uma assinatura na Asaas e registra o resultado. Nunca levanta."""
+        if not sub_id or not cfg.asaas_api_key:
+            return
+        client = app.state.asaas_factory()
+        try:
+            client.cancel_subscription(sub_id)
+            outcome = "cancelled"
+        except AsaasNotFoundError:
+            outcome = "not_found"
+        except Exception as exc:
+            outcome = f"failed:{type(exc).__name__}"
+            _alert_admin(f"[PAGAMENTO] Não consegui cancelar a assinatura {sub_id} na Asaas ({why}, usuário {user_id}). Cancele à mão.")
+        finally:
+            client.close()
+        db.log_audit(
+            user_id=user_id,
+            event_type="BILLING_SUBSCRIPTION_CANCELLED",
+            details={"provider_id": sub_id, "why": why, "outcome": outcome},
+        )
+
+    def _handle_asaas_event(ev) -> tuple[str, str]:
+        """Devolve (status, detalhe) do tratamento: processed | skipped."""
+        if ev.action == "ignored":
+            return "skipped", f"evento sem efeito: {ev.event_type}"
+        ref = parse_external_reference(ev.external_reference)
+        if not ref:
+            return "skipped", "sem externalReference mw:<usuario>:<plano>"
+        user_id, plan = ref
+        if plan not in PAID_PLANS:
+            return "skipped", f"plano desconhecido: {plan}"
+        user = db.get_user_by_id(user_id)
+        if not user:
+            return "skipped", f"usuário {user_id} não encontrado"
+        user_plan = str(user.get("plan") or "none").lower()
+        status = str(user.get("status") or "").lower()
+        if status == "blocked":
+            # Bloqueio por abuso só o admin desfaz: cobrança nenhuma mexe nele.
+            return "skipped", "conta bloqueada por abuso"
+        current_sub = str(user.get("external_sub_id") or "") if user.get("gateway") == "asaas" else ""
+        other_sub = bool(current_sub and ev.subscription_id and ev.subscription_id != current_sub)
+        if ev.action == "canceled":
+            # Cancelar a assinatura só impede a próxima cobrança: o acesso pago vai até expires_at.
+            return "skipped", "cancelamento vale no fim do ciclo"
+
+        upgrade_from = ""
+        if ev.action != "paid":
+            if user_plan not in PAID_PLANS:
+                # Atraso ou reembolso de uma cobrança que nunca virou assinatura não mexe no trial nem na conta.
+                return "skipped", f"usuário no plano {user_plan} não é assinante"
+            if status not in ("active", "past_due"):
+                return "skipped", f"usuário {status or 'sem status'}: o evento não altera"
+            if other_sub:
+                return "skipped", "evento de outra assinatura, não a atual"
+        else:
+            if status == "suspended" and user_plan in PAID_PLANS:
+                last = db.get_last_audit_event(user["id"], "BILLING_EVENT")
+                billing_suspended = bool(last and (last.get("details") or {}).get("action") == "suspended_and_revoked")
+                if not billing_suspended:
+                    _alert_admin(f"[PAGAMENTO] Pagamento de {user['email']} chegou, mas a conta está suspensa pelo admin. Nada foi alterado.")
+                    return "skipped", "conta suspensa pelo admin"
+                if current_sub and ev.subscription_id == current_sub:
+                    return "skipped", "pagamento tardio da assinatura já suspensa"
+            elif other_sub and status == "active" and user_plan in PAID_PLANS:
+                exp = _parse_iso_utc(user.get("expires_at"))
+                if exp is not None and exp > datetime.now(timezone.utc):
+                    if PLAN_RANK.get(plan, 0) > PLAN_RANK.get(user_plan, 0):
+                        upgrade_from = current_sub  # upgrade: a assinatura anterior sai depois de aplicar este pagamento
+                    else:
+                        _alert_admin(
+                            f"[PAGAMENTO] Pagamento duplicado de {user['email']}: assinatura {ev.subscription_id} "
+                            f"além da atual {current_sub}. Nada foi alterado; confira e estorne na Asaas."
+                        )
+                        return "skipped", "pagamento de segunda assinatura do mesmo plano"
+
+        result = _apply_billing_event(
+            {
+                "event": ev.action,
+                "email": user["email"],
+                "plan": plan,
+                "days": plan_catalog[plan].days if plan in plan_catalog else 30,
+                "gateway": "asaas",
+                "external_sub_id": ev.subscription_id,
+                "extend_from_existing": True,
+            }
+        )
+        if upgrade_from:
+            _cancel_at_asaas(upgrade_from, "upgrade", user["id"])
+        elif ev.action in ("refunded", "chargeback"):
+            _cancel_at_asaas(current_sub or ev.subscription_id, ev.action, user["id"])
+        return "processed", str(result.get("action") or "")
+
+    app.state.asaas_factory = lambda: AsaasClient(cfg.asaas_api_key)
+
+    @app.post("/api/v1/billing/checkout")
+    def billing_checkout(body: CheckoutRequest, request: Request, user: dict = Depends(auth_billing)):
+        ip = _extract_client_ip(request)
+        if not _bump_ip_rate_limit("billing_checkout", ip, limit=20) or not _bump_ip_rate_limit(
+            "billing_checkout_user", str(user["id"]), limit=10
+        ):
+            raise ApiRuleError(429, "RATE_LIMITED", "Muitas tentativas. Tente de novo mais tarde.")
+        if not cfg.asaas_api_key:
+            raise ApiRuleError(503, "BILLING_NOT_CONFIGURED", "Pagamento ainda não está configurado.")
+
+        plan_key = (body.plan or "").strip().lower()
+        plan = plan_catalog.get(plan_key)
+        if plan is None:
+            raise ApiRuleError(422, "INVALID_PLAN", "Plano inválido.")
+        # Quem já tem este plano (ou um maior) ativo não paga de novo: a renovação é automática na Asaas.
+        cur_plan = str(user.get("plan") or "none").lower()
+        cur_exp = _parse_iso_utc(user.get("expires_at"))
+        if (
+            cur_plan in PAID_PLANS
+            and str(user.get("status") or "").lower() == "active"
+            and PLAN_RANK.get(cur_plan, 0) >= PLAN_RANK.get(plan_key, 99)
+            and cur_exp is not None
+            and cur_exp > datetime.now(timezone.utc)
+        ):
+            raise ApiRuleError(409, "ALREADY_SUBSCRIBED", "Você já tem uma assinatura ativa deste plano ou de um plano maior.")
+
+        previous = db.get_last_audit_event(user["id"], "BILLING_CHECKOUT_STARTED")
+        client = app.state.asaas_factory()
+        try:
+            result = start_checkout(
+                client, user, plan, (body.method or "").strip().lower(), body.cpf_cnpj,
+                cfg.app_base_url, datetime.fromisoformat(brt_today_str()).date(),
+            )
+            # Nova tentativa substitui a anterior que ficou sem pagar (Pix e boleto criam assinatura já no clique).
+            prev_d = (previous or {}).get("details") or {}
+            prev_id = str(prev_d.get("provider_id") or "")
+            if prev_id and prev_id != result.get("provider_id") and prev_id != str(user.get("external_sub_id") or ""):
+                cancel_pending_attempt(client, str(prev_d.get("method") or ""), prev_id)
+        except CheckoutError as exc:
+            raise ApiRuleError(exc.status, exc.code, exc.detail)
+        finally:
+            client.close()
+        db.log_audit(
+            user_id=user["id"],
+            event_type="BILLING_CHECKOUT_STARTED",
+            ip=ip,
+            details={"plan": plan_key, "method": result["method"], "provider_id": result.get("provider_id", "")},
+        )
+        return {"ok": True, **{k: v for k, v in result.items() if k != "provider_id"}, "plan": plan_key}
+
+    def _restriction_of(user: dict[str, Any]) -> str:
+        try:
+            _check_subscription_access(user)
+        except ApiRuleError as exc:
+            return exc.code
+        return ""
+
+    def _cancel_requested(user: dict[str, Any]) -> Optional[str]:
+        """Data do pedido de cancelamento, se ele ainda vale (nenhum evento de cobrança veio depois)."""
+        cancel = db.get_last_audit_event(user["id"], "BILLING_CANCEL_REQUESTED")
+        if not cancel:
+            return None
+        last_billing = db.get_last_audit_event(user["id"], "BILLING_EVENT")
+        c_ts = _parse_iso_utc(cancel.get("created_at"))
+        b_ts = _parse_iso_utc(last_billing.get("created_at")) if last_billing else None
+        if c_ts is not None and (b_ts is None or c_ts > b_ts):
+            return cancel.get("created_at")
+        return None
+
+    @app.get("/api/v1/billing/plans")
+    def billing_plans(user: dict = Depends(auth_billing)):
+        return {
+            "ok": True,
+            "current_plan": str(user.get("plan") or "none").lower(),
+            "methods": list(CHECKOUT_METHODS),
+            "plans": [
+                {
+                    "key": p.key,
+                    "name": p.name,
+                    "cycle": p.cycle,
+                    "price_cents": p.price_cents,
+                    "value": p.value,
+                    "available": p.sellable,
+                }
+                for p in plan_catalog.values()
+            ],
+        }
+
+    @app.get("/api/v1/billing/status")
+    def billing_status(user: dict = Depends(auth_billing)):
+        reason = _restriction_of(user)
+        return {
+            "ok": True,
+            "plan": str(user.get("plan") or "none").lower(),
+            "status": str(user.get("status") or "suspended").lower(),
+            "expires_at": user.get("expires_at"),
+            "active": not reason,
+            "restricted_reason": reason,
+        }
+
+    @app.get("/api/v1/billing/subscription")
+    def billing_subscription(user: dict = Depends(auth_billing)):
+        reason = _restriction_of(user)
+        plan = str(user.get("plan") or "none").lower()
+        cancel_at = _cancel_requested(user)
+        return {
+            "ok": True,
+            "subscription": {
+                "plan": plan,
+                "status": str(user.get("status") or "suspended").lower(),
+                "expires_at": user.get("expires_at"),
+                "days_left": compute_days_left(user.get("expires_at")),
+                "active": not reason,
+                "restricted_reason": reason,
+                "gateway": user.get("gateway") or "",
+                "cancelable": bool(
+                    plan in PAID_PLANS
+                    and user.get("gateway") == "asaas"
+                    and user.get("external_sub_id")
+                    and not cancel_at
+                    and not reason
+                ),
+                "cancel_requested_at": cancel_at,
+            },
+        }
+
+    @app.post("/api/v1/billing/cancel")
+    def billing_cancel(request: Request, user: dict = Depends(auth_billing)):
+        """Cancela a renovação na Asaas. O acesso já pago continua até expires_at."""
+        plan = str(user.get("plan") or "none").lower()
+        sub_id = str(user.get("external_sub_id") or "")
+        if plan not in PAID_PLANS or user.get("gateway") != "asaas" or not sub_id:
+            raise ApiRuleError(409, "NO_ACTIVE_SUBSCRIPTION", "Não há assinatura ativa para cancelar.")
+        if _cancel_requested(user):
+            return {"ok": True, "already": True, "access_until": user.get("expires_at")}
+        if not cfg.asaas_api_key:
+            raise ApiRuleError(503, "BILLING_NOT_CONFIGURED", "Pagamento ainda não está configurado.")
+        client = app.state.asaas_factory()
+        try:
+            client.cancel_subscription(sub_id)
+        except AsaasNotFoundError:
+            pass  # já não existe na Asaas: o pedido do cliente está atendido
+        except AsaasError:
+            raise ApiRuleError(502, "BILLING_PROVIDER_ERROR", "Não foi possível falar com o provedor de pagamento agora.")
+        finally:
+            client.close()
+        db.log_audit(
+            user_id=user["id"],
+            event_type="BILLING_CANCEL_REQUESTED",
+            ip=_extract_client_ip(request),
+            details={"plan": plan, "provider_id": sub_id},
+        )
+        return {"ok": True, "already": False, "access_until": user.get("expires_at")}
+
+    @app.post("/webhooks/asaas")
+    @app.post("/webhooks/asaas/", include_in_schema=False)  # a Asaas não segue redirecionamento 307 se a URL for cadastrada com barra final
+    async def asaas_webhook(
+        request: Request,
+        asaas_access_token: str = Header(default="", alias="asaas-access-token"),
+    ):
+        expected = cfg.asaas_webhook_token
+        if not expected or not hmac.compare_digest(asaas_access_token.encode("utf-8"), expected.encode("utf-8")):
+            raise ApiRuleError(401, "INVALID_WEBHOOK_TOKEN", "Token de webhook inválido.")
+
+        try:
+            payload = json.loads((await request.body()).decode("utf-8"))
+            if not isinstance(payload, dict):
+                raise ValueError("payload não é objeto")
+        except Exception:
+            return {"ok": False, "action": "invalid_json"}
+
+        ev = parse_asaas_event(payload)
+        try:
+            is_new = db.claim_billing_event("asaas", ev.dedupe_key, ev.event_type, payload)
+        except Exception as exc:  # banco fora do ar ou migração 003 sem aplicar
+            _alert_admin(f"[PAGAMENTO] Webhook Asaas não pôde ser registrado ({type(exc).__name__}). Evento {ev.event_type} {ev.dedupe_key}.")
+            return {"ok": False, "action": "claim_failed"}
+        if not is_new:
+            return {"ok": True, "action": "duplicate"}
+        try:
+            status, detail = _handle_asaas_event(ev)
+            db.finish_billing_event("asaas", ev.dedupe_key, status, detail)
+            return {"ok": True, "action": status, "detail": detail}
+        except Exception as exc:  # nunca devolver erro à Asaas: a fila dela pausaria
+            _alert_admin(
+                f"[PAGAMENTO] Falha ao processar evento Asaas {ev.event_type} ({ev.dedupe_key}): {type(exc).__name__}. "
+                "Fica como 'failed' em billing_events; reenvie pelo painel da Asaas depois de corrigir."
+            )
+            try:
+                db.finish_billing_event("asaas", ev.dedupe_key, "failed", f"{type(exc).__name__}: {exc}")
+            except Exception:
+                pass
+            return {"ok": False, "action": "failed"}
 
     # ── Backoffice Admin ──────────────────────────────────────────────────────
 

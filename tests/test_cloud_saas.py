@@ -1180,9 +1180,13 @@ class CloudSaasArchitectureTests(unittest.TestCase):
         self.assertEqual(r_me_exp.status_code, 403)
         self.assertEqual(r_me_exp.json()["code"], "TRIAL_EXPIRED")
 
+        # Trial vencido entra com sessão restrita (só rotas de assinatura); o resto segue 403 TRIAL_EXPIRED.
         r_login_exp = self.client.post("/auth/login", json={"email": "exp@mw.com", "password": "StrongPassword!123", "device_fp": "fp-exp"})
-        self.assertEqual(r_login_exp.status_code, 403)
-        self.assertEqual(r_login_exp.json()["code"], "TRIAL_EXPIRED")
+        self.assertEqual(r_login_exp.status_code, 200)
+        self.assertEqual(r_login_exp.json()["restricted"], "TRIAL_EXPIRED")
+        tok = r_login_exp.json()["access_token"]
+        r_me_restricted = self.client.get("/auth/me", headers={"Authorization": f"Bearer {tok}"})
+        self.assertEqual((r_me_restricted.status_code, r_me_restricted.json()["code"]), (403, "TRIAL_EXPIRED"))
 
         # Usuário registra intenção de pagamento usando o próprio JWT expirado ou e-mail
         r_ci = self.client.post(

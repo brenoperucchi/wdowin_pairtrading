@@ -512,6 +512,17 @@ class BaseDatabase:
     def get_admin_trials_report(self) -> dict[str, Any]:
         raise NotImplementedError
 
+    def get_last_audit_event(self, user_id: int, event_type: str) -> Optional[dict[str, Any]]:
+        """Último registro de auditoria deste tipo para o usuário (ou None)."""
+        raise NotImplementedError
+
+    def claim_billing_event(self, source: str, event_id: str, event_type: str, payload: dict[str, Any]) -> bool:
+        """Registra um evento de cobrança. True se é novo (ou se a tentativa anterior falhou); False se já foi visto."""
+        raise NotImplementedError
+
+    def finish_billing_event(self, source: str, event_id: str, status: str, detail: str = "") -> None:
+        raise NotImplementedError
+
 
 class SQLiteDatabase(BaseDatabase):
     """Repositório SQLite local com schema espelho 5+1 do Supabase para dev/testes."""
@@ -649,6 +660,19 @@ class SQLiteDatabase(BaseDatabase):
                     source TEXT NOT NULL DEFAULT '',
                     meta TEXT NOT NULL DEFAULT '{}',
                     created_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS billing_events (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    source TEXT NOT NULL,
+                    event_id TEXT NOT NULL,
+                    event_type TEXT NOT NULL DEFAULT '',
+                    payload TEXT NOT NULL DEFAULT '{}',
+                    status TEXT NOT NULL DEFAULT 'received',
+                    detail TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    processed_at TEXT,
+                    UNIQUE (source, event_id)
                 );
                 """
             )
@@ -1415,6 +1439,48 @@ class SQLiteDatabase(BaseDatabase):
                 d["meta"] = _parse_json_obj(d.get("meta"))
                 out.append(d)
             return out
+
+    def get_last_audit_event(self, user_id: int, event_type: str) -> Optional[dict[str, Any]]:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT event_type, details, created_at FROM audit_logs WHERE user_id = ? AND event_type = ? "
+                "ORDER BY id DESC LIMIT 1",
+                (int(user_id), event_type),
+            ).fetchone()
+        if not row:
+            return None
+        d = dict(row)
+        d["details"] = _parse_json_obj(d.get("details"))
+        return d
+
+    def claim_billing_event(self, source: str, event_id: str, event_type: str, payload: dict[str, Any]) -> bool:
+        now = utc_now_iso()
+        raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))[:200000]
+        with self._lock:
+            cur = self._conn.execute(
+                "INSERT OR IGNORE INTO billing_events (source, event_id, event_type, payload, status, created_at) "
+                "VALUES (?, ?, ?, ?, 'received', ?)",
+                (source, event_id, event_type[:80], raw, now),
+            )
+            if cur.rowcount == 1:
+                self._conn.commit()
+                return True
+            # Já existia: só reprocessa se a tentativa anterior falhou.
+            cur = self._conn.execute(
+                "UPDATE billing_events SET status = 'received', detail = '', payload = ? "
+                "WHERE source = ? AND event_id = ? AND status = 'failed'",
+                (raw, source, event_id),
+            )
+            self._conn.commit()
+            return cur.rowcount == 1
+
+    def finish_billing_event(self, source: str, event_id: str, status: str, detail: str = "") -> None:
+        with self._lock:
+            self._conn.execute(
+                "UPDATE billing_events SET status = ?, detail = ?, processed_at = ? WHERE source = ? AND event_id = ?",
+                (status, detail[:300], utc_now_iso(), source, event_id),
+            )
+            self._conn.commit()
 
     def get_admin_trials_report(self) -> dict[str, Any]:
         with self._lock:
@@ -2196,6 +2262,54 @@ class SupabaseRestDatabase(BaseDatabase):
 
     def list_waitlist_leads(self, limit: int = 200) -> list[dict[str, Any]]:
         return self._get("waitlist_leads", {"order": "id.desc", "limit": str(int(limit))})
+
+    def get_last_audit_event(self, user_id: int, event_type: str) -> Optional[dict[str, Any]]:
+        rows = self._get(
+            "audit_logs",
+            {
+                "user_id": f"eq.{int(user_id)}",
+                "event_type": f"eq.{event_type}",
+                "select": "event_type,details,created_at",
+                "order": "id.desc",
+                "limit": "1",
+            },
+        )
+        if not rows:
+            return None
+        d = dict(rows[0])
+        d["details"] = _parse_json_obj(d.get("details"))
+        return d
+
+    def claim_billing_event(self, source: str, event_id: str, event_type: str, payload: dict[str, Any]) -> bool:
+        row = {
+            "source": source,
+            "event_id": event_id,
+            "event_type": event_type[:80],
+            "payload": payload,
+            "status": "received",
+            "created_at": utc_now_iso(),
+        }
+        inserted = self._post(
+            "billing_events",
+            row,
+            params={"on_conflict": "source,event_id"},
+            prefer="resolution=ignore-duplicates,return=representation",
+        )
+        if inserted:
+            return True
+        retried = self._patch(
+            "billing_events",
+            {"source": f"eq.{source}", "event_id": f"eq.{event_id}", "status": "eq.failed"},
+            {"status": "received", "detail": "", "payload": payload},
+        )
+        return bool(retried)
+
+    def finish_billing_event(self, source: str, event_id: str, status: str, detail: str = "") -> None:
+        self._patch(
+            "billing_events",
+            {"source": f"eq.{source}", "event_id": f"eq.{event_id}"},
+            {"status": status, "detail": detail[:300], "processed_at": utc_now_iso()},
+        )
 
     def get_admin_trials_report(self) -> dict[str, Any]:
         profiles = self._get(
