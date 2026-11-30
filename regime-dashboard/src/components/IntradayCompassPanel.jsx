@@ -1487,6 +1487,19 @@ function FluxoRealAsgChart({
         totalDayDivCount = swingDivergences.length;
     }
 
+    // Rótulo por direção (C1, V1, C2, V2), igual ao do Card IG: numerar tudo em sequência (#1, #2...) faz uma
+    // compra e a venda seguinte parecerem entrada e saída da mesma operação.
+    if (swingDivergences.length > 0) {
+        const labelBars = engineBars.length ? engineBars : series.filter((pt) => pt && !pt.is_prev_day);
+        if (labelBars.length > 0) {
+            buildInstagramSignals(labelBars, swingDivergences, symKey).allSignals.forEach((sg) => {
+                const dv = swingDivergences[sg.rawIdx];
+                if (dv) dv.label = sg.label;
+            });
+        }
+    }
+    const opLabel = (dv) => (dv && (dv.label || (dv.num ? `#${dv.num}` : ""))) || "";
+
     // ── AVWAP Automática nas Divergências de Extremo do Dia (BULL_DIV na mínima / BEAR_DIV na máxima) ──
     const avwapCurves = (() => {
         if (!showAvwap) return [];
@@ -2543,7 +2556,7 @@ function FluxoRealAsgChart({
                         {focusedDiv ? (
                             <>
                                 <span style={{ color: focusedDiv.type === "BULL_DIV" ? "var(--mw-pos)" : "var(--mw-neg)", fontWeight: 500 }}>
-                                    #{focusedDiv.num} · {focusedDiv.type === "BULL_DIV" ? "Compra" : "Venda"} ({focusedDiv.anchorCode})
+                                    {opLabel(focusedDiv)} · {focusedDiv.type === "BULL_DIV" ? "Compra" : "Venda"} ({focusedDiv.anchorCode})
                                 </span>
                                 <span style={{ color: "var(--mw-text-2)" }}>{focusedDiv.currTime}</span>
                                 <span>
@@ -4119,8 +4132,8 @@ function FluxoRealAsgChart({
                                 const extName = c.isBull ? "mínima" : "máxima";
                                 const dirName = c.isBull ? "Compra" : "Venda";
                                 const tip = c.invalidated
-                                    ? `AVWAP ${dirName} (#${c.num} · ${extName} ${c.anchorTime} @ ${fmtNum(c.anchorPx, dec)}) · Encerrada às ${c.breakTime} (extremo rompido)`
-                                    : `AVWAP ${dirName} (#${c.num} · ${extName} ${c.anchorTime} @ ${fmtNum(c.anchorPx, dec)}) · Atual: ${fmtNum(c.lastPrice, dec)}`;
+                                    ? `AVWAP ${dirName} (${swingDivergences.find((d) => d.num === c.num)?.label || `#${c.num}`} · ${extName} ${c.anchorTime} @ ${fmtNum(c.anchorPx, dec)}) · Encerrada às ${c.breakTime} (extremo rompido)`
+                                    : `AVWAP ${dirName} (${swingDivergences.find((d) => d.num === c.num)?.label || `#${c.num}`} · ${extName} ${c.anchorTime} @ ${fmtNum(c.anchorPx, dec)}) · Atual: ${fmtNum(c.lastPrice, dec)}`;
 
                                 const lastVis = visPts[visPts.length - 1];
                                 const rawTagY = toY1(c.lastPrice);
@@ -4296,9 +4309,10 @@ function FluxoRealAsgChart({
                                     const k = 4.5;
                                     return (
                                         <g key={`p1-end-${sg.id}`}>
-                                            <line x1={xE} y1={yE} x2={xS} y2={yS} stroke="#e5484d" strokeWidth="1.2" strokeDasharray="3,3" strokeOpacity="0.7" pointerEvents="none" />
+                                            <line x1={xE} y1={yE} x2={xS} y2={yE} stroke="#e5484d" strokeWidth="1.2" strokeDasharray="3,3" strokeOpacity="0.7" pointerEvents="none" />
+                                            <line x1={xS} y1={yE} x2={xS} y2={yS} stroke="#e5484d" strokeWidth="1.8" strokeOpacity="0.8" pointerEvents="none" />
                                             <g>
-                                                <title>{`#${sg.num} stop às ${sg.stopTime} · ${fmtNum(sg.stopPrice, dec)} (${formatPtsLabel(-sg.stopPts, isWdoSym)})`}</title>
+                                                <title>{`${sg.label} stop às ${sg.stopTime} · ${fmtNum(sg.stopPrice, dec)} (${formatPtsLabel(-sg.stopPts, isWdoSym)})`}</title>
                                                 <line x1={xS - k} y1={yS - k} x2={xS + k} y2={yS + k} stroke="#e5484d" strokeWidth="2.2" strokeLinecap="round" />
                                                 <line x1={xS - k} y1={yS + k} x2={xS + k} y2={yS - k} stroke="#e5484d" strokeWidth="2.2" strokeLinecap="round" />
                                             </g>
@@ -4314,9 +4328,10 @@ function FluxoRealAsgChart({
                                 const d = 5.5;
                                 return (
                                     <g key={`p1-end-${sg.id}`}>
-                                        <line x1={xE} y1={yE} x2={xP} y2={yP} stroke={dirCol} strokeWidth="1.5" strokeOpacity="0.85" pointerEvents="none" />
+                                        <line x1={xE} y1={yE} x2={xP} y2={yE} stroke={dirCol} strokeWidth="1.2" strokeOpacity="0.8" strokeDasharray="3,3" pointerEvents="none" />
+                                        <line x1={xP} y1={yE} x2={xP} y2={yP} stroke={dirCol} strokeWidth="1.8" strokeOpacity="0.9" pointerEvents="none" />
                                         <g>
-                                            <title>{`#${sg.num} melhor ponto às ${sg.peakTime} · ${fmtNum(sg.bestPx, dec)} (${formatPtsLabel(sg.mfePts, isWdoSym)}) · janela até ${sg.endedBy === "FECHAMENTO" ? "o fechamento" : `${sg.windowEndTime} (sinal oposto)`}`}</title>
+                                            <title>{`${sg.label} melhor ponto às ${sg.peakTime} · ${fmtNum(sg.bestPx, dec)} (${formatPtsLabel(sg.mfePts, isWdoSym)}) · janela até ${sg.endedBy === "FECHAMENTO" ? "o fechamento" : `${sg.windowEndTime} (sinal oposto)`}`}</title>
                                             <polygon points={`${xP},${yP - d} ${xP + d},${yP} ${xP},${yP + d} ${xP - d},${yP}`} fill="#0e1118" stroke={col} strokeWidth="1.8" />
                                         </g>
                                     </g>
@@ -4356,7 +4371,7 @@ function FluxoRealAsgChart({
                                 const bgFill = isBull ? "#10231b" : "#261316";
                                 const isFocused = activeFocusDivId === dv.divId;
                                 const isDimmed = Boolean(activeFocusDivId && !isFocused);
-                                const tipStr = `#${dv.num} · ${isBull ? "Compra" : "Venda"} (${dv.anchorCode}) às ${dv.currTime} · Preço ${fmtNum(dv.currPrice, dec)} · ${dv.driver || ""}`;
+                                const tipStr = `${opLabel(dv)} · ${isBull ? "Compra" : "Venda"} (${dv.anchorCode}) às ${dv.currTime} · Preço ${fmtNum(dv.currPrice, dec)} · ${dv.driver || ""}`;
                                 return (
                                     <g
                                         key={`p1-div-mk-${dv.divId}`}
@@ -4403,7 +4418,7 @@ function FluxoRealAsgChart({
                                             fontWeight="600"
                                             fontFamily="var(--mono)"
                                         >
-                                            {dv.num}
+                                            {opLabel(dv)}
                                         </text>
                                     </g>
                                 );
@@ -4904,8 +4919,8 @@ function FluxoRealAsgChart({
                                         const col = DIV_COLOR;
                                         const deltaW = Number(dv.currWave || 0) - Number(dv.prevWave || 0);
                                         const lbl = isNarrow
-                                            ? `#${dv.num} ${isBull ? "F1→F2" : "T1→T2"}`
-                                            : `#${dv.num} ${isBull ? "F1→F2" : "T1→T2"} (${fmtW(deltaW)})`;
+                                            ? `${opLabel(dv)} ${isBull ? "F1→F2" : "T1→T2"}`
+                                            : `${opLabel(dv)} ${isBull ? "F1→F2" : "T1→T2"} (${fmtW(deltaW)})`;
                                         const lblW = lbl.length * 6.0 + 8;
                                         const lx = Math.max(padL + lblW / 2 + 2, Math.min(padL + plotW - lblW / 2 - 4, (x1 + x2) / 2));
                                         let ly = isBull
@@ -4979,7 +4994,7 @@ function FluxoRealAsgChart({
                                                     <>
                                                         <rect x={tx - 10} y={ty - 7.5} width={20} height={14} rx="4" fill={bgFill} stroke={col} strokeOpacity="0.72" strokeWidth="1" />
                                                         <text x={tx} y={ty + 3} textAnchor="middle" fill="#eef0f5" fontSize="9.5" fontWeight="600" fontFamily="var(--mono)">
-                                                            #{dv.num}
+                                                            {opLabel(dv)}
                                                         </text>
                                                     </>
                                                 )}
