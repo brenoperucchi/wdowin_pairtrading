@@ -101,6 +101,12 @@ def _get_csv_end() -> str:
 CSV_END = _get_csv_end()   # último pregão nos caches data/mt5_rates (research/append_mt5_rates.py); depois disso vem do MT5 ao vivo
 _lock = threading.Lock()
 _cache: Dict[tuple, Dict[str, List[dict]]] = {}
+# Falha recente de "barras incompletas": sem isso cada requisição (etapa1, etapa2, ...) repete as 3 tentativas com
+# espera de 2 s sob o `_lock` global e o servidor enfileira tudo (01/12/2026: WDO$N parado após a rolagem, rotas em 12 a 40 s).
+_FAIL_TTL_SEC = 60.0        # dentro desse prazo a falha é devolvida na hora, sem consultar o MT5
+_FAIL_MEMORY_SEC = 900.0    # nos 15 min seguintes a uma falha, uma tentativa só (sem espera) por vez
+_STALE_FALLBACK_MIN = 15    # série contínua com mais de 15 min de atraso no pregão: usa o contrato vigente
+_fail: Dict[str, object] = {"t": -2 * _FAIL_MEMORY_SEC, "msg": ""}
 _base_flow = None
 LAST_STATUS: Dict[str, object] = {}
 
@@ -132,20 +138,54 @@ def _today_flow(day: str):
     return ft, n_bars
 
 
-def _refresh_mt5_extension(now: datetime, cutoff=None) -> Dict[str, int]:
+def _front_symbol(sym: str, ref_date: date) -> Optional[str]:
+    """Contrato vigente (calendário da B3) para um símbolo contínuo: WDO$N -> WDOF27, WIN$N -> WINZ26."""
+    try:
+        from gex.engine import mt5_prices
+        if sym.startswith("WDO"):
+            return mt5_prices.get_b3_expected_wdo_contract(ref_date)[0]
+        if sym.startswith("WIN"):
+            return mt5_prices.get_b3_expected_win_contract(ref_date)[0]
+    except Exception:
+        return None
+    return None
+
+
+def _refresh_mt5_extension(now: datetime, cutoff=None, attempts: int = 3) -> Dict[str, int]:
     """
     Barras do fim do cache CSV até `now`, via a thread única do MT5 (`core.mt5_client.mt5_lock`).
     Logo após conectar, o terminal pode devolver histórico parcial: exige que a última barra M5 chegue até
     o corte (tenta 3 vezes) e, se não chegar, levanta erro — nunca roda os setups com barras faltando.
     """
     import time as _time
-    for attempt in range(3):
+    for attempt in range(max(1, attempts)):
         out, last = _fetch_mt5_extension(now)
         if cutoff is None or all(v is not None and v + pd.Timedelta(minutes=5) >= pd.Timestamp(cutoff)
                                  for k, v in last.items() if k.endswith("_M5")):
             return out
-        _time.sleep(2.0)
+        if attempt + 1 < max(1, attempts):
+            _time.sleep(2.0)
     raise RuntimeError(f"MT5 devolveu barras incompletas até {cutoff}: {last}")
+
+
+def _prefer_front_contract(mt5, mt5_lock, sym: str, tf_code, start: datetime, now: datetime, raw):
+    """Se a série contínua (WIN$N/WDO$N) está parada no pregão (ex.: o MT5 não migrou o contínuo após a rolagem),
+    lê o contrato vigente no lugar dela. Fora do pregão, ou com a contínua em dia, devolve `raw` sem consultar nada."""
+    in_session = now.weekday() < 5 and 9 * 60 + _STALE_FALLBACK_MIN <= now.hour * 60 + now.minute <= 18 * 60 + 30
+    if not in_session:
+        return raw
+    last_t = pd.Timestamp(raw[-1]["time"], unit="s") if raw is not None and len(raw) else None
+    if last_t is not None and last_t >= pd.Timestamp(now) - pd.Timedelta(minutes=_STALE_FALLBACK_MIN):
+        return raw
+    alt = _front_symbol(sym, now.date())
+    if not alt or alt == sym:
+        return raw
+    mt5.symbol_select(alt, True)
+    with mt5_lock:
+        raw_alt = mt5.copy_rates_range(alt, tf_code, start, now + timedelta(days=1))
+    if raw_alt is not None and len(raw_alt) and (last_t is None or pd.Timestamp(raw_alt[-1]["time"], unit="s") > last_t):
+        return raw_alt
+    return raw
 
 
 def _fetch_mt5_extension(now: datetime):
@@ -163,6 +203,7 @@ def _fetch_mt5_extension(now: datetime):
             start = pd.Timestamp(base["t"].max()).to_pydatetime() + timedelta(minutes=1)
             with mt5_lock:
                 raw = mt5.copy_rates_range(sym, tf[tfn], start, now + timedelta(days=1))
+            raw = _prefer_front_contract(mt5, mt5_lock, sym, tf[tfn], start, now, raw)
             df = pd.DataFrame(raw) if raw is not None and len(raw) else pd.DataFrame()
             if len(df):
                 df["t"] = pd.to_datetime(df["time"], unit="s")
@@ -201,7 +242,16 @@ def trades_for(day: str, asset: str, is_live: bool, now: Optional[datetime] = No
             cutoff = min(pd.Timestamp(now).floor("5min"), pd.Timestamp(f"{day} 18:30"))
             key = (day, cutoff)
             if key not in _cache:
-                ext = _refresh_mt5_extension(now, cutoff)
+                import time as _time
+                age = _time.monotonic() - float(_fail["t"])
+                if age < _FAIL_TTL_SEC:
+                    raise RuntimeError(f"{_fail['msg']} [falha recente, sem nova consulta ao MT5 por {_FAIL_TTL_SEC - age:.0f}s]")
+                try:
+                    ext = _refresh_mt5_extension(now, cutoff, attempts=1 if age < _FAIL_MEMORY_SEC else 3)
+                except RuntimeError as exc:
+                    _fail.update(t=_time.monotonic(), msg=str(exc))
+                    raise
+                _fail.update(t=-_FAIL_MEMORY_SEC * 2, msg="")
                 ft, n_flow = _today_flow(day)
                 _cache[key] = run_setups(day, day, flow_tables=ft, warmup_days=WARMUP_DAYS, cutoff=cutoff)
                 LAST_STATUS.update({"day": day, "cutoff": str(cutoff), "mt5_bars": ext, "flow_bars_min": n_flow})
