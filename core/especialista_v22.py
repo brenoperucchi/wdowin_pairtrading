@@ -94,15 +94,20 @@ def run(sig_bars: List[dict], walls: List[dict], exec_bars: Optional[List[dict]]
     rows = []
     for x in trig:
         t = x["idx"]
-        if t + 1 >= len(fb):
-            continue
         cd = by[(x["dir"], x["j"])]
+        if t + 1 < len(fb):
+            e = pos.get(fb[t + 1]["time"])
+        else:
+            # Gatilho na última barra fechada (ao vivo): a entrada é a abertura da barra em formação, que está em
+            # `exec_bars`. Sem isto o sinal só aparecia uma barra depois (5 min de atraso, 01/12/2026). Mesma regra
+            # de `carteira_v32_estrategias._resolve_entry_idx`. No BT `exec_bars` tem o dia todo e este ramo não ocorre.
+            p_sig = pos.get(fb[t]["time"])
+            e = (p_sig + 1) if (p_sig is not None and p_sig + 1 < len(ex)) else None
         s = seq[x["dir"]]
         seq[x["dir"]] += 1
-        t_in = fb[t + 1]["time"]
-        e = pos.get(t_in)
         if e is None or e < 1:
             continue
+        t_in = str(ex[e]["time"])[:5]
         rows.append(dict(e=e, tm=_hm(t_in), d=int(x["dir"]), seq=s, super=bool(x["super"]), esp=x["esp"], sub=x["sub"],
                          f1=fb[cd["k"]]["time"], f2=fb[cd["j"]]["time"], trig=fb[t]["time"]))
     out, last_exit = [], -1
