@@ -1,28 +1,33 @@
 ============================================================
-  CALENDARIO ECONOMICO (BRASIL & EUA) - 01/12/2026
+  CALENDARIO ECONOMICO (BRASIL & EUA) - 02/12/2026
   Fuso Horario: Brasilia (GMT-3) | Fonte: Investing.com
 ============================================================
 
  [!] ALTO IMPACTO (Volatilidade Maxima / Foco Operacional):
-   - [11:45] [USD] PMI Industrial (Nov) [Prev: 54,9 | Proj: 54,5]
-   - [12:00] [USD] PMI Industrial ISM (Nov) [Prev: 55,5 | Proj: 55,0]
-   - [12:00] [USD] Ofertas de Emprego JOLTS (Oct) [Prev: 7,523M | Proj: 7,440M]
+   - [09:00] [BRL] PIB do Brasil (Trimestral) (Q3) [Prev: 0,5%]
+   - [09:00] [BRL] PIB do Brasil (Anual) (Q3) [Prev: 2,0%]
+   - [10:15] [USD] Variação de Empregos Privados ADP (Nov) [Prev: 86K | Proj: 80K]
+   - [12:30] [USD] Estoques de Petróleo Bruto [Prev: 1,109M | Proj: 1,000M]
 
  [*] MEDIO IMPACTO:
-   - [10:00] [BRL] PMI Industrial S&P Global (Nov) [Prev: 46,1]
-   - [12:00] [USD] Gastos de Construção (Mensal) (Oct) [Prev: -1,9% | Proj: 0,7%]
-   - [12:00] [USD] Discurso de Bowman, Membro do FOMC
-   - [12:00] [USD] Índice ISM de Emprego no Setor Manufatureiro (Nov) [Prev: 52,4]
-   - [12:00] [USD] Preços no Setor Manufatureiro ISM (Nov) [Prev: 75,2 | Proj: 71,4]
-   - [13:30] [USD] GDPNow do Fed de Atlanta (Q4) [Prev: 2,9% | Proj: 2,9%]
-   - [18:30] [USD] Estoques de Petróleo Bruto Semanal API [Prev: 0,126M]
+   - [05:00] [BRL] IPC-Fipe (Mensal) (Nov) [Prev: 0,44%]
+   - [12:30] [USD] Estoques de Petróleo em Cushing [Prev: -0,534M]
+   - [14:30] [BRL] Fluxo Cambial Estrangeiro [Prev: -1,535B]
 
  [-] BAIXO IMPACTO / CFTC:
-   - [10:55] [USD] Índice Redbook (Anual) [Prev: 11,3%]
-   - [12:00] [USD] Índice IBD/TIPP de Otimismo Econômico (Dec) [Prev: 48,5 | Proj: 49,3]
-   - [12:00] [USD] Índice de Novos Pedidos ISM (Nov) [Prev: 55,5]
-   - [12:00] [USD] Leilões de Leite [Prev: 4.182,0]
-   - [12:30] [USD] Subíndice de Receita com Serviços Fed Dallas (Nov) [Prev: 4,4]
-   - [12:30] [USD] Perspectiva do Setor de Serviços de Texas (Nov) [Prev: 4,0]
+   - [09:00] [USD] Juros de Hipotecas de 30 anos MBA [Prev: 7,38%]
+   - [09:00] [USD] Pedidos de Hipotecas MBA (Semanal) [Prev: 6,1%]
+   - [09:00] [USD] Índice de Compras MBA [Prev: 151,6]
+   - [09:00] [USD] Índice do Mercado Hipotecário [Prev: 212,0]
+   - [09:00] [USD] Pedidos de Refinanciamento Hipotecário [Prev: 535,5]
+   - [12:30] [USD] Atividade das refinarias de Petróleo pela EIA (Semanal) [Prev: 0,428M]
+   - [12:30] [USD] Importações de Petróleo Bruto [Prev: 1,893M]
+   - [12:30] [USD] Produção de Combustível Destilado [Prev: -0,012M]
+   - [12:30] [USD] Relatório Semanal EIA de Estoques de Destilados [Prev: 0,715M]
+   - [12:30] [USD] Produção de Gasolina [Prev: 0,258M]
+   - [12:30] [USD] Estoques de Óleo para Aquecimento [Prev: 0,219M]
+   - [12:30] [USD] EIA - Taxas semanais de utilização de refinarias (Semanal) [Prev: 1,8%]
+   - [12:30] [USD] Estoques de Gasolina [Prev: 1,733M]
+   - [16:00] [USD] Total de Vendas de Veículos (Nov) [Prev: 15,50M | Proj: 15,70M]
 
 ============================================================
