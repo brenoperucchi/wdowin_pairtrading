@@ -1,37 +1,8 @@
 ============================================================
-  CALENDARIO ECONOMICO (BRASIL & EUA) - 03/12/2026
+  CALENDARIO ECONOMICO (BRASIL & EUA) - 04/12/2026
   Fuso Horario: Brasilia (GMT-3) | Fonte: Investing.com
 ============================================================
 
- [!] ALTO IMPACTO (Volatilidade Maxima / Foco Operacional):
-   - [09:00] [BRL] Produção Industrial (Mensal) (Oct) [Prev: -0,8% | Proj: 0,5%]
-   - [09:00] [BRL] Produção Industrial (Anual) (Oct) [Prev: -2,5% | Proj: -1,8%]
-   - [10:30] [USD] Pedidos Iniciais por Seguro-Desemprego [Prev: 189K | Proj: 192K]
-   - [11:45] [USD] PMI do Setor de Serviços (Nov) [Prev: 56,1 | Proj: 54,7]
-   - [12:00] [USD] PMI ISM Não-Manufatura (Nov) [Prev: 54,5 | Proj: 54,5]
-   - [18:30] [USD] Balanço Patrimonial do Federal Reserve [Prev: 6.732B]
-
- [*] MEDIO IMPACTO:
-   - [10:00] [BRL] PMI Composto S&P Global (Nov) [Prev: 44,4]
-   - [10:00] [BRL] PMI de do Setor de Serviços S&P Global (Nov) [Prev: 44,5]
-   - [10:30] [USD] Pedidos Contínuos por Seguro-Desemprego [Prev: 1.697K | Proj: 1.720K]
-   - [11:45] [USD] PMI Composto S&P Global (Nov) [Prev: 55,9 | Proj: 54,6]
-   - [12:00] [USD] Encomendas à Indústria (Mensal) (Oct) [Prev: 1,8% | Proj: 0,4%]
-   - [12:00] [USD] ISM Não-Manufatura: Emprego (Nov) [Prev: 51,4]
-   - [12:00] [USD] ISM Não-Manufatura: Preços (Nov) [Prev: 73,0]
-
- [-] BAIXO IMPACTO / CFTC:
-   - [07:30] [USD] Demissões Anunciadas Challenger (Anual) [Prev: -71,3%]
-   - [07:30] [USD] Demissões Anunciadas Challenger (Nov) [Prev: 43,994K]
-   - [10:30] [USD] Média de Pedidos de Seguro-Desemprego (4 Semanas) [Prev: 196,00K]
-   - [12:00] [USD] Pedidos de Bens Duráveis ​​Excl. Defesa (Mensal) (Oct) [Prev: 0,4%]
-   - [12:00] [USD] Pedidos de Bens Duráveis ​​Excl. Transporte (Mensal) (Oct) [Prev: 0,5% | Proj: 0,5%]
-   - [12:00] [USD] Encomendas à Indústria excl. Transporte (Mensal) (Oct) [Prev: 1,3%]
-   - [12:00] [USD] Atividade Empresarial Não Manufatureira ISM (Nov) [Prev: 53,8]
-   - [12:00] [USD] ISM Não-Manufatura: Novos Pedidos (Nov) [Prev: 55,9]
-   - [12:30] [USD] Estoque de Gás Natural [Prev: -24B | Proj: -22B]
-   - [13:30] [USD] Leilão Americano Bill a 4 semanas [Prev: 4,115%]
-   - [13:30] [USD] Leilão Americano Bill a 8 semanas [Prev: 4,120%]
-   - [18:30] [USD] Saldos de reservas com bancos do Federal Reserve [Prev: 2,928T]
+ [-] Nenhum evento economico (USD/BRL) agendado para hoje.
 
 ============================================================

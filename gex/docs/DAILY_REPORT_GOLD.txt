@@ -1,40 +1,40 @@
 =================================================================
   RELATORIO DIARIO DE TENDENCIA E MAGIC WALLS WALLS - GOLD / XAUUSD (CBOE)
-  Vencimento de Referencia: 2026-12-03 (Multi-Exp: 15 vencs, Top OI: 2027-01-15) | Data Ref: 03/12/2026
+  Vencimento de Referencia: 2026-12-04 (Multi-Exp: 15 vencs, Top OI: 2027-01-15) | Data Ref: 04/12/2026
 =================================================================
 
 [+] STATUS DO MERCADO (REGIME GEX):
-    XAUUSD Spot Atual: $3719.71  (GLD: $340.26)
-    Gamma Flip Point:  $3677.07
-    Regime de Gamma:   POSITIVE GAMMA (Zona de Baixa Volatilidade / Hedge Comprado)
-    Vies do Dia:       ALTA / LATERALIZACAO
-    Dinamica de MM:    Os Market Makers estao comprados em Gamma. Eles amortecem os movimentos de preco comprando nas quedas e vendendo nas altas.
+    XAUUSD Spot Atual: $3645.17  (GLD: $333.50)
+    Gamma Flip Point:  $3891.26
+    Regime de Gamma:   NEGATIVE GAMMA (Zona de Alta Volatilidade / Hedge Vendido)
+    Vies do Dia:       QUEDA / ALTA VOLATILIDADE (Choppy/Rapido)
+    Dinamica de MM:    Os Market Makers estao vendidos em Gamma. Eles aceleram a tendencia vendendo nas quedas e comprando nas altas para zerar o delta.
 
 [+] NIVEIS CRITICOS DA CURVA GAMMA:
-    [-] MIN GAMMA (Piso de Queda Livre)   : XAUUSD $3437.08
-    [o] GAMMA FLIP (Divisor/Pivot do Dia)  : XAUUSD $3677.07
-    [+] MAX GAMMA (Teto Gravitacional)    : XAUUSD $3754.76
+    [-] MIN GAMMA (Piso de Queda Livre)   : XAUUSD $3590.68
+    [o] GAMMA FLIP (Divisor/Pivot do Dia)  : XAUUSD $3891.26
+    [+] MAX GAMMA (Teto Gravitacional)    : XAUUSD $3957.41
 
 [+] MAGIC WALLS WALLS DETECTADAS (Strikes Proximos):
 -----------------------------------------------------------------
   TIPO       | STRIKE GLD   | EQUIVALENTE XAUUSD | GEX NET ($ Milhoes)    | LARGURA
 -----------------------------------------------------------------
-  Wall       | $356.0        | 3831.51            | $            -40.38M | Width 1
-  Wall       | $354.0        | 3809.99            | $              4.59M | Width 1
-  Wall       | $352.0        | 3788.46            | $             45.49M | Width 1
-  Wall       | $350.0        | 3766.94            | $            -22.88M | Width 1
-  Wall       | $348.0        | 3745.41            | $             39.43M | Width 1
-  Wall       | $346.0        | 3723.89            | $             11.54M | Width 1
-  Wall       | $344.0        | 3702.36            | $             45.48M | Width 1
-  Wall       | $342.0        | 3680.84            | $             12.73M | Width 1
-  Wall       | $340.0        | 3659.31            | $             78.95M | Width 2
-  Wall       | $338.0        | 3637.78            | $             22.53M | Width 1
-  Wall       | $336.0        | 3616.26            | $            -71.21M | Width 2
-  Wall       | $334.0        | 3594.73            | $             -3.21M | Width 1
-  Wall       | $332.0        | 3573.21            | $             -0.52M | Width 1
-  Wall       | $330.0        | 3551.68            | $            -88.22M | Width 3
-  Wall       | $328.0        | 3530.16            | $             -3.08M | Width 1
-  Wall       | $326.0        | 3508.63            | $             -1.31M | Width 1
+  Wall       | $348.0        | 3905.20            | $             13.84M | Width 1
+  Wall       | $346.0        | 3882.75            | $              7.03M | Width 1
+  Wall       | $344.0        | 3860.31            | $              8.00M | Width 1
+  Wall       | $342.0        | 3837.87            | $              3.35M | Width 1
+  Wall       | $340.0        | 3815.42            | $             -2.82M | Width 1
+  Wall       | $338.0        | 3792.98            | $              6.19M | Width 1
+  Wall       | $336.0        | 3770.53            | $            -90.20M | Width 2
+  Wall       | $334.0        | 3748.09            | $             -2.84M | Width 1
+  Wall       | $332.0        | 3725.65            | $            -10.03M | Width 1
+  Wall       | $330.0        | 3703.20            | $           -113.33M | Width 3
+  Wall       | $328.0        | 3680.76            | $             -7.75M | Width 1
+  Wall       | $326.0        | 3658.32            | $             -2.60M | Width 1
+  Wall       | $324.0        | 3635.87            | $            -15.00M | Width 1
+  Wall       | $322.0        | 3613.43            | $             -9.99M | Width 1
+  Wall       | $320.0        | 3590.99            | $            -77.37M | Width 2
+  Wall       | $318.0        | 3568.54            | $             -0.80M | Width 1
 -----------------------------------------------------------------
 Nota: As Magic Walls Walls acima mapeiam o Open Interest consolidado da CBOE no ETF GLD.
 Zonas com largura 3 (***) sao os maiores imas gravitacionais e fortes suportes/resistencias.
