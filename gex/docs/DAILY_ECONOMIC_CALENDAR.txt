@@ -1,8 +1,18 @@
 ============================================================
-  CALENDARIO ECONOMICO (BRASIL & EUA) - 04/12/2026
+  CALENDARIO ECONOMICO (BRASIL & EUA) - 07/12/2026
   Fuso Horario: Brasilia (GMT-3) | Fonte: Investing.com
 ============================================================
 
- [-] Nenhum evento economico (USD/BRL) agendado para hoje.
+ [*] MEDIO IMPACTO:
+   - [08:00] [BRL] IGP-DI (Mensal) (Nov) [Prev: 1,15%]
+   - [08:25] [BRL] Boletim Focus
+   - [15:00] [USD] Leilão Americano Note a 3 anos [Prev: 4,627%]
+
+ [-] BAIXO IMPACTO / CFTC:
+   - [12:00] [USD] Índice de Tendência de Emprego (Nov) [Prev: 108,36]
+   - [13:00] [USD] Expectativas de Inflação ao Consumidor (Nov) [Prev: 3,9%]
+   - [13:30] [USD] Leilão Americano Bill a 3 meses [Prev: 4,220% | Proj: 4,299%]
+   - [13:30] [USD] Leilão Americano Bill a 6 meses [Prev: 4,370%]
+   - [17:00] [USD] Crédito ao Consumidor (Oct) [Prev: 27,84B | Proj: 14,20B]
 
 ============================================================
