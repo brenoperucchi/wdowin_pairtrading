@@ -11,6 +11,7 @@ from __future__ import annotations
 import copy
 import os
 import threading
+import time
 from datetime import date, datetime, timedelta
 from typing import Dict, List, Optional
 
@@ -103,6 +104,9 @@ _lock = threading.Lock()
 _cache: Dict[tuple, Dict[str, List[dict]]] = {}
 _base_flow = None
 LAST_STATUS: Dict[str, object] = {}
+_FAIL_COOLDOWN_SEC = 20.0
+_last_fail_mono: Dict[tuple, float] = {}
+_last_fail_msg: Dict[tuple, str] = {}
 
 
 def _flow_tables():
@@ -132,23 +136,50 @@ def _today_flow(day: str):
     return ft, n_bars
 
 
+def _resolve_active_contract(cont_sym: str) -> Optional[str]:
+    """Resolve o contrato futuro líquido vigente no dia para complementar série contínua congelada."""
+    is_win = cont_sym.startswith("WIN")
+    try:
+        from core.profit_mt5_flow_engine import flow_engine_singleton
+        st = flow_engine_singleton.win_state if is_win else flow_engine_singleton.wdo_state
+        act = str(getattr(st, "active_contract", "") or "").strip()
+        if act:
+            return act
+    except Exception:
+        pass
+    try:
+        from gex.engine.mt5_prices import get_b3_expected_win_contract, get_b3_expected_wdo_contract
+        return get_b3_expected_win_contract()[0] if is_win else get_b3_expected_wdo_contract()[0]
+    except Exception:
+        return None
+
+
+def _rates_to_df(raw) -> pd.DataFrame:
+    if raw is None or len(raw) == 0:
+        return pd.DataFrame()
+    df = pd.DataFrame(raw)
+    df["t"] = pd.to_datetime(df["time"], unit="s")
+    return df[["t", "open", "high", "low", "close", "tick_volume", "real_volume"]]
+
+
 def _refresh_mt5_extension(now: datetime, cutoff=None) -> Dict[str, int]:
     """
     Barras do fim do cache CSV até `now`, via a thread única do MT5 (`core.mt5_client.mt5_lock`).
     Logo após conectar, o terminal pode devolver histórico parcial: exige que a última barra M5 chegue até
-    o corte (tenta 3 vezes) e, se não chegar, levanta erro — nunca roda os setups com barras faltando.
+    o corte (tenta 3 vezes com backoff curto) e, se a série contínua estiver congelada na rolagem,
+    anexa as barras do contrato líquido vigente.
     """
-    import time as _time
     for attempt in range(3):
-        out, last = _fetch_mt5_extension(now)
+        out, last = _fetch_mt5_extension(now, cutoff=cutoff)
         if cutoff is None or all(v is not None and v + pd.Timedelta(minutes=5) >= pd.Timestamp(cutoff)
                                  for k, v in last.items() if k.endswith("_M5")):
             return out
-        _time.sleep(2.0)
+        if attempt < 2:
+            time.sleep(0.5)
     raise RuntimeError(f"MT5 devolveu barras incompletas até {cutoff}: {last}")
 
 
-def _fetch_mt5_extension(now: datetime):
+def _fetch_mt5_extension(now: datetime, cutoff=None):
     import MetaTrader5 as mt5
     from core.mt5_client import connect_mt5, mt5_lock
 
@@ -162,11 +193,29 @@ def _fetch_mt5_extension(now: datetime):
             base = mt5_loader._get_mt5_rates_raw(sym, tfn, "2026-04-01", csv_end, False)
             start = pd.Timestamp(base["t"].max()).to_pydatetime() + timedelta(minutes=1)
             with mt5_lock:
+                mt5.symbol_select(sym, True)
                 raw = mt5.copy_rates_range(sym, tf[tfn], start, now + timedelta(days=1))
-            df = pd.DataFrame(raw) if raw is not None and len(raw) else pd.DataFrame()
-            if len(df):
-                df["t"] = pd.to_datetime(df["time"], unit="s")
-                df = df[["t", "open", "high", "low", "close", "tick_volume", "real_volume"]]
+            df = _rates_to_df(raw)
+
+            last_t = pd.Timestamp(df["t"].max()) if len(df) else None
+            step_min = 1 if tfn == "M1" else 5
+            is_stale = (
+                (last_t is None)
+                or (cutoff is not None and last_t + pd.Timedelta(minutes=step_min) < pd.Timestamp(cutoff))
+                or (cutoff is None and now.hour >= 9 and last_t.date() < now.date())
+            )
+            if is_stale:
+                act_sym = _resolve_active_contract(sym)
+                if act_sym and act_sym != sym:
+                    tail_start = (last_t.to_pydatetime() + timedelta(minutes=1)) if last_t is not None else start
+                    with mt5_lock:
+                        mt5.symbol_select(act_sym, True)
+                        raw_act = mt5.copy_rates_range(act_sym, tf[tfn], tail_start, now + timedelta(days=1))
+                    df_act = _rates_to_df(raw_act)
+                    if len(df_act):
+                        df = pd.concat([df, df_act], ignore_index=True) if len(df) else df_act
+                        df = df.drop_duplicates(subset=["t"], keep="last").sort_values("t").reset_index(drop=True)
+
             mt5_loader.set_live_extension(sym, tfn, df if len(df) else None)
             out[f"{sym}_{tfn}"] = int(len(df))
             last[f"{sym}_{tfn}"] = pd.Timestamp(df["t"].max()) if len(df) else None
@@ -201,11 +250,21 @@ def trades_for(day: str, asset: str, is_live: bool, now: Optional[datetime] = No
             cutoff = min(pd.Timestamp(now).floor("5min"), pd.Timestamp(f"{day} 18:30"))
             key = (day, cutoff)
             if key not in _cache:
-                ext = _refresh_mt5_extension(now, cutoff)
-                ft, n_flow = _today_flow(day)
-                _cache[key] = run_setups(day, day, flow_tables=ft, warmup_days=WARMUP_DAYS, cutoff=cutoff)
-                LAST_STATUS.update({"day": day, "cutoff": str(cutoff), "mt5_bars": ext, "flow_bars_min": n_flow})
-                for k in [k for k in _cache if k[0] == day and k[1] is not None and k != key]:
-                    _cache.pop(k, None)
+                fail_ts = _last_fail_mono.get(key)
+                if fail_ts is not None and (time.monotonic() - fail_ts) < _FAIL_COOLDOWN_SEC:
+                    raise RuntimeError(_last_fail_msg.get(key, "MT5 em cooldown"))
+                try:
+                    ext = _refresh_mt5_extension(now, cutoff)
+                    ft, n_flow = _today_flow(day)
+                    _cache[key] = run_setups(day, day, flow_tables=ft, warmup_days=WARMUP_DAYS, cutoff=cutoff)
+                    LAST_STATUS.update({"day": day, "cutoff": str(cutoff), "mt5_bars": ext, "flow_bars_min": n_flow})
+                    _last_fail_mono.pop(key, None)
+                    _last_fail_msg.pop(key, None)
+                    for k in [k for k in _cache if k[0] == day and k[1] is not None and k != key]:
+                        _cache.pop(k, None)
+                except Exception as exc:
+                    _last_fail_mono[key] = time.monotonic()
+                    _last_fail_msg[key] = str(exc)
+                    raise
             res = _cache[key]
     return [dict(t) for sid, v in res.items() for t in v if t.get("asset") == asset]

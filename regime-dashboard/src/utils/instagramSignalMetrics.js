@@ -469,17 +469,17 @@ export function buildInstagramCaption({ symKey, dateInfo, activeSignals, summary
         if (s.isStopped) {
             return `• #${s.num} · ${s.entryTime} · ${s.anchorCode} ${dirWord} (${formatBrNumber(s.entryPrice, dec)}) → Stop ${formatPtsLabel(s.resultPts, isWdo)} (${formatBrNumber(s.stopPrice, dec)} às ${s.stopTime})`;
         }
-        const bestTag = s.isBest ? " [Melhor pernada]" : "";
+        const bestTag = s.isBest ? " [Maior máx. favorável]" : "";
         return `• #${s.num} · ${s.entryTime} · ${s.anchorCode} ${dirWord} (${formatBrNumber(s.entryPrice, dec)}) → ${formatPtsLabel(s.mfePts, isWdo)}${bestTag}`;
     });
     const bestTxt = summary.bestSignal && summary.bestSignal.mfePts > 0
-        ? `Melhor pernada: ${formatPtsLabel(summary.bestSignal.mfePts, isWdo)} (#${summary.bestSignal.num} às ${summary.bestSignal.entryTime})`
+        ? `Maior máx. favorável: ${formatPtsLabel(summary.bestSignal.mfePts, isWdo)} (#${summary.bestSignal.num} às ${summary.bestSignal.entryTime})`
         : "";
     const stopsDetail = summary.stopCount > 0
         ? ` · ${summary.stopCount} stop${summary.stopCount > 1 ? "s" : ""} (-${formatPtsLabel(summary.totalStopPts, isWdo, false)})`
         : " · 0 stops";
-    const sumTxt = `Total: ${summary.totalSignals} sinais (${summary.winCount} protegidos ≥${protTxt}${stopsDetail}) · Saldo máx. a favor: ${formatPtsLabel(summary.netPts, isWdo)}`;
-    const ruleTxt = `Critério: stop estrutural na Wall oposta · proteção após +${protTxt} a favor.`;
+    const sumTxt = `Total: ${summary.totalSignals} sinais (${summary.winCount} protegidos ≥${protTxt}${stopsDetail}) · Máximo favorável líquido (MFE): ${formatPtsLabel(summary.netPts, isWdo)}`;
+    const ruleTxt = `Critério: MFE (máximo favorável até stop/sinal oposto, não lucro realizado) · proteção após +${protTxt} a favor.`;
     const cleanHandle = handle ? handle.trim() : "@magicwallsb3";
     const footer = [
         `Terminal GEX + Fluxo Smart Money: app.magicwalls.com.br`,

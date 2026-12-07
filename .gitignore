@@ -59,3 +59,7 @@ regime-dashboard/dist-saas/
 research/**/*.pkl
 research/**/variations_log.csv
 
+# CodeGraph local SQLite index
+.codegraph/
+.codegraph-*/
+

@@ -1,0 +1,257 @@
+{
+  "run_id": "20261204_085019",
+  "champion": "WYK80_DELTA20_WALL_F15",
+  "count": 4,
+  "promotion": {
+    "decision": "KEEP_BASE",
+    "adopted_label": "BASE",
+    "reason": "No candidate beat BASE across full promotion_gate (DOM_WYK75_D25: m_pos=10 < 11; DOM_WYK90_D10: m_pos=10 < 11; INV_TP15R: d_ret_dd_pct=-6.10% < +3.0%)",
+    "rejections": [
+      "DOM_WYK75_D25: m_pos=10 < 11",
+      "DOM_WYK90_D10: m_pos=10 < 11",
+      "INV_TP15R: d_ret_dd_pct=-6.10% < +3.0%"
+    ]
+  },
+  "entries": [
+    {
+      "label": "BASE",
+      "dimension": "BASE",
+      "changes": {},
+      "wall_s": 0.38,
+      "repaints": 0,
+      "primary": {
+        "n": 344,
+        "wr": 48.55,
+        "pf": 1.5438,
+        "net": 6468.0,
+        "dd": -482.0,
+        "ret_dd": 13.4191,
+        "h1_pf": 1.5935,
+        "h2_pf": 1.4713,
+        "q_pos": 4,
+        "m_pos": 10,
+        "pf_w": 1.5714,
+        "pf_d": 1.4901,
+        "mt5_11d_pf": 0.8706,
+        "pass_gate": true
+      },
+      "ref_15r": {
+        "n": 344,
+        "wr": 50.87,
+        "pf": 1.6397,
+        "net": 7447.0,
+        "dd": -591.0,
+        "ret_dd": 12.6007,
+        "h1_pf": 1.5623,
+        "h2_pf": 1.7631,
+        "q_pos": 4,
+        "m_pos": 12,
+        "pf_w": 1.5992,
+        "pf_d": 1.7336,
+        "mt5_11d_pf": 1.8205,
+        "pass_gate": true
+      },
+      "gamma": {
+        "POS": {
+          "n": 152,
+          "pf": 1.52,
+          "net": 2860.0
+        },
+        "NEG": {
+          "n": 192,
+          "pf": 1.564,
+          "net": 3608.0
+        }
+      },
+      "deltas": {
+        "d_pf": 0.0,
+        "d_ret_dd_pct": 0.0,
+        "d_dd_pct": 0.0,
+        "d_net": 0.0
+      },
+      "verdict": "no_observed_effect"
+    },
+    {
+      "label": "DOM_WYK75_D25",
+      "dimension": "DOM",
+      "changes": {
+        "w_wyk": 0.75,
+        "w_delta": 0.25
+      },
+      "wall_s": 0.39,
+      "repaints": 0,
+      "primary": {
+        "n": 344,
+        "wr": 48.55,
+        "pf": 1.5536,
+        "net": 6543.0,
+        "dd": -495.0,
+        "ret_dd": 13.2182,
+        "h1_pf": 1.5935,
+        "h2_pf": 1.4944,
+        "q_pos": 4,
+        "m_pos": 10,
+        "pf_w": 1.5714,
+        "pf_d": 1.5183,
+        "mt5_11d_pf": 0.8706,
+        "pass_gate": true
+      },
+      "ref_15r": {
+        "n": 344,
+        "wr": 50.87,
+        "pf": 1.6504,
+        "net": 7522.0,
+        "dd": -591.0,
+        "ret_dd": 12.7276,
+        "h1_pf": 1.5623,
+        "h2_pf": 1.7931,
+        "q_pos": 4,
+        "m_pos": 12,
+        "pf_w": 1.5992,
+        "pf_d": 1.7715,
+        "mt5_11d_pf": 1.8205,
+        "pass_gate": true
+      },
+      "gamma": {
+        "POS": {
+          "n": 151,
+          "pf": 1.552,
+          "net": 2975.0
+        },
+        "NEG": {
+          "n": 193,
+          "pf": 1.555,
+          "net": 3568.0
+        }
+      },
+      "deltas": {
+        "d_pf": 0.0098,
+        "d_ret_dd_pct": -1.5,
+        "d_dd_pct": 2.7,
+        "d_net": 75.0
+      },
+      "verdict": "hurt"
+    },
+    {
+      "label": "DOM_WYK90_D10",
+      "dimension": "DOM",
+      "changes": {
+        "w_wyk": 0.9,
+        "w_delta": 0.1
+      },
+      "wall_s": 0.39,
+      "repaints": 0,
+      "primary": {
+        "n": 345,
+        "wr": 48.41,
+        "pf": 1.5349,
+        "net": 6390.0,
+        "dd": -482.0,
+        "ret_dd": 13.2573,
+        "h1_pf": 1.586,
+        "h2_pf": 1.4607,
+        "q_pos": 4,
+        "m_pos": 10,
+        "pf_w": 1.5887,
+        "pf_d": 1.4315,
+        "mt5_11d_pf": 0.8706,
+        "pass_gate": true
+      },
+      "ref_15r": {
+        "n": 345,
+        "wr": 50.43,
+        "pf": 1.6219,
+        "net": 7302.0,
+        "dd": -591.0,
+        "ret_dd": 12.3553,
+        "h1_pf": 1.5419,
+        "h2_pf": 1.7495,
+        "q_pos": 4,
+        "m_pos": 12,
+        "pf_w": 1.6133,
+        "pf_d": 1.6413,
+        "mt5_11d_pf": 1.8205,
+        "pass_gate": true
+      },
+      "gamma": {
+        "POS": {
+          "n": 153,
+          "pf": 1.545,
+          "net": 2997.0
+        },
+        "NEG": {
+          "n": 192,
+          "pf": 1.527,
+          "net": 3393.0
+        }
+      },
+      "deltas": {
+        "d_pf": -0.0089,
+        "d_ret_dd_pct": -1.21,
+        "d_dd_pct": 0.0,
+        "d_net": -78.0
+      },
+      "verdict": "hurt"
+    },
+    {
+      "label": "INV_TP15R",
+      "dimension": "INV",
+      "changes": {
+        "tp_mode": "TP_1.5R"
+      },
+      "wall_s": 1.02,
+      "repaints": 0,
+      "primary": {
+        "n": 344,
+        "wr": 50.87,
+        "pf": 1.6397,
+        "net": 7447.0,
+        "dd": -591.0,
+        "ret_dd": 12.6007,
+        "h1_pf": 1.5623,
+        "h2_pf": 1.7631,
+        "q_pos": 4,
+        "m_pos": 12,
+        "pf_w": 1.5992,
+        "pf_d": 1.7336,
+        "mt5_11d_pf": 1.8205,
+        "pass_gate": true
+      },
+      "ref_15r": {
+        "n": 344,
+        "wr": 50.87,
+        "pf": 1.6397,
+        "net": 7447.0,
+        "dd": -591.0,
+        "ret_dd": 12.6007,
+        "h1_pf": 1.5623,
+        "h2_pf": 1.7631,
+        "q_pos": 4,
+        "m_pos": 12,
+        "pf_w": 1.5992,
+        "pf_d": 1.7336,
+        "mt5_11d_pf": 1.8205,
+        "pass_gate": true
+      },
+      "gamma": {
+        "POS": {
+          "n": 156,
+          "pf": 1.649,
+          "net": 3496.0
+        },
+        "NEG": {
+          "n": 188,
+          "pf": 1.631,
+          "net": 3951.0
+        }
+      },
+      "deltas": {
+        "d_pf": 0.0959,
+        "d_ret_dd_pct": -6.1,
+        "d_dd_pct": 22.61,
+        "d_net": 979.0
+      },
+      "verdict": "hurt"
+    }
+  ]
+}

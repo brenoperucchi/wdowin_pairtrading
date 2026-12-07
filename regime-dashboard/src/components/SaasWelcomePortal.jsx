@@ -766,7 +766,7 @@ export default function SaasWelcomePortal({
         },
         {
             key: "gross",
-            label: "Soma Bruta (máx. a favor)",
+            label: "Soma bruta (máximo favorável)",
             win: `${fmtSignedInt(STATS_30D.win.grossPts * easedP)} pts`,
             winColor: "#4cc38a",
             winWeight: 500,
@@ -786,7 +786,7 @@ export default function SaasWelcomePortal({
         },
         {
             key: "net",
-            label: "Saldo Líquido (30 pregões)",
+            label: "Máximo favorável líq. (30 pregões)",
             highlight: true,
             win: `${fmtSignedInt(winNetAnim)} pts`,
             winColor: "#4cc38a",
@@ -2666,7 +2666,7 @@ export default function SaasWelcomePortal({
                                 </span>
                             </div>
                             <p style={{ margin: 0, fontSize: 14, color: "#a3a9b8" }}>
-                                Consolidação histórica sinal a sinal em WIN e WDO com proteção na outra Wall (critério alvo ≥150 / ≥4 pts)
+                                Consolidação histórica sinal a sinal em WIN e WDO por máximo favorável (MFE, não lucro realizado), com stop na outra Wall e proteção ≥150 / ≥4 pts
                             </p>
                         </div>
 

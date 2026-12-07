@@ -3,6 +3,7 @@ import { API_BASE, FORCE_WALLS_FLOW, isManualChartMode } from "../apiBase";
 import { authFetch, canAccessMediaStudio } from "../utils/saasAuth";
 import InstagramCardModal from "./InstagramCardModal";
 import MorningWallsVideoModal from "./MorningWallsVideoModal";
+import ConfluenceNarratorPanel from "./ConfluenceNarratorPanel";
 
 const IconCamera = () => (
     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -905,7 +906,7 @@ function FluxoRealAsgChart({
         const rlp5 = Number(pt.rlp_delta_bar ?? Math.round(-r5 * Math.max(0.32, Math.min(0.75, rlpSh / 100.0))));
         const lotImb = Number(pt.lot_imb || 1.0);
 
-        // ── Matemática Agnóstica de Corretora (3 Motores do que realmente move o preço) ──
+        // ── Fluxo 80/20 MT5 Puro (80% absorção Wyckoff + 20% saldo de agressão Delta) ──
         const bv = Number(pt.buy_vol || 0);
         const sv = Number(pt.sell_vol || 0);
         const tv = bv + sv;
@@ -931,7 +932,7 @@ function FluxoRealAsgChart({
 
         const effForce = pt.effective_force_bar !== undefined
             ? Number(pt.effective_force_bar)
-            : (0.45 * wyckoffAbs + 0.30 * lotUrgency + 0.25 * smartInst);
+            : Math.round(0.80 * wyckoffAbs + 0.20 * (bv - sv));
 
         if (idx === 0 || (pt && !pt.is_prev_day && series[idx - 1]?.is_prev_day)) {
             cumEffFallback = effForce;
@@ -8851,35 +8852,40 @@ function IntradayCompassPanel({
                                 </div>
                             )}
                         </section>
-                    ) : selectedAsset === "DUAL" ? (
-                        <div className={isManualHost && dualLayout === "split" ? "mw-grid-dual-split" : "mw-grid-stacked"}>
-                            {!isManualHost && <CombinedPortfolioDayCard winPayload={winP} wdoPayload={wdoP} />}
-                            <SingleAssetCockpitView
-                                symKey="WIN"
-                                payload={winP}
-                                manualMode={isManualHost}
-                                isSideBySide={isManualHost && dualLayout === "split"}
-                                sessionDateOverride={activeDate || compassData.selected_date || todayDateStr || ""}
-                                compassData={compassData}
-                            />
-                            <SingleAssetCockpitView
-                                symKey="WDO"
-                                payload={wdoP}
-                                manualMode={isManualHost}
-                                isSideBySide={isManualHost && dualLayout === "split"}
-                                sessionDateOverride={activeDate || compassData.selected_date || todayDateStr || ""}
-                                compassData={compassData}
-                            />
-                        </div>
                     ) : (
-                        <SingleAssetCockpitView
-                            symKey={selectedAsset}
-                            payload={selectedAsset === "WIN" ? winP : wdoP}
-                            manualMode={isManualHost}
-                            isSideBySide={false}
-                            sessionDateOverride={activeDate || compassData.selected_date || todayDateStr || ""}
-                            compassData={compassData}
-                        />
+                        <>
+                            <ConfluenceNarratorPanel data={compassData?.confluence_narrator} selectedAsset={selectedAsset} />
+                            {selectedAsset === "DUAL" ? (
+                                <div className={isManualHost && dualLayout === "split" ? "mw-grid-dual-split" : "mw-grid-stacked"}>
+                                    {!isManualHost && <CombinedPortfolioDayCard winPayload={winP} wdoPayload={wdoP} />}
+                                    <SingleAssetCockpitView
+                                        symKey="WIN"
+                                        payload={winP}
+                                        manualMode={isManualHost}
+                                        isSideBySide={isManualHost && dualLayout === "split"}
+                                        sessionDateOverride={activeDate || compassData.selected_date || todayDateStr || ""}
+                                        compassData={compassData}
+                                    />
+                                    <SingleAssetCockpitView
+                                        symKey="WDO"
+                                        payload={wdoP}
+                                        manualMode={isManualHost}
+                                        isSideBySide={isManualHost && dualLayout === "split"}
+                                        sessionDateOverride={activeDate || compassData.selected_date || todayDateStr || ""}
+                                        compassData={compassData}
+                                    />
+                                </div>
+                            ) : (
+                                <SingleAssetCockpitView
+                                    symKey={selectedAsset}
+                                    payload={selectedAsset === "WIN" ? winP : wdoP}
+                                    manualMode={isManualHost}
+                                    isSideBySide={false}
+                                    sessionDateOverride={activeDate || compassData.selected_date || todayDateStr || ""}
+                                    compassData={compassData}
+                                />
+                            )}
+                        </>
                     )}
                     {!isManualHost && (
                         <Portfolio4SistematicasPanel

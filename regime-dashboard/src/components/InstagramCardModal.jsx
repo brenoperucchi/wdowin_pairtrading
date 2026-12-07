@@ -1025,7 +1025,7 @@ function CardHeaderAndKpis({
                 <rect x="0" y="0" width={kpiW} height={kpiH} rx="12" fill={INK.card} stroke={INK.hairline} strokeWidth="1.2" />
                 <rect x="16" y="0" width={kpiW - 32} height="2.5" rx="1" fill={INK.flip} />
                 <text x="18" y={compact ? "28" : "32"} fill={INK.text2} fontSize="14.5" fontWeight="500" fontFamily={FONT_SANS}>
-                    Melhor pernada
+                    Maior máx. favorável
                 </text>
                 <text x="18" y={compact ? "60" : "70"} fill={INK.flip} fontSize={compact ? "28" : "33"} fontWeight="600" fontFamily={FONT_MONO}>
                     {bestPtsTxt}
@@ -1040,7 +1040,7 @@ function CardHeaderAndKpis({
                 <rect x="0" y="0" width={kpiW} height={kpiH} rx="12" fill={INK.card} stroke={INK.hairline} strokeWidth="1.2" />
                 <rect x="16" y="0" width={kpiW - 32} height="2.5" rx="1" fill={netIsNeg ? INK.neg : INK.pos} />
                 <text x="18" y={compact ? "28" : "32"} fill={INK.text2} fontSize="14.5" fontWeight="500" fontFamily={FONT_SANS}>
-                    Saldo máx. a favor
+                    Máximo favorável (MFE)
                 </text>
                 <text x="18" y={compact ? "60" : "70"} fill={netValCol} fontSize={compact ? "28" : "33"} fontWeight="600" fontFamily={FONT_MONO}>
                     {netPtsTxt}
@@ -1390,7 +1390,7 @@ function SignalListSection({
 /* ══════════════════════════════════════════════════════════════════════════════
    SUB-COMPONENTE SVG: RODAPÉ INK AZUL
    ══════════════════════════════════════════════════════════════════════════════ */
-function CardFooter({ padX, contentW, y, handle, rightNote = "Estudo quantitativo educacional · Sem recomendação" }) {
+function CardFooter({ padX, contentW, y, handle, rightNote = "MFE (máx. favorável, não realizado) · Educacional" }) {
     const cleanHandle = handle ? handle.trim() : "@magicwallsb3";
     return (
         <g>

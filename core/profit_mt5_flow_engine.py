@@ -1364,42 +1364,49 @@ class ProfitMt5FlowEngine:
         self._rtd_ckpt_loaded_date = ""
         self._rtd_ckpt_saved_ts = 0.0
 
-    def _detect_mt5_contracts(self):
-        if not self.win_state.active_contract:
-            syms_w = mt5.symbols_get("WIN*") or []
-            best_w, best_score = "WINZ26", (-1, -1)
-            for s in syms_w:
-                if re.match(r"^WIN[A-Z]\d{2}$", s.name):
-                    mt5.symbol_select(s.name, True)
-                    deals = int(getattr(s, "session_deals", 0))
-                    d1_vol = 0
-                    if deals == 0:
-                        r = mt5.copy_rates_from_pos(s.name, mt5.TIMEFRAME_D1, 0, 1)
-                        if r is not None and len(r) > 0:
-                            d1_vol = int(r[0]["tick_volume"])
-                    score = (deals, d1_vol)
-                    if score > best_score and score != (0, 0):
-                        best_score = score
-                        best_w = s.name
-            self.win_state.active_contract = best_w
+    def _detect_mt5_contracts(self, force_refresh: bool = False):
+        expected_win, expiring_win = None, None
+        expected_wdo, expiring_wdo = None, None
+        try:
+            from gex.engine.mt5_prices import get_b3_expected_win_contract, get_b3_expected_wdo_contract
+            expected_win, expiring_win, _ = get_b3_expected_win_contract()
+            expected_wdo, expiring_wdo = get_b3_expected_wdo_contract()
+        except Exception:
+            pass
 
-        if not self.wdo_state.active_contract:
-            syms_d = mt5.symbols_get("WDO*") or []
-            best_d, best_score = "WDOX26", (-1, -1)
-            for s in syms_d:
-                if re.match(r"^WDO[A-Z]\d{2}$", s.name):
-                    mt5.symbol_select(s.name, True)
-                    deals = int(getattr(s, "session_deals", 0))
-                    d1_vol = 0
-                    if deals == 0:
-                        r = mt5.copy_rates_from_pos(s.name, mt5.TIMEFRAME_D1, 0, 1)
-                        if r is not None and len(r) > 0:
-                            d1_vol = int(r[0]["tick_volume"])
-                    score = (deals, d1_vol)
-                    if score > best_score and score != (0, 0):
-                        best_score = score
-                        best_d = s.name
-            self.wdo_state.active_contract = best_d
+        def _pick_contract(prefix: str, default_sym: str, expected_sym: str, expiring_sym: str) -> str:
+            if expected_sym:
+                mt5.symbol_select(expected_sym, True)
+                tk = mt5.symbol_info_tick(expected_sym)
+                r_d1 = mt5.copy_rates_from_pos(expected_sym, mt5.TIMEFRAME_D1, 0, 2)
+                if (tk is not None and tk.last > 0) or (r_d1 is not None and len(r_d1) > 0):
+                    return expected_sym
+            syms = mt5.symbols_get(f"{prefix}*") or []
+            best_sym, best_score = default_sym, (-1, -1)
+            pat = re.compile(rf"^{prefix}[A-Z]\d{{2}}$")
+            for s in syms:
+                if not pat.match(s.name):
+                    continue
+                if expiring_sym and s.name == expiring_sym:
+                    continue
+                mt5.symbol_select(s.name, True)
+                deals = int(getattr(s, "session_deals", 0))
+                d1_vol = 0
+                if deals == 0:
+                    r = mt5.copy_rates_from_pos(s.name, mt5.TIMEFRAME_D1, 0, 1)
+                    if r is not None and len(r) > 0:
+                        d1_vol = int(r[0]["tick_volume"])
+                score = (deals, d1_vol)
+                if score > best_score and score != (0, 0):
+                    best_score = score
+                    best_sym = s.name
+            return best_sym
+
+        if force_refresh or not self.win_state.active_contract:
+            self.win_state.active_contract = _pick_contract("WIN", "WINZ26", expected_win, expiring_win)
+
+        if force_refresh or not self.wdo_state.active_contract:
+            self.wdo_state.active_contract = _pick_contract("WDO", "WDOF27", expected_wdo, expiring_wdo)
 
     def _rtd_checkpoint_path(self, today_iso: str) -> str:
         cache_dir = os.path.join(PROJECT_ROOT, "data", "processed")
@@ -1938,6 +1945,14 @@ class ProfitMt5FlowEngine:
                     cached_snap["portfolio_4_sistematicas"] = p4
                 except Exception:
                     pass
+                if "confluence_narrator" not in cached_snap:
+                    try:
+                        from core.confluence_narrator import build_confluence_narrator
+                        cached_snap["confluence_narrator"] = build_confluence_narrator(
+                            cached_snap.get("WIN"), cached_snap.get("WDO"), target_date, is_live=False
+                        )
+                    except Exception:
+                        pass
                 return cached_snap
 
         import json as _json
@@ -2180,6 +2195,11 @@ class ProfitMt5FlowEngine:
             snap["portfolio_4_sistematicas"] = gex_dealer_engine_singleton.build_portfolio_4_sistematicas_payload(snap)
         except Exception:
             pass
+        try:
+            from core.confluence_narrator import build_confluence_narrator
+            snap["confluence_narrator"] = build_confluence_narrator(win_payload, wdo_payload, target_date, is_live=False)
+        except Exception:
+            pass
         has_any_bars = bool(win_payload.get("m5_cvd_series") or wdo_payload.get("m5_cvd_series"))
         if has_any_bars:
             self._historical_cache[target_date] = snap
@@ -2216,6 +2236,8 @@ class ProfitMt5FlowEngine:
         if self.win_state.session_date != today_str:
             self.win_state.reset_session(today_str)
             self.wdo_state.reset_session(today_str)
+            self.win_state.active_contract = ""
+            self.wdo_state.active_contract = ""
             self._file_offsets.clear()
             self._last_tick_msc = {"WIN": 0, "WDO": 0}
             self._profit_active_today = {"WIN": False, "WDO": False}
@@ -2305,6 +2327,11 @@ class ProfitMt5FlowEngine:
         try:
             from core.gex_live_dealer_engine import gex_dealer_engine_singleton
             self._cached_payload["portfolio_4_sistematicas"] = gex_dealer_engine_singleton.build_portfolio_4_sistematicas_payload(self._cached_payload)
+        except Exception:
+            pass
+        try:
+            from core.confluence_narrator import build_confluence_narrator
+            self._cached_payload["confluence_narrator"] = build_confluence_narrator(win_payload, wdo_payload, today_str, is_live=True)
         except Exception:
             pass
         return self._cached_payload

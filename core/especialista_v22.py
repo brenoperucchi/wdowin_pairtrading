@@ -94,13 +94,18 @@ def run(sig_bars: List[dict], walls: List[dict], exec_bars: Optional[List[dict]]
     rows = []
     for x in trig:
         t = x["idx"]
-        if t + 1 >= len(fb):
-            continue
+        if t + 1 < len(fb):
+            t_in = fb[t + 1]["time"]
+            e = pos.get(t_in)
+        else:
+            p_sig = pos.get(fb[t]["time"])
+            e = (p_sig + 1) if (p_sig is not None and p_sig + 1 < len(ex)) else None
+            if e is None:
+                continue
+            t_in = str(ex[e]["time"])[:5]
         cd = by[(x["dir"], x["j"])]
         s = seq[x["dir"]]
         seq[x["dir"]] += 1
-        t_in = fb[t + 1]["time"]
-        e = pos.get(t_in)
         if e is None or e < 1:
             continue
         rows.append(dict(e=e, tm=_hm(t_in), d=int(x["dir"]), seq=s, super=bool(x["super"]), esp=x["esp"], sub=x["sub"],
@@ -127,13 +132,19 @@ def run(sig_bars: List[dict], walls: List[dict], exec_bars: Optional[List[dict]]
         gross = (res["px"] - ep) * d
         pts_tot = round((gross - (0.0 if res["open"] else c["cost"])) * c["contracts"], 1)
         k = res["k"]
+        tl_idx = e + c["tmax"] + 1
+        time_limit = (
+            ex[tl_idx]["time"][:5]
+            if tl_idx < len(ex)
+            else _fmt(min(_hm(ex[e]["time"]) + (c["tmax"] + 1) * 5, c["eod"]))
+        )
         out.append(dict(
             strategy_id=STRATEGY_ID, entry_idx=e, time=ex[e]["time"][:5], exit_idx=k, exit_time=ex[k]["time"][:5],
             direction="COMPRA" if d == 1 else "VENDA", dir_num=d, entry_price=round(ep, 2), exit_price=round(res["px"], 2),
             stop_price=round(ep - d * c["sl"], 2), be_trigger_price=round(ep + d * c["be_trig"], 2),
             be_stop_price=round(ep + d * c["be_lock"], 2), be_triggered=res["be_k"] is not None,
             be_time=ex[res["be_k"]]["time"][:5] if res["be_k"] is not None else None,
-            time_limit=ex[min(e + c["tmax"] + 1, len(ex) - 1)]["time"][:5], exit_reason=res["why"], is_open=res["open"],
+            time_limit=time_limit, exit_reason=res["why"], is_open=res["open"],
             pts=pts_tot, brl_1c=round(pts_tot * c["brl_pt"], 2), contracts=c["contracts"],
             f1_time=r["f1"], f2_time=r["f2"], trigger_time=r["trig"], anchor=r["esp"], trigger_kind=r["sub"],
             ext50=round(ext, 2), slope50=round(slope, 2),
