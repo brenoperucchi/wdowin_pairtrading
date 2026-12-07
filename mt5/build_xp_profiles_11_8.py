@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 """
-Magic Walls — Compilador de EAs/Indicadores MT5 e Gerador de Perfis (MagicWalls_8 e MagicWalls_10).
+Magic Walls — Compilador de EAs/Indicadores MT5 e Gerador de Perfis (MagicWalls_8, MagicWalls_9 e MagicWalls_10).
 Compila todos os EAs MagicWalls_*.mq5 + Indicadores MagicWalls_*.mq5 (0 erros),
 migra os CSVs de Common\\Files para magicwalls_* (sem perder historico ao vivo),
-gera APENAS os perfis MagicWalls_8 e MagicWalls_10 e sincroniza nos terminais MT5
+gera os perfis MagicWalls_8, MagicWalls_9 (sem WDO-01) e MagicWalls_10 e sincroniza nos terminais MT5
 (removendo perfis/arquivos antigos Jumba_* de forma segura sem tocar nos processos abertos).
 """
 import os
@@ -304,7 +304,7 @@ def build_profile(
     robot_ids: list,
     use_flow_filter: bool,
     win_sym: str = "WINZ26",
-    wdo_sym: str = "WDOZ26",
+    wdo_sym: str = "WDOF27",
     stop_global: float = 950.0,
     stop_win: float = 400.0,
     stop_wdo: float = 0.0,
@@ -517,10 +517,12 @@ if __name__ == "__main__":
     term_dirs = update_and_compile_all()
 
     SIDS_8 = ["EST_04", "EST_07", "EST_13", "EST_14", "EST_15", "WDO_01", "WDO_05", "WDO_07"]
+    SIDS_9 = ["EST_04", "EST_07", "EST_09", "EST_10", "EST_13", "EST_14", "EST_15", "WDO_05", "WDO_07"]
     SIDS_10 = ["EST_04", "EST_07", "EST_09", "EST_10", "EST_13", "EST_14", "EST_15", "WDO_01", "WDO_05", "WDO_07"]
 
     profiles_to_build = [
         ("MagicWalls_8",  SIDS_8,  False, 850.0, 400.0, 550.0),
+        ("MagicWalls_9",  SIDS_9,  False, 950.0, 400.0, 0.0),
         ("MagicWalls_10", SIDS_10, False, 950.0, 400.0, 0.0),
     ]
 
