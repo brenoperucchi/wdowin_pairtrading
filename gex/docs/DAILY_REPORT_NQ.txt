@@ -1,52 +1,53 @@
 =================================================================
   RELATORIO DIARIO DE TENDENCIA E MAGIC WALLS WALLS - NASDAQ 100 / USTEC (CBOE)
-  Vencimento de Referencia: 2026-12-07 (Multi-Exp: 24 vencs, Top OI: 2026-12-18) | Data Ref: 07/12/2026
+  Vencimento de Referencia: 2026-12-08 (Multi-Exp: 24 vencs, Top OI: 2026-12-18) | Data Ref: 08/12/2026
 =================================================================
 
 [+] STATUS DO MERCADO (REGIME GEX):
-    USTEC Atual:       26788.45  (NDX: 26895.39 | QQQ: $653.00)
-    Gamma Flip Point:  27299.22
+    USTEC Atual:       26586.39  (NDX: 26454.18 | QQQ: $647.69)
+    Gamma Flip Point:  27102.56
     Regime de Gamma:   NEGATIVE GAMMA (Zona de Alta Volatilidade / Hedge Vendido)
     Vies do Dia:       QUEDA / ALTA VOLATILIDADE (Choppy/Rapido)
     Dinamica de MM:    Os Market Makers estao vendidos em Gamma. Eles aceleram a tendencia vendendo nas quedas e comprando nas altas para zerar o delta.
 
 [+] NIVEIS CRITICOS DA CURVA GAMMA:
-    [-] MIN GAMMA (Piso de Queda Livre)   : NQ 25911.57
-    [o] GAMMA FLIP (Divisor/Pivot do Dia)  : NQ 27299.22
-    [+] MAX GAMMA (Teto Gravitacional)    : NQ 28313.11
+    [-] MIN GAMMA (Piso de Queda Livre)   : NQ 25425.00
+    [o] GAMMA FLIP (Divisor/Pivot do Dia)  : NQ 27102.56
+    [+] MAX GAMMA (Teto Gravitacional)    : NQ 27906.73
 
 [+] MAGIC WALLS WALLS DETECTADAS (Strikes Proximos):
 -----------------------------------------------------------------
   TIPO       | STRIKE QQQ   | EQUIVALENTE NQ   | GEX NET ($ Milhoes)    | LARGURA
 -----------------------------------------------------------------
-  WALL *     | $692.00      | NQ 28491.90     | $             210.33M | Width 1
-  WALL *     | $690.00      | NQ 28391.93     | $             228.75M | Width 1
-  WALL *     | $687.00      | NQ 28291.95     | $              35.04M | Width 1
-  WALL *     | $685.00      | NQ 28191.98     | $             119.55M | Width 1
-  WALL *     | $682.00      | NQ 28092.01     | $              38.06M | Width 1
-  WALL *     | $680.00      | NQ 27992.04     | $             385.62M | Width 1
-  WALL *     | $677.00      | NQ 27892.07     | $             260.69M | Width 1
-  WALL *     | $675.00      | NQ 27792.10     | $              46.16M | Width 1
-  WALL *     | $673.00      | NQ 27692.12     | $             151.49M | Width 1
-  WALL *     | $670.00      | NQ 27592.15     | $             206.36M | Width 1
-  WALL *     | $668.00      | NQ 27492.18     | $              61.22M | Width 1
-  WALL *     | $665.00      | NQ 27392.21     | $              53.03M | Width 1
-  WALL *     | $663.00      | NQ 27292.24     | $              56.05M | Width 1
-  WALL *     | $660.00      | NQ 27192.27     | $            -202.72M | Width 1
-  WALL *     | $658.00      | NQ 27092.30     | $             357.36M | Width 1
-  WALL *     | $656.00      | NQ 26992.32     | $            -628.03M | Width 1
-  WALL *     | $653.00      | NQ 26892.35     | $             -93.69M | Width 1
-  WALL ***   | $651.00      | NQ 26792.38     | $            -803.85M | Width 3
-  WALL *     | $648.00      | NQ 26692.41     | $            -327.70M | Width 1
-  WALL **    | $646.00      | NQ 26592.44     | $            -632.68M | Width 2
-  WALL *     | $643.00      | NQ 26492.47     | $            -188.47M | Width 1
-  WALL *     | $641.00      | NQ 26392.49     | $            -576.72M | Width 1
-  WALL *     | $639.00      | NQ 26292.52     | $             -64.95M | Width 1
-  WALL **    | $636.00      | NQ 26192.55     | $            -736.32M | Width 2
-  WALL *     | $634.00      | NQ 26092.58     | $             -53.92M | Width 1
-  WALL *     | $631.00      | NQ 25992.61     | $            -411.30M | Width 1
-  WALL *     | $629.00      | NQ 25892.64     | $            -389.07M | Width 1
-  WALL *     | $626.00      | NQ 25792.66     | $             447.73M | Width 1
+  WALL *     | $688.00      | NQ 28099.16     | $              30.14M | Width 1
+  WALL *     | $686.00      | NQ 27999.16     | $             125.28M | Width 1
+  WALL *     | $683.00      | NQ 27899.16     | $             211.36M | Width 1
+  WALL *     | $681.00      | NQ 27799.17     | $             283.41M | Width 1
+  WALL *     | $678.00      | NQ 27699.17     | $             157.85M | Width 1
+  WALL *     | $676.00      | NQ 27599.17     | $              42.55M | Width 1
+  WALL *     | $673.00      | NQ 27499.18     | $              81.92M | Width 1
+  WALL *     | $671.00      | NQ 27399.18     | $             250.81M | Width 1
+  WALL *     | $668.00      | NQ 27299.18     | $              73.47M | Width 1
+  WALL *     | $666.00      | NQ 27199.18     | $               0.68M | Width 1
+  WALL *     | $664.00      | NQ 27099.19     | $             148.07M | Width 1
+  WALL *     | $661.00      | NQ 26999.19     | $            -413.97M | Width 1
+  WALL *     | $659.00      | NQ 26899.19     | $             107.96M | Width 1
+  WALL *     | $656.00      | NQ 26799.20     | $             -12.07M | Width 1
+  WALL *     | $654.00      | NQ 26699.20     | $             290.08M | Width 1
+  WALL *     | $651.00      | NQ 26599.20     | $              57.14M | Width 1
+  WALL **    | $649.00      | NQ 26499.21     | $            -487.69M | Width 2
+  WALL *     | $646.00      | NQ 26399.21     | $             -65.88M | Width 1
+  WALL *     | $644.00      | NQ 26299.21     | $            -389.45M | Width 1
+  WALL *     | $641.00      | NQ 26199.21     | $            -405.59M | Width 1
+  WALL **    | $639.00      | NQ 26099.22     | $            -513.11M | Width 2
+  WALL *     | $637.00      | NQ 25999.22     | $            -482.83M | Width 1
+  WALL ***   | $634.00      | NQ 25899.22     | $            -554.08M | Width 3
+  WALL *     | $632.00      | NQ 25799.23     | $             467.88M | Width 1
+  WALL *     | $629.00      | NQ 25699.23     | $            -465.78M | Width 1
+  WALL *     | $627.00      | NQ 25599.23     | $            -102.89M | Width 1
+  WALL *     | $624.00      | NQ 25499.24     | $            -421.73M | Width 1
+  WALL *     | $622.00      | NQ 25399.24     | $             -89.19M | Width 1
+  WALL *     | $619.00      | NQ 25299.24     | $            -463.86M | Width 1
 -----------------------------------------------------------------
 Nota: As Magic Walls Walls acima mapeiam o Open Interest consolidado da CBOE (_NDX + QQQ).
 Zonas com largura 3 (***) sao os maiores imas gravitacionais e fortes suportes/resistencias.

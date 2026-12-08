@@ -1,18 +1,26 @@
 ============================================================
-  CALENDARIO ECONOMICO (BRASIL & EUA) - 07/12/2026
+  CALENDARIO ECONOMICO (BRASIL & EUA) - 08/12/2026
   Fuso Horario: Brasilia (GMT-3) | Fonte: Investing.com
 ============================================================
 
+ [!] ALTO IMPACTO (Volatilidade Maxima / Foco Operacional):
+   - [09:00] [BRL] Vendas no Varejo (Anual) (Oct) [Prev: 1,7% | Proj: 1,8%]
+   - [09:00] [BRL] Vendas no Varejo (Mensal) (Oct) [Prev: 0,2% | Proj: 0,1%]
+
  [*] MEDIO IMPACTO:
-   - [08:00] [BRL] IGP-DI (Mensal) (Nov) [Prev: 1,15%]
-   - [08:25] [BRL] Boletim Focus
-   - [15:00] [USD] Leilão Americano Note a 3 anos [Prev: 4,627%]
+   - [10:15] [USD] Variação semanal de empregos da ADP [Prev: 21,00K]
+   - [10:30] [USD] Balança Comercial (Oct) [Prev: -105,00B | Proj: -119,30B]
+   - [10:30] [USD] Custo Unitário da Mão de Obra (Trimestral) (Q3) [Prev: 1,2% | Proj: -0,7%]
+   - [10:30] [USD] Exportações (Oct) [Prev: 321,50B]
+   - [10:30] [USD] Importações (Oct) [Prev: 426,60B]
+   - [10:30] [USD] Produtividade do Setor Não Agrícola (Trimestral) (Q3) [Prev: 1,4% | Proj: 3,6%]
+   - [13:30] [USD] GDPNow do Fed de Atlanta (Q4) [Prev: 3,1% | Proj: 3,1%]
+   - [14:00] [USD] Perspectiva Energética de Curto Prazo da EIA
+   - [15:00] [USD] Leilão Americano Note a 10 anos [Prev: 5,020%]
+   - [18:30] [USD] Estoques de Petróleo Bruto Semanal API [Prev: -1,191M]
 
  [-] BAIXO IMPACTO / CFTC:
-   - [12:00] [USD] Índice de Tendência de Emprego (Nov) [Prev: 108,36]
-   - [13:00] [USD] Expectativas de Inflação ao Consumidor (Nov) [Prev: 3,9%]
-   - [13:30] [USD] Leilão Americano Bill a 3 meses [Prev: 4,220% | Proj: 4,299%]
-   - [13:30] [USD] Leilão Americano Bill a 6 meses [Prev: 4,370%]
-   - [17:00] [USD] Crédito ao Consumidor (Oct) [Prev: 27,84B | Proj: 14,20B]
+   - [08:00] [USD] Otimismo entre Pequenas Empresas NFIB (Nov) [Prev: 97,8 | Proj: 98,0]
+   - [10:55] [USD] Índice Redbook (Anual) [Prev: 13,0%]
 
 ============================================================
