@@ -1,51 +1,50 @@
 =================================================================
   RELATORIO DIARIO DE TENDENCIA E MAGIC WALLS WALLS - DOW JONES / US30 (CBOE)
-  Vencimento de Referencia: 2026-12-08 (Multi-Exp: 6 vencs, Top OI: 2026-12-18) | Data Ref: 08/12/2026
+  Vencimento de Referencia: 2026-12-09 (Multi-Exp: 5 vencs, Top OI: 2026-12-18) | Data Ref: 09/12/2026
 =================================================================
 
 [+] STATUS DO MERCADO (REGIME GEX):
-    US30 Spot Atual:    50468.37  (DIA: $504.21)
-    Gamma Flip Point:   47349.95
+    US30 Spot Atual:    50503.45  (DIA: $507.39)
+    Gamma Flip Point:   47668.78
     Regime de Gamma:    POSITIVE GAMMA (Zona de Baixa Volatilidade / Hedge Comprado)
     Vies do Dia:        ALTA / LATERALIZACAO
     Dinamica de MM:     Os Market Makers estao comprados em Gamma. Eles amortecem os movimentos de preco comprando nas quedas e vendendo nas altas.
 
 [+] NIVEIS CRITICOS DA CURVA GAMMA:
-    [-] MIN GAMMA (Piso de Queda Livre)   : US30 46373.81
-    [o] GAMMA FLIP (Divisor/Pivot do Dia)  : US30 47349.95
-    [+] MAX GAMMA (Teto Gravitacional)    : US30 51685.71
+    [-] MIN GAMMA (Piso de Queda Livre)   : US30 46662.04
+    [o] GAMMA FLIP (Divisor/Pivot do Dia)  : US30 47668.78
+    [+] MAX GAMMA (Teto Gravitacional)    : US30 50996.63
 
 [+] MAGIC WALLS WALLS DETECTADAS (Strikes Proximos):
 -----------------------------------------------------------------
   TIPO       | STRIKE DIA   | EQUIVALENTE US30   | GEX NET ($ Milhoes)    | LARGURA
 -----------------------------------------------------------------
-  Wall       | $518.0        | 51784.92           | $             -0.02M | Width 1
-  Wall       | $517.0        | 51684.95           | $              0.01M | Width 1
-  Wall       | $515.0        | 51485.01           | $             -0.10M | Width 1
-  Wall       | $514.0        | 51385.03           | $             -0.01M | Width 1
-  Wall       | $512.0        | 51185.09           | $             -0.02M | Width 1
-  Wall       | $511.0        | 51085.12           | $              0.01M | Width 1
-  Wall       | $510.0        | 50985.15           | $              0.02M | Width 1
-  Wall       | $509.0        | 50885.18           | $             -0.03M | Width 1
-  Wall       | $508.0        | 50785.21           | $             -0.02M | Width 1
-  Wall       | $507.0        | 50685.24           | $              0.02M | Width 1
-  Wall       | $506.0        | 50585.27           | $              0.01M | Width 1
-  Wall       | $505.0        | 50485.30           | $             -0.16M | Width 1
-  Wall       | $504.0        | 50385.33           | $             -0.00M | Width 1
-  Wall       | $502.0        | 50185.38           | $             -0.02M | Width 1
-  Wall       | $500.0        | 49985.44           | $             29.36M | Width 3
-  Wall       | $495.0        | 49485.59           | $             -0.13M | Width 1
-  Wall       | $493.0        | 49285.65           | $              0.10M | Width 1
-  Wall       | $491.0        | 49085.70           | $              0.09M | Width 1
-  Wall       | $490.0        | 48985.73           | $             -1.81M | Width 2
-  Wall       | $489.0        | 48885.76           | $             -0.01M | Width 1
-  Wall       | $485.0        | 48485.88           | $             -0.02M | Width 1
-  Wall       | $484.0        | 48385.91           | $             -0.00M | Width 1
-  Wall       | $483.0        | 48285.94           | $              0.01M | Width 1
-  Wall       | $480.0        | 47986.02           | $             -2.71M | Width 2
-  Wall       | $475.0        | 47486.17           | $              0.02M | Width 1
-  Wall       | $470.0        | 46986.32           | $             -0.43M | Width 1
-  Wall       | $465.0        | 46486.46           | $             -0.02M | Width 1
+  Wall       | $520.0        | 51980.13           | $              6.12M | Width 2
+  Wall       | $518.0        | 51780.20           | $             -0.02M | Width 1
+  Wall       | $515.0        | 51480.32           | $             -0.09M | Width 1
+  Wall       | $514.0        | 51380.36           | $             -0.01M | Width 1
+  Wall       | $513.0        | 51280.40           | $              0.04M | Width 1
+  Wall       | $512.0        | 51180.43           | $             -0.03M | Width 1
+  Wall       | $510.0        | 50980.51           | $              0.25M | Width 1
+  Wall       | $509.0        | 50880.55           | $             -0.03M | Width 1
+  Wall       | $508.0        | 50780.59           | $              0.04M | Width 1
+  Wall       | $507.0        | 50680.62           | $              0.07M | Width 1
+  Wall       | $506.0        | 50580.66           | $              0.02M | Width 1
+  Wall       | $505.0        | 50480.70           | $              0.01M | Width 1
+  Wall       | $504.0        | 50380.74           | $              0.02M | Width 1
+  Wall       | $502.0        | 50180.82           | $             -0.04M | Width 1
+  Wall       | $500.0        | 49980.89           | $             29.86M | Width 3
+  Wall       | $495.0        | 49481.08           | $             -0.15M | Width 1
+  Wall       | $493.0        | 49281.16           | $              0.09M | Width 1
+  Wall       | $491.0        | 49081.24           | $              0.08M | Width 1
+  Wall       | $490.0        | 48981.27           | $             -1.86M | Width 1
+  Wall       | $489.0        | 48881.31           | $             -0.02M | Width 1
+  Wall       | $485.0        | 48481.47           | $             -0.03M | Width 1
+  Wall       | $484.0        | 48381.50           | $             -0.00M | Width 1
+  Wall       | $483.0        | 48281.54           | $              0.01M | Width 1
+  Wall       | $480.0        | 47981.66           | $             -2.34M | Width 2
+  Wall       | $475.0        | 47481.85           | $              0.01M | Width 1
+  Wall       | $470.0        | 46982.04           | $             -0.50M | Width 1
 -----------------------------------------------------------------
 Nota: As Magic Walls Walls acima mapeiam o Open Interest consolidado da CBOE (DIA + _DJX).
 Zonas com largura 3 (***) sao os maiores imas gravitacionais e fortes suportes/resistencias.
