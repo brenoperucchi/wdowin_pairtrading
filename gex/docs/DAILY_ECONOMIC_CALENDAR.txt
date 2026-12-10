@@ -1,45 +1,35 @@
 ============================================================
-  CALENDARIO ECONOMICO (BRASIL & EUA) - 09/12/2026
+  CALENDARIO ECONOMICO (BRASIL & EUA) - 10/12/2026
   Fuso Horario: Brasilia (GMT-3) | Fonte: Investing.com
 ============================================================
 
  [!] ALTO IMPACTO (Volatilidade Maxima / Foco Operacional):
-   - [12:00] [USD] Vendas de Casas Usadas (Nov) [Prev: 3,75M | Proj: 3,65M]
-   - [12:30] [USD] Estoques de Petróleo Bruto [Prev: 3,288M | Proj: 1,500M]
-   - [16:00] [USD] Declaração do FOMC
-   - [16:00] [USD] Projeções Econômicas FOMC
-   - [16:00] [USD] Taxa-alvo de Fundos Fed [Prev: 4,00% | Proj: 4,25%]
-   - [16:30] [USD] Coletiva de Imprensa FOMC
-   - [18:30] [BRL] Taxa de Juros Selic [Prev: 13,75% | Proj: 13,75%]
+   - [09:00] [BRL] Crescimento do Setor de Serviços (Mensal) (Oct) [Prev: -0,1% | Proj: 0,1%]
+   - [09:00] [BRL] Crescimento do Setor de Serviços (Anual) (Oct) [Prev: -0,1% | Proj: -0,6%]
+   - [10:30] [USD] IPC (Mensal) (Nov) [Prev: 0,4% | Proj: -0,1%]
+   - [10:30] [USD] IPC EUA (Anual) (Nov) [Prev: 3,7% | Proj: 3,7%]
+   - [10:30] [USD] IPC-núcleo (Mensal) (Nov) [Prev: 0,3% | Proj: 0,2%]
+   - [10:30] [USD] Pedidos Iniciais por Seguro-Desemprego [Prev: 181K | Proj: 192K]
+   - [18:30] [USD] Balanço Patrimonial do Federal Reserve [Prev: 6.738B]
 
  [*] MEDIO IMPACTO:
-   - [12:00] [USD] Vendas de Casas Usadas (Mensal) (Nov) [Prev: -5,5%]
-   - [12:30] [USD] Estoques de Petróleo em Cushing [Prev: -0,590M]
-   - [13:30] [USD] GDPNow do Fed de Atlanta (Q4) [Prev: 1,6% | Proj: 1,6%]
-   - [14:30] [BRL] Fluxo Cambial Estrangeiro [Prev: -1,445B]
-   - [16:00] [USD] Projeção de taxa de juros - 1o ano (Q4) [Prev: 4,1%]
-   - [16:00] [USD] Projeção de taxa de juros - 2o ano (Q4) [Prev: 3,9%]
-   - [16:00] [USD] Projeção de taxa de juros - 3o ano (Q2) [Prev: 3,6%]
-   - [16:00] [USD] Projeção de taxa de juros - Atual (Q4) [Prev: 4,1%]
-   - [16:00] [USD] Projeção de taxa de juros - Período maior (Q4) [Prev: 3,2%]
+   - [10:30] [USD] IPC-núcleo (Anual) (Nov) [Prev: 2,6% | Proj: 2,9%]
+   - [10:30] [USD] Pedidos Contínuos por Seguro-Desemprego [Prev: 1.730K | Proj: 1.720K]
+   - [14:00] [USD] Relatório WASDE
+   - [15:00] [USD] Leilão Americano Bond a 30 anos [Prev: 5,441%]
+   - [16:00] [USD] Balanço Orçamentário Federal (Nov) [Prev: -404,0B | Proj: -264,7B]
 
  [-] BAIXO IMPACTO / CFTC:
-   - [09:00] [USD] Juros de Hipotecas de 30 anos MBA [Prev: 7,28%]
-   - [09:00] [USD] Pedidos de Hipotecas MBA (Semanal) [Prev: -3,6%]
-   - [09:00] [USD] Pedidos de Refinanciamento Hipotecário [Prev: 468,5]
-   - [09:00] [USD] Índice de Compras MBA [Prev: 155,0]
-   - [09:00] [USD] Índice do Mercado Hipotecário [Prev: 204,4]
-   - [12:00] [USD] Estoques no Atacado (Mensal) (Oct) [Prev: 0,7% | Proj: 0,9%]
-   - [12:00] [USD] Vendas no Atacado (Mensal) (Oct) [Prev: 2,8%]
-   - [12:30] [USD] Atividade das refinarias de Petróleo pela EIA (Semanal) [Prev: 0,059M]
-   - [12:30] [USD] EIA - Taxas semanais de utilização de refinarias (Semanal) [Prev: 0,3%]
-   - [12:30] [USD] Estoques de Gasolina [Prev: 1,138M]
-   - [12:30] [USD] Estoques de Óleo para Aquecimento [Prev: 0,212M]
-   - [12:30] [USD] Importações de Petróleo Bruto [Prev: -0,999M]
-   - [12:30] [USD] Produção de Combustível Destilado [Prev: 0,308M]
-   - [12:30] [USD] Produção de Gasolina [Prev: -0,034M]
-   - [12:30] [USD] Relatório Semanal EIA de Estoques de Destilados [Prev: 1,193M]
-   - [13:00] [USD] PCSI da Thomson Reuters/IPSOS - EUA (Dec) [Prev: 49,20]
-   - [13:00] [BRL] Confiança do Consumidor Reuters/Ipsos (Dec) [Prev: 55,70]
+   - [10:30] [USD] IPC (sem ajuste sazonal) (Nov) [Prev: 337,51 | Proj: 335,89]
+   - [10:30] [USD] IPC com Ajuste Sazonal (Nov) [Prev: 337,48]
+   - [10:30] [USD] IPC sem Ajuste Sazonal (Mensal) (Nov) [Prev: 0,17%]
+   - [10:30] [USD] IPC-núcleo (Nov) [Prev: 339,90]
+   - [10:30] [USD] Média de Pedidos de Seguro-Desemprego (4 Semanas) [Prev: 194,00K]
+   - [10:30] [USD] Rendimento Real (Mensal) (Nov) [Prev: 0,0%]
+   - [12:30] [USD] Estoque de Gás Natural [Prev: -24B | Proj: -27B]
+   - [13:00] [USD] IPC - Cleveland (Mensal) (Nov) [Prev: 0,3%]
+   - [13:30] [USD] Leilão Americano Bill a 4 semanas [Prev: 4,100%]
+   - [13:30] [USD] Leilão Americano Bill a 8 semanas [Prev: 4,160%]
+   - [18:30] [USD] Saldos de reservas com bancos do Federal Reserve [Prev: 2,911T]
 
 ============================================================
