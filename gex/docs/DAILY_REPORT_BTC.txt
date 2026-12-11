@@ -1,40 +1,40 @@
 =================================================================
   RELATORIO DIARIO DE TENDENCIA E MAGIC WALLS WALLS - BITCOIN / BTC-USD
-  Vencimento de Referencia: 2026-12-10 (Multi-Exp: 18 vencs, Top: 2027-01-15) | Data Ref: 10/12/2026
+  Vencimento de Referencia: 2026-12-11 (Multi-Exp: 18 vencs, Top: 2027-01-15) | Data Ref: 11/12/2026
 =================================================================
 
 [+] STATUS DO MERCADO (REGIME GEX):
-    Bitcoin Spot Atual: $47880.00
-    Gamma Flip Point:   $52668.00
+    Bitcoin Spot Atual: $46725.50
+    Gamma Flip Point:   $51398.05
     Regime de Gamma:    NEGATIVE GAMMA (Zona de Alta Volatilidade / Hedge Vendido)
     Vies do Dia:        QUEDA / ALTA VOLATILIDADE (Choppy/Rapido)
     Dinamica de MM:     Os Market Makers estao vendidos em Gamma. Eles aceleram a tendencia vendendo nas quedas e comprando nas altas para zerar o delta.
 
 [+] NIVEIS CRITICOS DA CURVA GAMMA:
-    [-] MIN GAMMA (Piso de Queda Livre)   : BTC $45668.67
-    [o] GAMMA FLIP (Divisor/Pivot do Dia)  : BTC $52668.00
-    [+] MAX GAMMA (Teto Gravitacional)    : BTC $52668.00
+    [-] MIN GAMMA (Piso de Queda Livre)   : BTC $45130.45
+    [o] GAMMA FLIP (Divisor/Pivot do Dia)  : BTC $51398.05
+    [+] MAX GAMMA (Teto Gravitacional)    : BTC $51398.05
 
 [+] MAGIC WALLS WALLS DETECTADAS (Strikes Proximos):
 -----------------------------------------------------------------
   TIPO       | STRIKE BTC   | EQUIVALENTE USD  | GEX NET ($ Milhoes)    | LARGURA
 -----------------------------------------------------------------
-  WALL *     | $55000.00    | BTC $55000.00     | $              -0.32M | Width 1
-  WALL *     | $54000.00    | BTC $54000.00     | $              -1.67M | Width 1
-  WALL *     | $53000.00    | BTC $53000.00     | $               2.95M | Width 1
-  WALL *     | $52000.00    | BTC $52000.00     | $               0.15M | Width 1
-  WALL *     | $51000.00    | BTC $51000.00     | $               2.35M | Width 1
-  WALL *     | $50000.00    | BTC $50000.00     | $             -11.15M | Width 1
-  WALL *     | $49000.00    | BTC $49000.00     | $              -0.40M | Width 1
-  WALL *     | $48000.00    | BTC $48000.00     | $             -10.50M | Width 1
-  WALL *     | $47000.00    | BTC $47000.00     | $              -2.51M | Width 1
-  WALL **    | $46000.00    | BTC $46000.00     | $             -12.05M | Width 2
-  WALL **    | $45000.00    | BTC $45000.00     | $             -11.92M | Width 2
-  WALL ***   | $44000.00    | BTC $44000.00     | $             -20.58M | Width 3
-  WALL *     | $43000.00    | BTC $43000.00     | $              -1.83M | Width 1
-  WALL *     | $42000.00    | BTC $42000.00     | $              -2.32M | Width 1
-  WALL *     | $41000.00    | BTC $41000.00     | $              -7.09M | Width 1
-  WALL *     | $40000.00    | BTC $40000.00     | $              -3.92M | Width 1
+  WALL *     | $55000.00    | BTC $55000.00     | $              -1.50M | Width 1
+  WALL *     | $54000.00    | BTC $54000.00     | $              -1.51M | Width 1
+  WALL *     | $53000.00    | BTC $53000.00     | $               2.31M | Width 1
+  WALL *     | $52000.00    | BTC $52000.00     | $               1.72M | Width 1
+  WALL *     | $51000.00    | BTC $51000.00     | $               2.67M | Width 1
+  WALL *     | $50000.00    | BTC $50000.00     | $              -5.27M | Width 1
+  WALL *     | $49000.00    | BTC $49000.00     | $              -1.57M | Width 1
+  WALL *     | $48000.00    | BTC $48000.00     | $             -10.53M | Width 1
+  WALL *     | $47000.00    | BTC $47000.00     | $              -2.20M | Width 1
+  WALL **    | $46000.00    | BTC $46000.00     | $             -15.69M | Width 2
+  WALL **    | $45000.00    | BTC $45000.00     | $             -12.99M | Width 2
+  WALL ***   | $44000.00    | BTC $44000.00     | $             -23.90M | Width 3
+  WALL *     | $43000.00    | BTC $43000.00     | $              -2.92M | Width 1
+  WALL *     | $42000.00    | BTC $42000.00     | $              -2.91M | Width 1
+  WALL *     | $41000.00    | BTC $41000.00     | $              -0.59M | Width 1
+  WALL *     | $40000.00    | BTC $40000.00     | $             -11.84M | Width 1
 -----------------------------------------------------------------
 Nota: As Magic Walls Walls acima mapeiam o Open Interest consolidado da Deribit + CBOE IBIT.
 Zonas com largura 3 (***) sao os maiores imas gravitacionais e fortes suportes/resistencias.
