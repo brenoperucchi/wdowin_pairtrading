@@ -248,3 +248,23 @@ class ValidateTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DevKeyPersistenceTests(unittest.TestCase):
+    """Em desenvolvimento o segredo de sessão muda a cada subida: o que foi salvo no painel tem que continuar legível."""
+
+    def test_saved_secret_survives_restart_with_ephemeral_jwt_secret(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = os.path.join(tmp, "t.db")
+            first = replace(_make_settings(db_path), jwt_secret="dev-jwt-aaaa")
+            app1 = create_app(first)
+            app1.state.billing_settings.save("asaas_api_key", SANDBOX_KEY, "admin@x")
+            app1.state.db.close()
+            second = replace(_make_settings(db_path), jwt_secret="dev-jwt-bbbb")  # outra subida, outro segredo
+            app2 = create_app(second)
+            try:
+                self.assertEqual(app2.state.billing_settings.api_key, SANDBOX_KEY)
+                self.assertEqual(app2.state.billing_settings.view()["unreadable"], [])
+                self.assertEqual(oct(os.stat(db_path + ".settings.key").st_mode & 0o777), "0o600")
+            finally:
+                app2.state.db.close()

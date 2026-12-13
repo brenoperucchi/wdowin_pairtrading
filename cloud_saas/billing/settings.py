@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import os
 import json
 import re
 import threading
@@ -57,6 +58,22 @@ def _derive_fernet_key(settings_key: str, jwt_secret: str) -> tuple[bytes, str]:
     return base64.urlsafe_b64encode(digest), "derivada do segredo de sessão (defina MW_SETTINGS_KEY)"
 
 
+def _dev_key_file(db_path: str) -> bytes:
+    path = (db_path or "saas_magicwalls.db") + ".settings.key"
+    try:
+        with open(path, "rb") as fh:
+            data = fh.read().strip()
+        Fernet(data)
+        return data
+    except Exception:
+        pass
+    data = Fernet.generate_key()
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as fh:
+        fh.write(data)
+    return data
+
+
 def last4(value: str) -> str:
     v = (value or "").strip()
     return v[-4:] if len(v) >= 4 else ""
@@ -67,6 +84,10 @@ class BillingSettings:
         self._db = db
         self._cfg = cfg
         key, self.crypto_origin = _derive_fernet_key(getattr(cfg, "settings_key", ""), getattr(cfg, "jwt_secret", ""))
+        if self.crypto_origin.startswith("derivada") and str(getattr(cfg, "jwt_secret", "")).startswith("dev-jwt-"):
+            # Desenvolvimento: o segredo de sessão muda a cada subida e o que foi salvo ficaria ilegível.
+            # Gera a chave uma vez e guarda ao lado do banco (modo 600), para o salvo sobreviver a reinícios.
+            key, self.crypto_origin = _dev_key_file(str(getattr(cfg, "db_path", "") or "")), "arquivo local de desenvolvimento"
         self._fernet = Fernet(key)
         self._lock = threading.Lock()
         self._cache: Optional[tuple[float, dict[str, dict[str, Any]]]] = None
