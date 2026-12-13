@@ -5,8 +5,8 @@ import { ROUTE_PATHS } from "../src/routes.js";
 
 test("administrador vê Gráficos, Logins, Marketing (Publicações e Criar) e Pagamentos, nessa ordem", () => {
     const pages = visibleAdminPages({ saasEnabled: true, user: { plan: "admin" } });
-    assert.deepEqual(pages.map((p) => p.key), ["charts", "users", "marketing", "marketingCreate", "payments"]);
-    assert.deepEqual(ADMIN_SECTIONS.map((p) => p.key), ["users", "marketing", "marketingCreate", "payments"]);
+    assert.deepEqual(pages.map((p) => p.key), ["charts", "users", "marketing", "marketingCreate", "payments", "paymentsAsaas"]);
+    assert.deepEqual(ADMIN_SECTIONS.map((p) => p.key), ["users", "marketing", "marketingCreate", "payments", "paymentsAsaas"]);
 });
 
 test("usuário comum, sem login ou plano vazio não vê nenhuma página administrativa", () => {
@@ -31,6 +31,7 @@ test("a página atual vem do caminho da URL; /admin, /manual e desconhecido não
     assert.equal(pageKeyFromPathname("/admin/users"), "users");
     assert.equal(pageKeyFromPathname("/admin/users/"), "users");
     assert.equal(pageKeyFromPathname("/admin/payments"), "payments");
+    assert.equal(pageKeyFromPathname("/admin/payments/asaas"), "paymentsAsaas");
     assert.equal(pageKeyFromPathname("/"), "charts");
     assert.equal(pageKeyFromPathname("/admin"), "");
     assert.equal(pageKeyFromPathname("/manual"), "");
@@ -65,10 +66,10 @@ test('o item "Administração" da barra fica ativo em /admin e em qualquer tela 
     for (const p of ["/", "/manual", "/subscription", "/administrador", "/morning-video"]) assert.equal(isAdminSectionPath(p), false, p);
 });
 
-test("Publicações e Criar formam o grupo Marketing; os demais itens não têm grupo", () => {
+test("Marketing e Pagamentos são grupos; os demais itens não têm grupo", () => {
     const groups = Object.fromEntries(ADMIN_PAGES.map((p) => [p.key, p.group || ""]));
-    assert.deepEqual(groups, { charts: "", users: "", marketing: "Marketing", marketingCreate: "Marketing", payments: "" });
+    assert.deepEqual(groups, { charts: "", users: "", marketing: "Marketing", marketingCreate: "Marketing", payments: "Pagamentos", paymentsAsaas: "Pagamentos" });
     // Itens do mesmo grupo ficam juntos (o sidebar abre o rótulo quando o grupo muda).
     const seq = ADMIN_SECTIONS.map((p) => p.group || "");
-    assert.equal(seq.join("|"), ["", "Marketing", "Marketing", ""].join("|"));
+    assert.equal(seq.join("|"), ["", "Marketing", "Marketing", "Pagamentos", "Pagamentos"].join("|"));
 });

@@ -58,6 +58,7 @@ class Settings:
     # Pagamento (Asaas). O token do webhook é um segredo nosso, cadastrado no painel da Asaas.
     asaas_api_key: str = ""
     asaas_webhook_token: str = ""
+    settings_key: str = ""   # chave Fernet para os segredos salvos no painel (Pagamentos > Asaas)
     plans_json: str = ""
     # Origem do app web, usada nos redirecionamentos do checkout (sucesso, cancelamento, expirado).
     app_base_url: str = "http://127.0.0.1:8101"
@@ -116,6 +117,7 @@ class Settings:
             turnstile_secret_key=os.environ.get("MW_TURNSTILE_SECRET_KEY", "").strip(),
             asaas_api_key=os.environ.get("MW_ASAAS_API_KEY", "").strip(),
             asaas_webhook_token=os.environ.get("MW_ASAAS_WEBHOOK_TOKEN", "").strip(),
+            settings_key=os.environ.get("MW_SETTINGS_KEY", "").strip(),
             plans_json=os.environ.get("MW_PLANS_JSON", "").strip(),
             app_base_url=(os.environ.get("MW_APP_BASE_URL", "").strip().rstrip("/") or "http://127.0.0.1:8101"),
         )

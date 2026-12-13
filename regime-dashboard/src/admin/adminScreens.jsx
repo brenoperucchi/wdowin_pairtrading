@@ -2,6 +2,7 @@ import MarketingAdmin from "../components/MarketingAdmin.jsx";
 import AdminLogins from "./AdminLogins.jsx";
 import AdminHome from "./AdminHome.jsx";
 import AdminPayments from "./AdminPayments.jsx";
+import AdminAsaas from "./AdminAsaas.jsx";
 import AdminPublications from "./AdminPublications.jsx";
 
 // Componente de cada tela de ADMIN_PAGES (por key). "charts" é o painel raiz e não entra aqui.
@@ -12,4 +13,5 @@ export const ADMIN_SCREENS = {
     marketingCreate: MarketingAdmin,
     users: AdminLogins,
     payments: AdminPayments,
+    paymentsAsaas: AdminAsaas,
 };

@@ -531,6 +531,22 @@ class BaseDatabase:
         """Eventos de webhook de pagamento, do mais novo para o mais antigo. O payload só vem se pedido."""
         raise NotImplementedError
 
+    def get_billing_settings(self) -> dict[str, dict[str, Any]]:
+        """Configuração da Asaas feita pelo painel: {chave: {value, is_secret, updated_at, updated_by}}."""
+        raise NotImplementedError
+
+    def put_billing_setting(self, key: str, value: str, is_secret: bool, actor: str) -> None:
+        raise NotImplementedError
+
+    def delete_billing_setting(self, key: str) -> None:
+        raise NotImplementedError
+
+    def add_billing_settings_audit(self, key: str, action: str, actor: str, detail: str = "") -> None:
+        raise NotImplementedError
+
+    def list_billing_settings_audit(self, limit: int = 30) -> list[dict[str, Any]]:
+        raise NotImplementedError
+
 
 class SQLiteDatabase(BaseDatabase):
     """Repositório SQLite local com schema espelho 5+1 do Supabase para dev/testes."""
@@ -681,6 +697,23 @@ class SQLiteDatabase(BaseDatabase):
                     created_at TEXT NOT NULL,
                     processed_at TEXT,
                     UNIQUE (source, event_id)
+                );
+
+                CREATE TABLE IF NOT EXISTS billing_settings (
+                    key TEXT PRIMARY KEY,
+                    value TEXT NOT NULL DEFAULT '',
+                    is_secret INTEGER NOT NULL DEFAULT 0,
+                    updated_at TEXT NOT NULL,
+                    updated_by TEXT NOT NULL DEFAULT ''
+                );
+
+                CREATE TABLE IF NOT EXISTS billing_settings_audit (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    key TEXT NOT NULL,
+                    action TEXT NOT NULL,
+                    actor TEXT NOT NULL DEFAULT '',
+                    detail TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL
                 );
                 """
             )
@@ -1487,6 +1520,52 @@ class SQLiteDatabase(BaseDatabase):
                     f"SELECT {cols} FROM billing_events ORDER BY id DESC LIMIT ?", (int(limit),)
                 ).fetchall()
             return [dict(r) for r in rows]
+
+    def get_billing_settings(self) -> dict[str, dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT key, value, is_secret, updated_at, updated_by FROM billing_settings"
+            ).fetchall()
+        return {
+            str(r["key"]): {
+                "value": str(r["value"]),
+                "is_secret": bool(r["is_secret"]),
+                "updated_at": r["updated_at"],
+                "updated_by": r["updated_by"],
+            }
+            for r in rows
+        }
+
+    def put_billing_setting(self, key: str, value: str, is_secret: bool, actor: str) -> None:
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO billing_settings (key, value, is_secret, updated_at, updated_by) VALUES (?, ?, ?, ?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value, is_secret = excluded.is_secret, "
+                "updated_at = excluded.updated_at, updated_by = excluded.updated_by",
+                (key, value, 1 if is_secret else 0, utc_now_iso(), actor[:120]),
+            )
+            self._conn.commit()
+
+    def delete_billing_setting(self, key: str) -> None:
+        with self._lock:
+            self._conn.execute("DELETE FROM billing_settings WHERE key = ?", (key,))
+            self._conn.commit()
+
+    def add_billing_settings_audit(self, key: str, action: str, actor: str, detail: str = "") -> None:
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO billing_settings_audit (key, action, actor, detail, created_at) VALUES (?, ?, ?, ?, ?)",
+                (key, action, actor[:120], detail[:300], utc_now_iso()),
+            )
+            self._conn.commit()
+
+    def list_billing_settings_audit(self, limit: int = 30) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT id, key, action, actor, detail, created_at FROM billing_settings_audit ORDER BY id DESC LIMIT ?",
+                (int(limit),),
+            ).fetchall()
+        return [dict(r) for r in rows]
 
     def claim_billing_event(self, source: str, event_id: str, event_type: str, payload: dict[str, Any]) -> bool:
         now = utc_now_iso()
@@ -2361,6 +2440,42 @@ class SupabaseRestDatabase(BaseDatabase):
         if status:
             params["status"] = f"eq.{status}"
         return self._get("billing_events", params)
+
+    def get_billing_settings(self) -> dict[str, dict[str, Any]]:
+        rows = self._get("billing_settings", {"select": "key,value,is_secret,updated_at,updated_by"})
+        return {
+            str(r["key"]): {
+                "value": str(r.get("value") or ""),
+                "is_secret": bool(r.get("is_secret")),
+                "updated_at": r.get("updated_at"),
+                "updated_by": r.get("updated_by") or "",
+            }
+            for r in rows
+        }
+
+    def put_billing_setting(self, key: str, value: str, is_secret: bool, actor: str) -> None:
+        self._post(
+            "billing_settings",
+            {"key": key, "value": value, "is_secret": bool(is_secret), "updated_at": utc_now_iso(), "updated_by": actor[:120]},
+            params={"on_conflict": "key"},
+            prefer="resolution=merge-duplicates,return=minimal",
+        )
+
+    def delete_billing_setting(self, key: str) -> None:
+        self._delete("billing_settings", {"key": f"eq.{key}"})
+
+    def add_billing_settings_audit(self, key: str, action: str, actor: str, detail: str = "") -> None:
+        self._post(
+            "billing_settings_audit",
+            {"key": key, "action": action, "actor": actor[:120], "detail": detail[:300], "created_at": utc_now_iso()},
+            prefer="return=minimal",
+        )
+
+    def list_billing_settings_audit(self, limit: int = 30) -> list[dict[str, Any]]:
+        return self._get(
+            "billing_settings_audit",
+            {"select": "id,key,action,actor,detail,created_at", "order": "id.desc", "limit": str(int(limit))},
+        )
 
     def claim_billing_event(self, source: str, event_id: str, event_type: str, payload: dict[str, Any]) -> bool:
         row = {

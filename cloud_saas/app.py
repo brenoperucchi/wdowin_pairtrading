@@ -31,6 +31,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from cloud_saas.billing.asaas import (
+    AsaasAuthError,
     AsaasClient,
     AsaasError,
     AsaasNotFoundError,
@@ -47,7 +48,8 @@ from cloud_saas.billing.checkout import (
     cancel_pending_attempt,
     start_checkout,
 )
-from cloud_saas.billing.plans import PAID_PLANS, load_catalog
+from cloud_saas.billing.plans import PAID_PLANS
+from cloud_saas.billing.settings import ALL_KEYS, SECRET_KEYS, BillingSettings, LiveCatalog, SettingsError, last4
 from cloud_saas.config import Settings
 from cloud_saas.database import brt_today_str, compute_days_left, create_database, utc_today_str
 from cloud_saas.marketing import register_marketing
@@ -141,6 +143,14 @@ class ConversionIntentRequest(BaseModel):
     email: str = ""
     phone: str = ""
     note: str = ""
+
+
+class AsaasSettingsBody(BaseModel):
+    asaas_api_key: Optional[str] = None
+    asaas_webhook_token: Optional[str] = None
+    app_base_url: Optional[str] = None
+    plans: Optional[dict[str, Any]] = None
+    confirm_production: bool = False
 
 
 class CheckoutRequest(BaseModel):
@@ -1435,7 +1445,9 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     # A Asaas pausa a fila de webhooks depois de 15 respostas não-2xx seguidas e descarta eventos após 14 dias.
     # Por isso, depois de autenticado, este endpoint responde sempre 200; falhas ficam em billing_events.
 
-    plan_catalog = load_catalog(cfg.plans_json)
+    billing_settings = BillingSettings(db, cfg)
+    app.state.billing_settings = billing_settings
+    plan_catalog = LiveCatalog(billing_settings)   # acompanha o painel: preço novo vale sem reiniciar
 
     def _alert_admin(msg: str) -> None:
         try:
@@ -1445,7 +1457,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
 
     def _cancel_at_asaas(sub_id: str, why: str, user_id: int) -> None:
         """Melhor esforço: cancela uma assinatura na Asaas e registra o resultado. Nunca levanta."""
-        if not sub_id or not cfg.asaas_api_key:
+        if not sub_id or not billing_settings.api_key:
             return
         client = app.state.asaas_factory()
         try:
@@ -1535,7 +1547,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             _cancel_at_asaas(current_sub or ev.subscription_id, ev.action, user["id"])
         return "processed", str(result.get("action") or "")
 
-    app.state.asaas_factory = lambda: AsaasClient(cfg.asaas_api_key)
+    app.state.asaas_factory = lambda: AsaasClient(billing_settings.api_key)
 
     @app.post("/api/v1/billing/checkout")
     def billing_checkout(body: CheckoutRequest, request: Request, user: dict = Depends(auth_billing)):
@@ -1544,7 +1556,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             "billing_checkout_user", str(user["id"]), limit=10
         ):
             raise ApiRuleError(429, "RATE_LIMITED", "Muitas tentativas. Tente de novo mais tarde.")
-        if not cfg.asaas_api_key:
+        if not billing_settings.api_key:
             raise ApiRuleError(503, "BILLING_NOT_CONFIGURED", "Pagamento ainda não está configurado.")
 
         plan_key = (body.plan or "").strip().lower()
@@ -1568,7 +1580,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         try:
             result = start_checkout(
                 client, user, plan, (body.method or "").strip().lower(), body.cpf_cnpj,
-                cfg.app_base_url, datetime.fromisoformat(brt_today_str()).date(),
+                billing_settings.app_base_url, datetime.fromisoformat(brt_today_str()).date(),
             )
             # Nova tentativa substitui a anterior que ficou sem pagar (Pix e boleto criam assinatura já no clique).
             prev_d = (previous or {}).get("details") or {}
@@ -1672,7 +1684,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             raise ApiRuleError(409, "NO_ACTIVE_SUBSCRIPTION", "Não há assinatura ativa para cancelar.")
         if _cancel_requested(user):
             return {"ok": True, "already": True, "access_until": user.get("expires_at")}
-        if not cfg.asaas_api_key:
+        if not billing_settings.api_key:
             raise ApiRuleError(503, "BILLING_NOT_CONFIGURED", "Pagamento ainda não está configurado.")
         client = app.state.asaas_factory()
         try:
@@ -1697,7 +1709,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         request: Request,
         asaas_access_token: str = Header(default="", alias="asaas-access-token"),
     ):
-        expected = cfg.asaas_webhook_token
+        expected = billing_settings.webhook_token
         if not expected or not hmac.compare_digest(asaas_access_token.encode("utf-8"), expected.encode("utf-8")):
             raise ApiRuleError(401, "INVALID_WEBHOOK_TOKEN", "Token de webhook inválido.")
 
@@ -1756,7 +1768,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     def admin_payments_summary():
         out = summarize(_billing_customers(), db.list_billing_events(limit=1000))
         out["ok"] = True
-        out["sandbox"] = is_sandbox_key(cfg.asaas_api_key) if cfg.asaas_api_key else None
+        out["sandbox"] = is_sandbox_key(billing_settings.api_key) if billing_settings.api_key else None
         return out
 
     @app.get("/api/v1/admin/payments/customers", dependencies=[Depends(_admin_key_or_session)])
@@ -1775,7 +1787,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         sub_id = str(user.get("external_sub_id") or "")
         if str(user.get("gateway") or "") != "asaas" or not sub_id:
             return {"ok": True, "charges": [], "reason": "no_subscription"}
-        if not cfg.asaas_api_key:
+        if not billing_settings.api_key:
             raise ApiRuleError(503, "ASAAS_NOT_CONFIGURED", "Asaas não configurada neste ambiente.")
         client = app.state.asaas_factory()
         try:
@@ -1803,6 +1815,104 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         if user_id:
             rows = [e for e in rows if e["user"] and e["user"]["id"] == int(user_id)]
         return {"ok": True, "events": rows[:limit]}
+
+    # ── Pagamentos > Asaas: toda a configuração da Asaas é feita aqui ────────────
+
+    _FIELD_ALIASES = {"plans": "plans_json"}
+
+    def _asaas_settings_view() -> dict[str, Any]:
+        out = billing_settings.view()
+        out["ok"] = True
+        out["audit"] = db.list_billing_settings_audit(30)
+        return out
+
+    @app.get("/api/v1/admin/billing/asaas", dependencies=[Depends(_admin_key_or_session)])
+    def admin_asaas_get():
+        return _asaas_settings_view()
+
+    @app.put("/api/v1/admin/billing/asaas")
+    def admin_asaas_put(body: AsaasSettingsBody, actor: str = Depends(_admin_key_or_session)):
+        warnings: list[str] = []
+        updates: dict[str, str] = {}
+        for key in ("asaas_api_key", "asaas_webhook_token", "app_base_url"):
+            raw = getattr(body, key)
+            if raw is not None and raw.strip():
+                updates[key] = raw
+        if body.plans is not None:
+            current = {
+                p.key: {"name": p.name, "cycle": p.cycle, "price_cents": p.price_cents}
+                for p in billing_settings.catalog().values()
+                if p.sellable
+            }
+            for plan_key, spec in body.plans.items():
+                k = str(plan_key).strip().lower()
+                if not isinstance(spec, dict) or not spec.get("price_cents"):
+                    current.pop(k, None)   # preço vazio tira o plano da venda
+                else:
+                    current[k] = {**current.get(k, {}), **spec}
+            updates["plans_json"] = json.dumps(current)
+        try:
+            for key, raw in updates.items():
+                billing_settings.validate(key, raw)
+        except SettingsError as exc:
+            raise ApiRuleError(422, "INVALID_SETTING", str(exc))
+        new_key = updates.get("asaas_api_key", "").strip()
+        if new_key:
+            before = billing_settings.environment()
+            after = "sandbox" if is_sandbox_key(new_key) else "production"
+            if after == "production" and not body.confirm_production:
+                raise ApiRuleError(
+                    409, "CONFIRM_PRODUCTION",
+                    "Esta é uma chave de PRODUÇÃO: as cobranças serão reais. Confirme para salvar.",
+                )
+            if before and before != after and any(r.get("external_sub_id") for r in db.list_billing_customers()):
+                warnings.append(
+                    "Há clientes com assinatura criada no ambiente anterior. Eles não existem neste novo ambiente da Asaas."
+                )
+        try:
+            for key, raw in updates.items():
+                billing_settings.save(key, raw, actor)
+        except SettingsError as exc:
+            raise ApiRuleError(422, "INVALID_SETTING", str(exc))
+        out = _asaas_settings_view()
+        out["warnings"] = warnings
+        out["saved"] = sorted(updates)
+        return out
+
+    @app.post("/api/v1/admin/billing/asaas/webhook-token")
+    def admin_asaas_generate_token(actor: str = Depends(_admin_key_or_session)):
+        token = secrets.token_urlsafe(32)
+        billing_settings.save("asaas_webhook_token", token, actor)
+        out = _asaas_settings_view()
+        out["generated_token"] = token   # única vez em que o valor aparece: é preciso colar no painel da Asaas
+        return out
+
+    @app.delete("/api/v1/admin/billing/asaas/{field}")
+    def admin_asaas_clear(field: str, actor: str = Depends(_admin_key_or_session)):
+        key = _FIELD_ALIASES.get(field, field)
+        if key not in ALL_KEYS:
+            raise ApiRuleError(404, "UNKNOWN_FIELD", "Campo desconhecido.")
+        billing_settings.clear(key, actor)
+        return _asaas_settings_view()
+
+    @app.post("/api/v1/admin/billing/asaas/test")
+    def admin_asaas_test(actor: str = Depends(_admin_key_or_session)):
+        if not billing_settings.api_key:
+            raise ApiRuleError(409, "ASAAS_NOT_CONFIGURED", "Configure a chave da Asaas antes de testar.")
+        client = app.state.asaas_factory()
+        try:
+            client.check_credentials()
+        except AsaasAuthError:
+            raise ApiRuleError(422, "ASAAS_KEY_REJECTED", "A Asaas recusou a chave. Confira se é a chave certa e se está ativa.")
+        except AsaasError as exc:
+            raise ApiRuleError(502, "ASAAS_UNAVAILABLE", f"Não foi possível falar com a Asaas: {exc}")
+        finally:
+            try:
+                client.close()
+            except Exception:
+                pass
+        db.add_billing_settings_audit("asaas_api_key", "testada", actor, billing_settings.environment() or "")
+        return {"ok": True, "environment": billing_settings.environment()}
 
     @app.post("/api/v1/admin/users", dependencies=[Depends(_require_admin)])
     def admin_upsert_user(req: AdminUpsertUserRequest):

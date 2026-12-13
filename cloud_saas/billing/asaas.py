@@ -129,6 +129,10 @@ class AsaasClient:
     def cancel_subscription(self, subscription_id: str) -> dict:
         return self._request("DELETE", f"subscriptions/{subscription_id}")
 
+    def check_credentials(self) -> None:
+        """Chamada só de leitura para provar que a chave vale (o saldo não é lido nem devolvido)."""
+        self._request("GET", "/finance/balance")
+
     def get_payment(self, payment_id: str) -> dict:
         return self._request("GET", f"payments/{payment_id}")
 

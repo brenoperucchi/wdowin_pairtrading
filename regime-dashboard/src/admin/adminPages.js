@@ -16,7 +16,8 @@ export const ADMIN_PAGES = [
     { key: "users", label: "Logins", route: "adminUsers" },
     { key: "marketing", label: "Publicações", route: "adminMarketing", group: "Marketing" },
     { key: "marketingCreate", label: "Criar", route: "adminMarketingCreate", group: "Marketing" },
-    { key: "payments", label: "Pagamentos", route: "adminPayments" },
+    { key: "payments", label: "Visão geral", route: "adminPayments", group: "Pagamentos" },
+    { key: "paymentsAsaas", label: "Asaas", route: "adminPaymentsAsaas", group: "Pagamentos" },
 ];
 
 /** Seções da área administrativa (tudo menos os gráficos): os itens do sidebar. */

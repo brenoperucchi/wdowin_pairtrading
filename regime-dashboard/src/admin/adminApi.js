@@ -13,7 +13,9 @@ export async function adminCall(path, options = {}) {
     }
     if (!res.ok || (body && body.ok === false)) {
         const detail = (body && (body.detail || body.code)) || `HTTP ${res.status}`;
-        throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+        const err = new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+        err.code = (body && body.code) || "";
+        throw err;
     }
     return body;
 }
