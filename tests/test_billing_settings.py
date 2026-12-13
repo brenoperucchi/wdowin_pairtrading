@@ -265,6 +265,7 @@ class DevKeyPersistenceTests(unittest.TestCase):
             try:
                 self.assertEqual(app2.state.billing_settings.api_key, SANDBOX_KEY)
                 self.assertEqual(app2.state.billing_settings.view()["unreadable"], [])
-                self.assertEqual(oct(os.stat(db_path + ".settings.key").st_mode & 0o777), "0o600")
+                self.assertFalse(os.path.exists(db_path + ".settings.key"))  # nada fora do banco
+                self.assertNotIn("_dev_cipher_key", json.dumps(app2.state.billing_settings.view()))
             finally:
                 app2.state.db.close()
