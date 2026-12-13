@@ -1,20 +1,35 @@
 ============================================================
-  CALENDARIO ECONOMICO (BRASIL & EUA) - 27/11/2026
+  CALENDARIO ECONOMICO (BRASIL & EUA) - 11/12/2026
   Fuso Horario: Brasilia (GMT-3) | Fonte: Investing.com
 ============================================================
 
  [!] ALTO IMPACTO (Volatilidade Maxima / Foco Operacional):
-   - [08:00] [BRL] IGP-M (Mensal) (Nov) [Prev: 1,47% | Proj: 0,90%]
-   - [09:00] [BRL] Taxa de Desemprego no Brasil (Oct) [Prev: 5,2% | Proj: 5,1%]
-   - [18:30] [USD] Balanço Patrimonial do Federal Reserve [Prev: 6.741B]
+   - [09:00] [BRL] IBC-Br (Oct) [Prev: -0,20% | Proj: 0,20%]
+   - [09:00] [BRL] IPCA (Mensal) (Nov) [Prev: 0,14% | Proj: 0,34%]
+   - [09:00] [BRL] IPCA Acumulado 12 meses (Anual) (Nov) [Prev: 4,63% | Proj: 4,80%]
 
  [*] MEDIO IMPACTO:
-   - [08:30] [BRL] Empréstimos Bancários (Mensal) (Oct) [Prev: 0,4%]
-   - [10:30] [USD] Balança Comercial de Bens (Oct) [Prev: -135,08B | Proj: -135,90B]
-   - [10:30] [USD] Nível de Estoques do Varejo excluindo Automóveis (Oct) [Prev: 0,5%]
+   - [06:00] [USD] Relatório Mensal da IEA
+   - [09:00] [BRL] IPCA com Ajuste (Mensal) (Nov) [Prev: 0,12%]
+   - [15:00] [USD] Contagem de Sondas Baker Hughes [Prev: 470]
+   - [15:00] [USD] Contagem Total de Sondas dos EUA por Baker Hughes [Prev: 607]
+   - [16:00] [USD] Discurso de Waller, membro do Fed
+   - [17:30] [USD] Nasdaq 100 - Posições líquidas de especuladores no relatório da CFTC [Prev: 15,8K]
+   - [17:30] [USD] Ouro - Posições líquidas de especuladores no relatório da CFTC [Prev: 151,2K]
+   - [17:30] [USD] Petróleo - Posições líquidas de especuladores no relatório da CFTC [Prev: 41,6K]
+   - [17:30] [USD] S&P 500 - Posições líquidas de especuladores no relatório da CFTC [Prev: -41,4K]
+   - [17:30] [BRL] BRL – Posições líquidas de especuladores no relatório da CFTC [Prev: 42,4K]
 
  [-] BAIXO IMPACTO / CFTC:
-   - [10:30] [USD] Estoques no Atacado (Mensal) (Oct) [Prev: 0,7% | Proj: 0,5%]
-   - [18:30] [USD] Saldos de reservas com bancos do Federal Reserve [Prev: 3,001T]
+   - [11:40] [USD] Discurso de Barkin, Membro do FOMC
+   - [11:40] [USD] Discurso de Goolsbee do Fed
+   - [16:00] [USD] Discurso de Cook, governador do Fed
+   - [17:30] [USD] Alumínio: Posições líquidas de especuladores no relatório da CFTC [Prev: -2,3K]
+   - [17:30] [USD] Cobre - Posições líquidas de especuladores no relatório da CFTC [Prev: 8,2K]
+   - [17:30] [USD] Gás Natural: Posições líquidas de especuladores no relatório da CFTC [Prev: -257,3K]
+   - [17:30] [USD] Milho: Posições líquidas de especuladores no relatório da CFTC [Prev: 22,0K]
+   - [17:30] [USD] Prata - Posições líquidas de especuladores no relatório da CFTC [Prev: 14,5K]
+   - [17:30] [USD] Soja: Posições líquidas de especuladores no relatório da CFTC [Prev: 168,0K]
+   - [17:30] [USD] Trigo: Posições líquidas de especuladores no relatório da CFTC [Prev: -58,4K]
 
 ============================================================

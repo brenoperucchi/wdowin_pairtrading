@@ -1,0 +1,25 @@
+{
+  "exclude": [
+    "_tmp_*/",
+    "backups/",
+    ".gemini/",
+    "founder/",
+    "openbot-team/",
+    "RTD/",
+    "logs/",
+    "data/",
+    "regime-dashboard/dist*/",
+    "mt5/Profiles/",
+    "mt5/Files/"
+  ],
+  "deprioritize": [
+    "research/",
+    "scripts/",
+    ".agent/",
+    "mt5/"
+  ],
+  "extensions": {
+    ".mq5": "cpp",
+    ".mqh": "cpp"
+  }
+}

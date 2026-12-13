@@ -16,6 +16,7 @@ input double                InpLotMultiplier  = 1.0;    // Multiplicador de Lote
 input double                InpMaxDailyLoss   = 2500.0; // Trava de Perda Máxima Diária do Portfólio (R$)
 input ulong                 InpBaseMagic      = 88000;  // Magic Number Base
 input bool                  InpDrawLevels     = true;   // Desenhar MagicWalls no Gráfico
+input bool                  InpShowHud        = false;  // Mostrar Painel HUD
 input string                InpWdoSymbol      = "WDO$N";// Símbolo do Dólar (p/ EST-03)
 
 input group "=== 2. CHAVES INDIVIDUAIS (USADAS NO MODO PRESET_CUSTOM_MANUAL) ==="
@@ -40,6 +41,7 @@ CMagicWallsGexNweEngine g_engine;
 
 int OnInit()
   {
+   g_engine.SetShowHud(InpShowHud);
    g_engine.Init(InpBaseMagic, InpExecMode, InpLotMultiplier, InpMaxDailyLoss, InpDrawLevels, InpWdoSymbol);
    g_engine.ConfigurePreset(
       InpPreset, 0,

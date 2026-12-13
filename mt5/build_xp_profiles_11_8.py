@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 """
-Magic Walls — Compilador de EAs/Indicadores MT5 e Gerador de Perfis (MagicWalls_8 e MagicWalls_10).
+Magic Walls — Compilador de EAs/Indicadores MT5 e Gerador de Perfis (MagicWalls_8, MagicWalls_9 e MagicWalls_10).
 Compila todos os EAs MagicWalls_*.mq5 + Indicadores MagicWalls_*.mq5 (0 erros),
 migra os CSVs de Common\\Files para magicwalls_* (sem perder historico ao vivo),
-gera APENAS os perfis MagicWalls_8 e MagicWalls_10 e sincroniza nos terminais MT5
+gera os perfis MagicWalls_8, MagicWalls_9 (sem WDO-01) e MagicWalls_10 e sincroniza nos terminais MT5
 (removendo perfis/arquivos antigos Jumba_* de forma segura sem tocar nos processos abertos).
 """
 import os
@@ -131,6 +131,7 @@ ROBOT_SPECS = {
     "EST_14": ("WIN", 88014, 5, "EST-14 M5", "MagicWalls_EST14_Grid_Institucional_123L"),
     "EST_15": ("WIN", 88015, 5, "EST-15 M5", "MagicWalls_EST15_Posicional_EOD_Breakout"),
     "EST_16": ("WIN", 88016, 5, "EST-16 M5", "MagicWalls_EST16_Posicional_EOD_Fade"),
+    "L3_WIN": ("WIN", 88017, 1, "L3-WIN M1 [Adapt Limit]", "MagicWalls_L3_AdaptiveLimit_WIN"),
     "WDO_01": ("WDO", 89001, 5, "WDO-01 M5", "MagicWalls_WDO01_Scalper_Hibrido_NY"),
     "WDO_05": ("WDO", 89005, 5, "WDO-05 M5", "MagicWalls_WDO05_Cluster_NWE30_NWE50"),
     "WDO_07": ("WDO", 89007, 5, "WDO-07 M5", "MagicWalls_WDO07_Absorcao_Mkt_NY"),
@@ -150,13 +151,14 @@ def make_chart_chr(
     right: int,
     bottom: int,
     include_indicators: bool = True,
+    custom_ind_block: str = "",
 ) -> str:
     is_wdo = symbol.startswith("WDO")
     digits = 1 if is_wdo else 0
     tick_size = "0.500000" if is_wdo else "5.000000"
 
-    ind_block = ""
-    if include_indicators:
+    ind_block = custom_ind_block
+    if not ind_block and include_indicators:
         ind_block = """
 <indicator>
 name=Custom Indicator
@@ -304,7 +306,7 @@ def build_profile(
     robot_ids: list,
     use_flow_filter: bool,
     win_sym: str = "WINZ26",
-    wdo_sym: str = "WDOZ26",
+    wdo_sym: str = "WDOF27",
     stop_global: float = 950.0,
     stop_win: float = 400.0,
     stop_wdo: float = 0.0,
@@ -339,12 +341,56 @@ def build_profile(
         chart_id = 148000000000000000 + idx
         desc = f"{base_desc} [MAGIC WALLS]"
 
-        if asset == "WIN":
+        l3_ind_block = ""
+        if rid == "L3_WIN":
+            ea_inputs = """InpMagicNumber=88017
+InpBaseLots=1.0
+InpHighVolLotMode=0
+InpApproachBufPts=100.0
+InpMaxHoldMinutes=60
+InpMaxSlNormal=2
+InpMaxSlHighVol=1
+InpMaxDailyLoss=600.0
+InpEntryStartHHMM=09:15
+InpEntryEndHHMM=16:30
+InpFlatHHMM=17:20
+InpDrawLevels=false
+InpShowHud=false"""
+            l3_ind_block = """
+<indicator>
+name=Custom Indicator
+path=Indicators\\MagicWalls\\MagicWalls_L3_Zones_Ind.ex5
+apply=1
+show_data=1
+scale_inherit=0
+scale_line=0
+scale_line_percent=50
+scale_line_value=0.000000
+scale_fix_min=0
+scale_fix_min_val=0.000000
+scale_fix_max=0
+scale_fix_max_val=0.000000
+expertmode=0
+fixed_height=-1
+<inputs>
+InpHistoryDays=5
+InpApproachBufPts=100.0
+InpShowZones=true
+InpShowApproachLine=true
+InpShowLabels=true
+InpShowInfoCard=true
+InpCardX=12
+InpCardY=24
+InpFontSize=8
+</inputs>
+</indicator>"""
+        elif asset == "WIN":
             ea_inputs = f"""InpExecMode=1
 InpLotMultiplier=1.0
 InpMaxDailyLoss=1000.0
 InpMagicNumber={magic}
 InpDrawLevels=true
+InpShowHud=false
 InpWdoSymbol={wdo_sym}
 InpUseFlowFilter={flow_str}
 InpMaxEntryTime={win_max_entry}"""
@@ -371,7 +417,8 @@ InpFlipAvoidPts=10.0"""
             top=top,
             right=right,
             bottom=bottom,
-            include_indicators=True,
+            include_indicators=(rid != "L3_WIN"),
+            custom_ind_block=l3_ind_block,
         )
         chr_fn = f"chart{idx:02d}.chr"
         with open(os.path.join(out_dir, chr_fn), "wb") as f:
@@ -517,11 +564,15 @@ if __name__ == "__main__":
     term_dirs = update_and_compile_all()
 
     SIDS_8 = ["EST_04", "EST_07", "EST_13", "EST_14", "EST_15", "WDO_01", "WDO_05", "WDO_07"]
-    SIDS_10 = ["EST_04", "EST_07", "EST_09", "EST_10", "EST_13", "EST_14", "EST_15", "WDO_01", "WDO_05", "WDO_07"]
+    SIDS_9 = ["EST_04", "EST_07", "EST_09", "EST_10", "EST_13", "EST_14", "EST_15", "WDO_05", "WDO_07"]
+    SIDS_10 = ["EST_04", "EST_07", "EST_09", "EST_10", "EST_13", "EST_14", "EST_15", "L3_WIN", "WDO_05", "WDO_07"]
+    SIDS_11 = ["EST_04", "EST_07", "EST_09", "EST_10", "EST_13", "EST_14", "EST_15", "L3_WIN", "WDO_01", "WDO_05", "WDO_07"]
 
     profiles_to_build = [
         ("MagicWalls_8",  SIDS_8,  False, 850.0, 400.0, 550.0),
+        ("MagicWalls_9",  SIDS_9,  False, 950.0, 400.0, 0.0),
         ("MagicWalls_10", SIDS_10, False, 950.0, 400.0, 0.0),
+        ("MagicWalls_11", SIDS_11, False, 950.0, 400.0, 0.0),
     ]
 
     built_names = []

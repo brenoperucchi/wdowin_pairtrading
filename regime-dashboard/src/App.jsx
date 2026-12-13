@@ -12,6 +12,8 @@ import StatArbBacktest2026Panel from "./components/StatArbBacktest2026Panel";
 import StatArbLiveTradePanel from "./components/StatArbLiveTradePanel";
 import MorningWallsVideoModal from "./components/MorningWallsVideoModal";
 import MagicWallsMark from "./components/MagicWallsMark";
+import OptionsStrategyRadarPanel from "./components/OptionsStrategyRadarPanel";
+import BovaOptionsContextBar from "./components/BovaOptionsContextBar";
 import { API_BASE, COMPASS_BASE, isManualChartMode, isWallsFlowMode } from "./apiBase";
 import { authFetch, canAccessMediaStudio, isSaasAuthEnabled } from "./utils/saasAuth";
 import { decideDay } from "./utils/storedDays";
@@ -172,6 +174,7 @@ export default function App() {
     const [tabParam, setTabParam] = useUrlParam("tab");
     const workspaceTab = WORKSPACE_TAB_FROM_URL[parseEnum(tabParam, Object.keys(WORKSPACE_TAB_FROM_URL), "cockpit")]; // "COCKPIT" | "RAIO_X" | "STAT_ARB"
     const setWorkspaceTab = useCallback((id) => setTabParam(id === "COCKPIT" ? "" : WORKSPACE_TAB_TO_URL[id]), [setTabParam]);
+    const [manualSection, setManualSection] = useState("WALLS"); // "WALLS" | "OPTIONS_RADAR"
     const [compassData, setCompassData] = useState(null);
     const [compassError, setCompassError] = useState(null);
     const btDaysRef = useRef(null);
@@ -835,6 +838,13 @@ export default function App() {
     const activeCompassDate = selectedDate || compassData?.selected_date || todayDateStr || "";
     const winBarsCount = compassData?.WIN?.caminho_a?.m5_dealer_vs_flow_series?.length || 0;
     const wdoBarsCount = compassData?.WDO?.caminho_a?.m5_dealer_vs_flow_series?.length || 0;
+    const winSeriesBars = compassData?.WIN?.caminho_a?.m5_dealer_vs_flow_series;
+    const liveWinSpot = Number(
+        compassData?.WIN?.last_price
+        || (Array.isArray(winSeriesBars) && winSeriesBars.length > 0 ? winSeriesBars[winSeriesBars.length - 1]?.close : 0)
+        || data?.win_price
+        || 0
+    );
     const hasCompassBars = winBarsCount > 0 || wdoBarsCount > 0;
     const isHistoricalCompass = Boolean(isViewingHistory || compassData?.is_historical);
     const isClosedEmpty = Boolean(compassData?.ok && !hasCompassBars);
@@ -915,80 +925,104 @@ export default function App() {
                         )}
                     </div>
 
-                    {isManual && (compassData || storedDates.length > 0) && (
+                    {isManual && (
                         <div className="topbar-center">
-                            <div className="mw-track" role="group" aria-label="Ativos visíveis">
-                                {viewOptions.map((opt) => (
+                            <div className="mw-track" role="tablist" aria-label="Seções do painel público">
+                                {[
+                                    { id: "WALLS", label: "Walls" },
+                                    { id: "OPTIONS_RADAR", label: "Radar Opções" },
+                                ].map((tab) => (
                                     <button
-                                        key={opt.id}
+                                        key={tab.id}
                                         type="button"
+                                        role="tab"
+                                        aria-selected={manualSection === tab.id}
                                         className="mw-btn mw-btn-top"
-                                        data-active={effectiveAssetView === opt.id ? "true" : "false"}
-                                        onClick={() => setAssetView(opt.id)}
+                                        data-active={manualSection === tab.id ? "true" : "false"}
+                                        onClick={() => setManualSection(tab.id)}
                                     >
-                                        {opt.label}
+                                        {manualSection === tab.id && <span className="mw-dot-accent" />}
+                                        <span>{tab.label}</span>
                                     </button>
                                 ))}
                             </div>
 
-                            {canSplitDual && effectiveAssetView === "DUAL" && (
-                                <div className="mw-track" role="group" aria-label="Disposição da visão dupla">
-                                    <button
-                                        type="button"
-                                        className="mw-btn mw-btn-top"
-                                        data-active={dualLayout === "stacked" ? "true" : "false"}
-                                        onClick={() => setDualLayout("stacked")}
-                                        title="WIN acima, WDO abaixo"
-                                    >
-                                        Empilhado
-                                    </button>
-                                    <button
-                                        type="button"
-                                        className="mw-btn mw-btn-top"
-                                        data-active={dualLayout === "split" ? "true" : "false"}
-                                        onClick={() => setDualLayout("split")}
-                                        title="WIN e WDO lado a lado"
-                                    >
-                                        Lado a lado
-                                    </button>
-                                </div>
-                            )}
-
-                            {quickDates.length > 0 && (
-                                <div className="mw-track" role="group" aria-label="Atalhos de pregão">
-                                    {quickDates.map((d) => {
-                                        const isActive = activeCompassDate === d;
-                                        const label = d === todayDateStr
-                                            ? `Hoje (${fmtDateShortBr(d)})`
-                                            : fmtDateShortBr(d);
-                                        return (
+                            {manualSection === "WALLS" && (compassData || storedDates.length > 0) && (
+                                <>
+                                    <div className="mw-track" role="group" aria-label="Ativos visíveis">
+                                        {viewOptions.map((opt) => (
                                             <button
-                                                key={d}
+                                                key={opt.id}
                                                 type="button"
-                                                className="mw-btn mw-btn-top mw-mono"
-                                                data-active={isActive ? "true" : "false"}
-                                                onClick={() => handleQuickDatePick(d)}
+                                                className="mw-btn mw-btn-top"
+                                                data-active={effectiveAssetView === opt.id ? "true" : "false"}
+                                                onClick={() => setAssetView(opt.id)}
                                             >
-                                                {label}
+                                                {opt.label}
                                             </button>
-                                        );
-                                    })}
-                                </div>
-                            )}
+                                        ))}
+                                    </div>
 
-                            {availableDates.length > 0 && (
-                                <select
-                                    className="mw-select"
-                                    aria-label="Selecionar pregão"
-                                    value={activeCompassDate}
-                                    onChange={(e) => handleQuickDatePick(e.target.value)}
-                                >
-                                    {availableDates.map((d, idx) => (
-                                        <option key={d} value={d}>
-                                            {d === todayDateStr ? `Hoje (${fmtDateShortBr(d)})` : idx === 1 && todayDateStr ? `Ontem (${fmtDateShortBr(d)})` : fmtDateFullBr(d)}
-                                        </option>
-                                    ))}
-                                </select>
+                                    {canSplitDual && effectiveAssetView === "DUAL" && (
+                                        <div className="mw-track" role="group" aria-label="Disposição da visão dupla">
+                                            <button
+                                                type="button"
+                                                className="mw-btn mw-btn-top"
+                                                data-active={dualLayout === "stacked" ? "true" : "false"}
+                                                onClick={() => setDualLayout("stacked")}
+                                                title="WIN acima, WDO abaixo"
+                                            >
+                                                Empilhado
+                                            </button>
+                                            <button
+                                                type="button"
+                                                className="mw-btn mw-btn-top"
+                                                data-active={dualLayout === "split" ? "true" : "false"}
+                                                onClick={() => setDualLayout("split")}
+                                                title="WIN e WDO lado a lado"
+                                            >
+                                                Lado a lado
+                                            </button>
+                                        </div>
+                                    )}
+
+                                    {quickDates.length > 0 && (
+                                        <div className="mw-track" role="group" aria-label="Atalhos de pregão">
+                                            {quickDates.map((d) => {
+                                                const isActive = activeCompassDate === d;
+                                                const label = d === todayDateStr
+                                                    ? `Hoje (${fmtDateShortBr(d)})`
+                                                    : fmtDateShortBr(d);
+                                                return (
+                                                    <button
+                                                        key={d}
+                                                        type="button"
+                                                        className="mw-btn mw-btn-top mw-mono"
+                                                        data-active={isActive ? "true" : "false"}
+                                                        onClick={() => handleQuickDatePick(d)}
+                                                    >
+                                                        {label}
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                    )}
+
+                                    {availableDates.length > 0 && (
+                                        <select
+                                            className="mw-select"
+                                            aria-label="Selecionar pregão"
+                                            value={activeCompassDate}
+                                            onChange={(e) => handleQuickDatePick(e.target.value)}
+                                        >
+                                            {availableDates.map((d, idx) => (
+                                                <option key={d} value={d}>
+                                                    {d === todayDateStr ? `Hoje (${fmtDateShortBr(d)})` : idx === 1 && todayDateStr ? `Ontem (${fmtDateShortBr(d)})` : fmtDateFullBr(d)}
+                                                </option>
+                                            ))}
+                                        </select>
+                                    )}
+                                </>
                             )}
                         </div>
                     )}
@@ -1000,6 +1034,7 @@ export default function App() {
                                     { id: "COCKPIT", label: "Cockpit" },
                                     { id: "RAIO_X", label: "Raio-X" },
                                     { id: "STAT_ARB", label: "Stat-Arb" },
+                                    { id: "OPTIONS_RADAR", label: "Radar Opções" },
                                 ].map((tab) => (
                                     <button
                                         key={tab.id}
@@ -1161,7 +1196,16 @@ export default function App() {
 
                     {!isManual && !isWallsFlow && showSetup && <SetupMatadorPanel tradeEngine={data?.trade_engine} />}
 
-                    {(isManual || workspaceTab === "COCKPIT" || workspaceTab === "RAIO_X") && (
+                    {((isManual && manualSection === "WALLS" && effectiveAssetView !== "WDO") || (!isManual && (workspaceTab === "COCKPIT" || workspaceTab === "RAIO_X"))) && (
+                        <BovaOptionsContextBar
+                            apiBase={API_BASE}
+                            authFetch={authFetch}
+                            winPrice={liveWinSpot}
+                            onOpenRadar={() => (isManual ? setManualSection("OPTIONS_RADAR") : setWorkspaceTab("OPTIONS_RADAR"))}
+                        />
+                    )}
+
+                    {((isManual && manualSection === "WALLS") || (!isManual && (workspaceTab === "COCKPIT" || workspaceTab === "RAIO_X"))) && (
                         <IntradayCompassPanel
                             compassData={compassData}
                             mode={isManual ? "COCKPIT" : workspaceTab}
@@ -1343,6 +1387,13 @@ export default function App() {
                         <LiveTradingCalendar
                             portfolioData={compassData?.portfolio_4_sistematicas}
                             onSelectDate={setSelectedDate}
+                        />
+                    )}
+
+                    {((isManual && manualSection === "OPTIONS_RADAR") || (!isManual && workspaceTab === "OPTIONS_RADAR")) && (
+                        <OptionsStrategyRadarPanel
+                            apiBase={API_BASE}
+                            authFetch={authFetch}
                         />
                     )}
                 </div>

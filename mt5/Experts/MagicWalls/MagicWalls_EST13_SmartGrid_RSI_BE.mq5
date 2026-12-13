@@ -14,6 +14,7 @@ input double              InpLotMultiplier = 1.0;    // Multiplicador de Lotes
 input double              InpMaxDailyLoss  = 1000.0; // Perda Máxima Diária Individual (R$)
 input ulong               InpMagicNumber   = 88013; // Magic Number Base
 input bool                InpDrawLevels    = true;   // Desenhar MagicWalls no Gráfico
+input bool                InpShowHud       = false;  // Mostrar Painel HUD
 input string              InpWdoSymbol     = "WDO$N"; // Símbolo do Dólar (se usado)
 input bool                InpUseFlowFilter = false;   // Filtro de Fluxo Institucional Nativo (CopyTicks)
 input string              InpMaxEntryTime  = "16:00"; // Horario Limite Novas Entradas (HH:MM, vazio=off)
@@ -22,6 +23,7 @@ CMagicWallsGexNweEngine g_engine;
 
 int OnInit()
   {
+   g_engine.SetShowHud(InpShowHud);
    g_engine.Init(InpMagicNumber - 13, InpExecMode, InpLotMultiplier, InpMaxDailyLoss, InpDrawLevels, InpWdoSymbol);
    g_engine.ConfigurePreset(
       PRESET_SINGLE_ROBOT, 13,

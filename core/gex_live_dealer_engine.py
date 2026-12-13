@@ -1816,8 +1816,9 @@ class GexLiveDealerEngine:
                 ret_e = float(eb.get("ret_delta_bar", 0.0))
                 phi_inst = round(0.55 * iagg_e + 1.15 * ipas_e - 0.85 * ret_e, 0)
 
-                # Força Efetiva da Barra (combinação física dos 3 motores):
-                bar_force = round(0.45 * phi_wyckoff + 0.25 * phi_porte + 0.30 * phi_inst, 0)
+                # Força Efetiva da Barra (Fluxo 80/20 MT5 Puro: 80% Wyckoff + 20% Delta):
+                delta_e = bv_e - sv_e
+                bar_force = round(0.80 * phi_wyckoff + 0.20 * delta_e, 0)
                 eb["wyckoff_abs_bar"] = phi_wyckoff
                 eb["lot_urgency_bar"] = phi_porte
                 eb["smart_inst_bar"] = phi_inst
@@ -4340,15 +4341,20 @@ class GexLiveDealerEngine:
                 dt_start = dt_base.replace(hour=9, minute=0, second=0, microsecond=0)
                 dt_end = dt_base.replace(hour=18, minute=35, second=0, microsecond=0)
                 cont_sym = "WIN$N" if is_win else "WDO$N"
-                cand_syms = [cont_sym]
+                cand_syms = []
                 try:
                     from core.profit_mt5_flow_engine import flow_engine_singleton
                     st_obj = flow_engine_singleton.win_state if is_win else flow_engine_singleton.wdo_state
                     act_sym = str(getattr(st_obj, "active_contract", "") or "").strip()
-                    if act_sym and act_sym not in cand_syms:
+                    if act_sym:
                         cand_syms.append(act_sym)
                 except Exception:
                     pass
+                if is_live_day:
+                    if cont_sym not in cand_syms:
+                        cand_syms.append(cont_sym)
+                else:
+                    cand_syms = [cont_sym] + [s for s in cand_syms if s != cont_sym]
                 rates = None
                 with mt5_lock:
                     connect_mt5()
@@ -4570,9 +4576,9 @@ class GexLiveDealerEngine:
                 if fav_now > curr_window["max_favor_pts"]:
                     curr_window["max_favor_pts"] = round(fav_now, 1)
 
-            # 2) Onda Smart Money 3-Motores (5176) em M1 alinhada à escala de 15m (3 barras M5)
+            # 2) Onda Smart Money 80/20 (MT5 Puro) em M1 alinhada à escala de 15m (3 barras M5)
             phi_inst_3m = round(0.55 * ia + 1.15 * ip - 0.85 * rd, 0)
-            bf_3m = round(0.45 * phi_wyk + 0.25 * phi_port + 0.30 * phi_inst_3m, 0)
+            bf_3m = round(0.80 * phi_wyk + 0.20 * delta_b, 0)
             forces_3m.append(bf_3m)
             sum5_0 = sum(forces_3m[max(0, idx - 4): idx + 1])
             sum5_1 = sum(forces_3m[max(0, idx - 9): max(0, idx - 4)]) if idx >= 5 else sum5_0

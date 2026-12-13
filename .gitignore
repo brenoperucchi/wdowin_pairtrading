@@ -70,3 +70,7 @@ research/**/variations_log.csv
 
 # Clipboards do Profit com negocios reais (codigo de corretora): so locais
 deploy/ks4/profit-rtd/*.tsv
+# CodeGraph local SQLite index
+.codegraph/
+.codegraph-*/
+

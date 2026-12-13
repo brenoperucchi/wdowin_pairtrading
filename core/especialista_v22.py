@@ -132,13 +132,21 @@ def run(sig_bars: List[dict], walls: List[dict], exec_bars: Optional[List[dict]]
         gross = (res["px"] - ep) * d
         pts_tot = round((gross - (0.0 if res["open"] else c["cost"])) * c["contracts"], 1)
         k = res["k"]
+        # Limite de tempo da operação. Ao vivo as barras futuras ainda não existem: sem isto o limite travava na
+        # última barra disponível (a da própria entrada) e aparecia no passado. Calculado pelo relógio, como no upstream.
+        tl_idx = e + c["tmax"] + 1
+        time_limit = (
+            ex[tl_idx]["time"][:5]
+            if tl_idx < len(ex)
+            else _fmt(min(_hm(ex[e]["time"]) + (c["tmax"] + 1) * 5, c["eod"]))
+        )
         out.append(dict(
             strategy_id=STRATEGY_ID, entry_idx=e, time=ex[e]["time"][:5], exit_idx=k, exit_time=ex[k]["time"][:5],
             direction="COMPRA" if d == 1 else "VENDA", dir_num=d, entry_price=round(ep, 2), exit_price=round(res["px"], 2),
             stop_price=round(ep - d * c["sl"], 2), be_trigger_price=round(ep + d * c["be_trig"], 2),
             be_stop_price=round(ep + d * c["be_lock"], 2), be_triggered=res["be_k"] is not None,
             be_time=ex[res["be_k"]]["time"][:5] if res["be_k"] is not None else None,
-            time_limit=ex[min(e + c["tmax"] + 1, len(ex) - 1)]["time"][:5], exit_reason=res["why"], is_open=res["open"],
+            time_limit=time_limit, exit_reason=res["why"], is_open=res["open"],
             pts=pts_tot, brl_1c=round(pts_tot * c["brl_pt"], 2), contracts=c["contracts"],
             f1_time=r["f1"], f2_time=r["f2"], trigger_time=r["trig"], anchor=r["esp"], trigger_kind=r["sub"],
             ext50=round(ext, 2), slope50=round(slope, 2),

@@ -189,6 +189,7 @@ def run_full_gex_pipeline():
         ("[13/15] Russell 2000 / US2000 (EUA Small Caps)", "gex.engine.main_russell"),
         ("[14/15] China 50 / FXI (China)", "gex.engine.main_china"),
         ("[15/15] Dollar Index / DXY (EUA)", "gex.engine.main_dxy"),
+        ("[16/16] Auditoria EOD Walls (Placar 20 Toques)", "core.eod_walls_audit"),
     ]
     
     for name, mod in steps:

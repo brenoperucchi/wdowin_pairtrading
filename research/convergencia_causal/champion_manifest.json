@@ -1,0 +1,36 @@
+{
+  "name": "WYK80_DELTA20_WALL_F15",
+  "version": "phase9b-2026-12-04",
+  "description": "Campeao 100% MT5 Puro (80% Wyckoff + 20% Delta, sem Porte) com saida estrutural Wall/MidWall TP_NEXT_ANY_F15.",
+  "flow_cfg": {
+    "w_wyk": 0.80,
+    "w_porte": 0.0,
+    "w_delta": 0.20,
+    "w_estip": 0.0,
+    "wick_k": 1.4,
+    "w_det": 0.55,
+    "ef": 3,
+    "es": 10
+  },
+  "div_cfg": {
+    "r_atr": 1.2,
+    "k_v31": 0.15,
+    "open_module": false,
+    "f1": "flow",
+    "max_gap": 48
+  },
+  "mgmt_cfg": {
+    "sl_mode": "SL_ATR10",
+    "tp_mode": "TP_NEXT_ANY_F15",
+    "pair_lb": 6,
+    "pair_min": 2.0,
+    "vwap_min_atr": 0.8
+  },
+  "promotion_gate": {
+    "require_pass_gate": true,
+    "min_months_positive": 11,
+    "min_ret_dd_gain_pct": 3.0,
+    "max_dd_worsening_pct": 10.0,
+    "require_zero_repaints": true
+  }
+}

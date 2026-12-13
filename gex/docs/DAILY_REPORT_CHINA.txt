@@ -1,15 +1,15 @@
 =================================================================
   RELATORIO DIARIO DE TENDENCIA E MAGIC WALLS WALLS - CHINA 50 / CHINA50 (CBOE)
-  Vencimento de Referencia: 2026-11-27 (Multi-Exp: 8 vencs, Top OI: 2026-12-18) | Data Ref: 27/11/2026
+  Vencimento de Referencia: 2026-12-11 (Multi-Exp: 9 vencs, Top OI: 2026-12-18) | Data Ref: 11/12/2026
 =================================================================
 
 [+] STATUS DO MERCADO (REGIME GEX):
-    China 50 Spot/CFD Atual:  13036.6  (FXI Spot: $31.56)
-    Gamma Flip Point:         13792.5
+    China 50 Spot/CFD Atual:  12530.6  (FXI Spot: $31.31)
+    Gamma Flip Point:         13815.6
     Regime de Gamma:          NEGATIVE GAMMA (Zona de Alta Volatilidade / Hedge Vendido)
     Vies do Dia:              QUEDA / ALTA VOLATILIDADE (Choppy/Rapido)
 
 [+] NIVEIS CRITICOS DA CURVA GAMMA:
-    [-] MIN GAMMA (Piso de Queda Livre)   : CHINA50 12070.3
-    [o] GAMMA FLIP (Divisor/Pivot do Dia)  : CHINA50 13792.5
-    [+] MAX GAMMA (Teto de Exaustao)      : CHINA50 13792.5
+    [-] MIN GAMMA (Piso de Queda Livre)   : CHINA50 12221.7
+    [o] GAMMA FLIP (Divisor/Pivot do Dia)  : CHINA50 13815.6
+    [+] MAX GAMMA (Teto de Exaustao)      : CHINA50 13815.6

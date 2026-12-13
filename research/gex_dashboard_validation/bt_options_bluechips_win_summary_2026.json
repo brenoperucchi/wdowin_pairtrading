@@ -1,0 +1,2819 @@
+{
+  "win_sessions_matched": 230,
+  "portfolio_win_trades": 1060,
+  "oos_win_trades": 16037,
+  "block_a": {
+    "directional": [
+      {
+        "feature": "bc_trend_score",
+        "label": "Tendência Ponderada 5 Blue Chips",
+        "n": 230,
+        "spearman_ret": 0.026,
+        "p_value": 0.6975,
+        "bot_tercile_up_pct": 43.5,
+        "top_tercile_up_pct": 46.5,
+        "spread_up_pp": 3.0
+      },
+      {
+        "feature": "bova_skew_pct60",
+        "label": "Skew 5% Percentil 60d (BOVA11)",
+        "n": 230,
+        "spearman_ret": 0.01,
+        "p_value": 0.8766,
+        "bot_tercile_up_pct": 46.9,
+        "top_tercile_up_pct": 52.6,
+        "spread_up_pp": 5.7
+      },
+      {
+        "feature": "bova_pcr_oi",
+        "label": "PCR OI D-1 (BOVA11)",
+        "n": 229,
+        "spearman_ret": -0.005,
+        "p_value": 0.9382,
+        "bot_tercile_up_pct": 44.7,
+        "top_tercile_up_pct": 49.0,
+        "spread_up_pp": 4.3
+      },
+      {
+        "feature": "bova_pcr_vol",
+        "label": "PCR Volume D-1 (BOVA11)",
+        "n": 230,
+        "spearman_ret": 0.02,
+        "p_value": 0.7618,
+        "bot_tercile_up_pct": 51.9,
+        "top_tercile_up_pct": 54.5,
+        "spread_up_pp": 2.6
+      },
+      {
+        "feature": "bc_pcr_oi_avg",
+        "label": "PCR OI Médio 5 Blue Chips",
+        "n": 229,
+        "spearman_ret": 0.104,
+        "p_value": 0.1182,
+        "bot_tercile_up_pct": 42.1,
+        "top_tercile_up_pct": 50.0,
+        "spread_up_pp": 7.9
+      },
+      {
+        "feature": "bc_wall_pos_avg",
+        "label": "Posição Spot vs Walls 5 Blue Chips",
+        "n": 229,
+        "spearman_ret": -0.045,
+        "p_value": 0.4959,
+        "bot_tercile_up_pct": 51.3,
+        "top_tercile_up_pct": 50.0,
+        "spread_up_pp": -1.3
+      },
+      {
+        "feature": "bova_iv_chg1d",
+        "label": "Variação IV ATM 1d (BOVA11)",
+        "n": 204,
+        "spearman_ret": 0.043,
+        "p_value": 0.5414,
+        "bot_tercile_up_pct": 54.4,
+        "top_tercile_up_pct": 47.8,
+        "spread_up_pp": -6.6
+      }
+    ],
+    "volatility": [
+      {
+        "feature": "bova_implied_daily_range_pct",
+        "label": "Range Implícito Diário BOVA11 (IV/sqrt(252))",
+        "n": 204,
+        "pearson_range": 0.281,
+        "pearson_p": 0.0,
+        "spearman_range": 0.184,
+        "spearman_p": 0.0084,
+        "terciles": {
+          "LOW": {
+            "n": 68,
+            "avg_range_pct": 1.68,
+            "strong_trend_pct": 26.5,
+            "clean_trend_pct": 72.1
+          },
+          "MID": {
+            "n": 68,
+            "avg_range_pct": 1.67,
+            "strong_trend_pct": 22.1,
+            "clean_trend_pct": 79.4
+          },
+          "HIGH": {
+            "n": 68,
+            "avg_range_pct": 2.09,
+            "strong_trend_pct": 30.9,
+            "clean_trend_pct": 88.2
+          }
+        }
+      },
+      {
+        "feature": "bova_iv_atm",
+        "label": "IV ATM BOVA11 (%)",
+        "n": 204,
+        "pearson_range": 0.281,
+        "pearson_p": 0.0,
+        "spearman_range": 0.184,
+        "spearman_p": 0.0084,
+        "terciles": {
+          "LOW": {
+            "n": 68,
+            "avg_range_pct": 1.68,
+            "strong_trend_pct": 26.5,
+            "clean_trend_pct": 72.1
+          },
+          "MID": {
+            "n": 68,
+            "avg_range_pct": 1.67,
+            "strong_trend_pct": 22.1,
+            "clean_trend_pct": 79.4
+          },
+          "HIGH": {
+            "n": 68,
+            "avg_range_pct": 2.09,
+            "strong_trend_pct": 30.9,
+            "clean_trend_pct": 88.2
+          }
+        }
+      },
+      {
+        "feature": "bc_iv_avg",
+        "label": "IV ATM Média 5 Blue Chips (%)",
+        "n": 229,
+        "pearson_range": 0.25,
+        "pearson_p": 0.0001,
+        "spearman_range": 0.216,
+        "spearman_p": 0.001,
+        "terciles": {
+          "LOW": {
+            "n": 77,
+            "avg_range_pct": 1.66,
+            "strong_trend_pct": 24.7,
+            "clean_trend_pct": 70.1
+          },
+          "MID": {
+            "n": 76,
+            "avg_range_pct": 1.72,
+            "strong_trend_pct": 30.3,
+            "clean_trend_pct": 80.3
+          },
+          "HIGH": {
+            "n": 76,
+            "avg_range_pct": 2.04,
+            "strong_trend_pct": 30.3,
+            "clean_trend_pct": 82.9
+          }
+        }
+      },
+      {
+        "feature": "bova_ivr60",
+        "label": "IV Rank 60d BOVA11",
+        "n": 230,
+        "pearson_range": 0.187,
+        "pearson_p": 0.0044,
+        "spearman_range": 0.155,
+        "spearman_p": 0.0186,
+        "terciles": {
+          "LOW": {
+            "n": 77,
+            "avg_range_pct": 1.65,
+            "strong_trend_pct": 24.7,
+            "clean_trend_pct": 75.3
+          },
+          "MID": {
+            "n": 77,
+            "avg_range_pct": 1.75,
+            "strong_trend_pct": 26.0,
+            "clean_trend_pct": 68.8
+          },
+          "HIGH": {
+            "n": 76,
+            "avg_range_pct": 2.04,
+            "strong_trend_pct": 35.5,
+            "clean_trend_pct": 89.5
+          }
+        }
+      },
+      {
+        "feature": "bova_vrp",
+        "label": "VRP BOVA11 (IV - RV20)",
+        "n": 204,
+        "pearson_range": 0.087,
+        "pearson_p": 0.2142,
+        "spearman_range": 0.079,
+        "spearman_p": 0.2639,
+        "terciles": {
+          "LOW": {
+            "n": 68,
+            "avg_range_pct": 1.73,
+            "strong_trend_pct": 22.1,
+            "clean_trend_pct": 80.9
+          },
+          "MID": {
+            "n": 68,
+            "avg_range_pct": 1.77,
+            "strong_trend_pct": 30.9,
+            "clean_trend_pct": 75.0
+          },
+          "HIGH": {
+            "n": 68,
+            "avg_range_pct": 1.94,
+            "strong_trend_pct": 26.5,
+            "clean_trend_pct": 83.8
+          }
+        }
+      },
+      {
+        "feature": "bc_iv_chg1d_avg",
+        "label": "Variação IV 1d Média 5 Blue Chips",
+        "n": 229,
+        "pearson_range": 0.008,
+        "pearson_p": 0.9094,
+        "spearman_range": 0.095,
+        "spearman_p": 0.1533,
+        "terciles": {
+          "LOW": {
+            "n": 77,
+            "avg_range_pct": 1.78,
+            "strong_trend_pct": 18.2,
+            "clean_trend_pct": 75.3
+          },
+          "MID": {
+            "n": 76,
+            "avg_range_pct": 1.76,
+            "strong_trend_pct": 32.9,
+            "clean_trend_pct": 76.3
+          },
+          "HIGH": {
+            "n": 76,
+            "avg_range_pct": 1.88,
+            "strong_trend_pct": 34.2,
+            "clean_trend_pct": 81.6
+          }
+        }
+      }
+    ]
+  },
+  "block_b_portfolio": [
+    {
+      "signal": "BC_TREND (Tendência 5 Blue Chips)",
+      "periods": {
+        "IS": {
+          "NEUTRO": {
+            "n": 307,
+            "wr": 61.9,
+            "pf": 1.9,
+            "exp": 17.66,
+            "pnl": 5421.0
+          },
+          "A_FAVOR": {
+            "n": 215,
+            "wr": 62.3,
+            "pf": 1.71,
+            "exp": 13.02,
+            "pnl": 2799.0
+          },
+          "CONTRA": {
+            "n": 131,
+            "wr": 58.0,
+            "pf": 1.31,
+            "exp": 6.3,
+            "pnl": 825.0
+          }
+        },
+        "OOS": {
+          "A_FAVOR": {
+            "n": 101,
+            "wr": 58.4,
+            "pf": 1.61,
+            "exp": 12.17,
+            "pnl": 1229.0
+          },
+          "CONTRA": {
+            "n": 161,
+            "wr": 64.0,
+            "pf": 1.64,
+            "exp": 13.12,
+            "pnl": 2112.0
+          },
+          "NEUTRO": {
+            "n": 145,
+            "wr": 64.1,
+            "pf": 1.77,
+            "exp": 13.61,
+            "pnl": 1974.0
+          }
+        },
+        "FULL": {
+          "NEUTRO": {
+            "n": 452,
+            "wr": 62.6,
+            "pf": 1.86,
+            "exp": 16.36,
+            "pnl": 7395.0
+          },
+          "A_FAVOR": {
+            "n": 316,
+            "wr": 61.1,
+            "pf": 1.68,
+            "exp": 12.75,
+            "pnl": 4028.0
+          },
+          "CONTRA": {
+            "n": 292,
+            "wr": 61.3,
+            "pf": 1.5,
+            "exp": 10.06,
+            "pnl": 2937.0
+          }
+        }
+      }
+    },
+    {
+      "signal": "BOVA_SKEW (Percentil 60d >= 75)",
+      "periods": {
+        "IS": {
+          "SKEW_NORMAL_BAIXO": {
+            "n": 530,
+            "wr": 62.6,
+            "pf": 1.9,
+            "exp": 16.11,
+            "pnl": 8538.0
+          },
+          "VENDA_SKEW_ALTO": {
+            "n": 63,
+            "wr": 57.1,
+            "pf": 1.14,
+            "exp": 3.98,
+            "pnl": 251.0
+          },
+          "COMPRA_SKEW_ALTO": {
+            "n": 60,
+            "wr": 53.3,
+            "pf": 1.19,
+            "exp": 4.27,
+            "pnl": 256.0
+          }
+        },
+        "OOS": {
+          "SKEW_NORMAL_BAIXO": {
+            "n": 277,
+            "wr": 68.6,
+            "pf": 2.25,
+            "exp": 19.64,
+            "pnl": 5440.0
+          },
+          "VENDA_SKEW_ALTO": {
+            "n": 61,
+            "wr": 54.1,
+            "pf": 0.92,
+            "exp": -2.64,
+            "pnl": -161.0
+          },
+          "COMPRA_SKEW_ALTO": {
+            "n": 69,
+            "wr": 46.4,
+            "pf": 1.02,
+            "exp": 0.52,
+            "pnl": 36.0
+          }
+        },
+        "FULL": {
+          "SKEW_NORMAL_BAIXO": {
+            "n": 807,
+            "wr": 64.7,
+            "pf": 2.01,
+            "exp": 17.32,
+            "pnl": 13978.0
+          },
+          "VENDA_SKEW_ALTO": {
+            "n": 124,
+            "wr": 55.6,
+            "pf": 1.02,
+            "exp": 0.73,
+            "pnl": 90.0
+          },
+          "COMPRA_SKEW_ALTO": {
+            "n": 129,
+            "wr": 49.6,
+            "pf": 1.1,
+            "exp": 2.26,
+            "pnl": 292.0
+          }
+        }
+      }
+    },
+    {
+      "signal": "PCR_OI (BOVA11 >= 1.15 vs <= 0.85)",
+      "periods": {
+        "IS": {
+          "A_FAVOR_PCR": {
+            "n": 308,
+            "wr": 63.0,
+            "pf": 1.67,
+            "exp": 12.17,
+            "pnl": 3749.0
+          },
+          "CONTRA_PCR": {
+            "n": 339,
+            "wr": 59.3,
+            "pf": 1.72,
+            "exp": 14.83,
+            "pnl": 5029.0
+          },
+          "NEUTRO_PCR": {
+            "n": 6,
+            "wr": 83.3,
+            "pf": 14.35,
+            "exp": 44.5,
+            "pnl": 267.0
+          }
+        },
+        "OOS": {
+          "CONTRA_PCR": {
+            "n": 163,
+            "wr": 63.8,
+            "pf": 1.62,
+            "exp": 12.61,
+            "pnl": 2056.0
+          },
+          "A_FAVOR_PCR": {
+            "n": 163,
+            "wr": 63.8,
+            "pf": 1.73,
+            "exp": 12.76,
+            "pnl": 2080.0
+          },
+          "NEUTRO_PCR": {
+            "n": 81,
+            "wr": 58.0,
+            "pf": 1.69,
+            "exp": 14.56,
+            "pnl": 1179.0
+          }
+        },
+        "FULL": {
+          "A_FAVOR_PCR": {
+            "n": 471,
+            "wr": 63.3,
+            "pf": 1.69,
+            "exp": 12.38,
+            "pnl": 5829.0
+          },
+          "CONTRA_PCR": {
+            "n": 502,
+            "wr": 60.8,
+            "pf": 1.69,
+            "exp": 14.11,
+            "pnl": 7085.0
+          },
+          "NEUTRO_PCR": {
+            "n": 87,
+            "wr": 59.8,
+            "pf": 1.83,
+            "exp": 16.62,
+            "pnl": 1446.0
+          }
+        }
+      }
+    },
+    {
+      "signal": "IV_RANK_60D (Alta >=60 vs Baixa <=30)",
+      "periods": {
+        "IS": {
+          "IV_ALTA": {
+            "n": 227,
+            "wr": 57.7,
+            "pf": 1.54,
+            "exp": 10.92,
+            "pnl": 2478.0
+          },
+          "IV_MEDIA": {
+            "n": 178,
+            "wr": 55.1,
+            "pf": 1.39,
+            "exp": 8.79,
+            "pnl": 1564.0
+          },
+          "IV_BAIXA": {
+            "n": 248,
+            "wr": 69.0,
+            "pf": 2.26,
+            "exp": 20.17,
+            "pnl": 5003.0
+          }
+        },
+        "OOS": {
+          "IV_MEDIA": {
+            "n": 130,
+            "wr": 73.1,
+            "pf": 2.51,
+            "exp": 20.57,
+            "pnl": 2674.0
+          },
+          "IV_ALTA": {
+            "n": 233,
+            "wr": 58.4,
+            "pf": 1.45,
+            "exp": 9.74,
+            "pnl": 2270.0
+          },
+          "IV_BAIXA": {
+            "n": 44,
+            "wr": 54.5,
+            "pf": 1.37,
+            "exp": 8.43,
+            "pnl": 371.0
+          }
+        },
+        "FULL": {
+          "IV_ALTA": {
+            "n": 460,
+            "wr": 58.0,
+            "pf": 1.49,
+            "exp": 10.32,
+            "pnl": 4748.0
+          },
+          "IV_MEDIA": {
+            "n": 308,
+            "wr": 62.7,
+            "pf": 1.73,
+            "exp": 13.76,
+            "pnl": 4238.0
+          },
+          "IV_BAIXA": {
+            "n": 292,
+            "wr": 66.8,
+            "pf": 2.08,
+            "exp": 18.4,
+            "pnl": 5374.0
+          }
+        }
+      }
+    },
+    {
+      "signal": "VRP (IV - RV20 > 0 vs <= 0)",
+      "periods": {
+        "IS": {
+          "VRP_NEG": {
+            "n": 268,
+            "wr": 61.9,
+            "pf": 1.82,
+            "exp": 16.12,
+            "pnl": 4319.0
+          },
+          "VRP_POS": {
+            "n": 385,
+            "wr": 60.8,
+            "pf": 1.65,
+            "exp": 12.28,
+            "pnl": 4726.0
+          }
+        },
+        "OOS": {
+          "VRP_POS": {
+            "n": 237,
+            "wr": 57.0,
+            "pf": 1.28,
+            "exp": 6.44,
+            "pnl": 1527.0
+          },
+          "VRP_NEG": {
+            "n": 170,
+            "wr": 70.6,
+            "pf": 2.58,
+            "exp": 22.28,
+            "pnl": 3788.0
+          }
+        },
+        "FULL": {
+          "VRP_NEG": {
+            "n": 438,
+            "wr": 65.3,
+            "pf": 2.05,
+            "exp": 18.51,
+            "pnl": 8107.0
+          },
+          "VRP_POS": {
+            "n": 622,
+            "wr": 59.3,
+            "pf": 1.49,
+            "exp": 10.05,
+            "pnl": 6253.0
+          }
+        }
+      }
+    },
+    {
+      "signal": "IV_CHG_1D (Blue Chips subindo vs caindo)",
+      "periods": {
+        "IS": {
+          "IV_SUBINDO": {
+            "n": 402,
+            "wr": 59.5,
+            "pf": 1.61,
+            "exp": 12.65,
+            "pnl": 5085.0
+          },
+          "IV_CAINDO": {
+            "n": 251,
+            "wr": 64.1,
+            "pf": 1.94,
+            "exp": 15.78,
+            "pnl": 3960.0
+          }
+        },
+        "OOS": {
+          "IV_CAINDO": {
+            "n": 193,
+            "wr": 64.2,
+            "pf": 1.71,
+            "exp": 14.17,
+            "pnl": 2735.0
+          },
+          "IV_SUBINDO": {
+            "n": 214,
+            "wr": 61.2,
+            "pf": 1.64,
+            "exp": 12.06,
+            "pnl": 2580.0
+          }
+        },
+        "FULL": {
+          "IV_SUBINDO": {
+            "n": 616,
+            "wr": 60.1,
+            "pf": 1.62,
+            "exp": 12.44,
+            "pnl": 7665.0
+          },
+          "IV_CAINDO": {
+            "n": 444,
+            "wr": 64.2,
+            "pf": 1.83,
+            "exp": 15.08,
+            "pnl": 6695.0
+          }
+        }
+      }
+    },
+    {
+      "signal": "PANIC_VS_CALM_DROP (Compra após queda D-1)",
+      "periods": {
+        "IS": {
+          "DEMAIS": {
+            "n": 560,
+            "wr": 60.4,
+            "pf": 1.73,
+            "exp": 13.98,
+            "pnl": 7829.0
+          },
+          "COMPRA_QUEDA_CALMA": {
+            "n": 36,
+            "wr": 61.1,
+            "pf": 1.74,
+            "exp": 14.33,
+            "pnl": 516.0
+          },
+          "COMPRA_POS_PANICO": {
+            "n": 57,
+            "wr": 70.2,
+            "pf": 1.62,
+            "exp": 12.28,
+            "pnl": 700.0
+          }
+        },
+        "OOS": {
+          "DEMAIS": {
+            "n": 365,
+            "wr": 64.1,
+            "pf": 1.79,
+            "exp": 14.59,
+            "pnl": 5326.0
+          },
+          "COMPRA_QUEDA_CALMA": {
+            "n": 24,
+            "wr": 33.3,
+            "pf": 0.42,
+            "exp": -23.17,
+            "pnl": -556.0
+          },
+          "COMPRA_POS_PANICO": {
+            "n": 18,
+            "wr": 72.2,
+            "pf": 4.98,
+            "exp": 30.28,
+            "pnl": 545.0
+          }
+        },
+        "FULL": {
+          "DEMAIS": {
+            "n": 925,
+            "wr": 61.8,
+            "pf": 1.75,
+            "exp": 14.22,
+            "pnl": 13155.0
+          },
+          "COMPRA_QUEDA_CALMA": {
+            "n": 60,
+            "wr": 50.0,
+            "pf": 0.98,
+            "exp": -0.67,
+            "pnl": -40.0
+          },
+          "COMPRA_POS_PANICO": {
+            "n": 75,
+            "wr": 70.7,
+            "pf": 1.98,
+            "exp": 16.6,
+            "pnl": 1245.0
+          }
+        }
+      }
+    }
+  ],
+  "block_b_oos": [
+    {
+      "signal": "BC_TREND (Tendência 5 Blue Chips)",
+      "periods": {
+        "IS": {
+          "NEUTRO": {
+            "n": 3937,
+            "wr": 52.6,
+            "pf": 1.26,
+            "exp": 6.14,
+            "pnl": 24186.0
+          },
+          "CONTRA": {
+            "n": 2697,
+            "wr": 53.7,
+            "pf": 1.16,
+            "exp": 3.7,
+            "pnl": 9988.0
+          },
+          "A_FAVOR": {
+            "n": 2867,
+            "wr": 52.6,
+            "pf": 1.17,
+            "exp": 3.82,
+            "pnl": 10955.0
+          }
+        },
+        "OOS": {
+          "A_FAVOR": {
+            "n": 2043,
+            "wr": 57.0,
+            "pf": 1.45,
+            "exp": 8.89,
+            "pnl": 18158.0
+          },
+          "CONTRA": {
+            "n": 2096,
+            "wr": 54.0,
+            "pf": 1.37,
+            "exp": 8.05,
+            "pnl": 16869.0
+          },
+          "NEUTRO": {
+            "n": 2397,
+            "wr": 56.1,
+            "pf": 1.4,
+            "exp": 8.24,
+            "pnl": 19753.0
+          }
+        },
+        "FULL": {
+          "NEUTRO": {
+            "n": 6334,
+            "wr": 53.9,
+            "pf": 1.31,
+            "exp": 6.94,
+            "pnl": 43939.0
+          },
+          "CONTRA": {
+            "n": 4793,
+            "wr": 53.8,
+            "pf": 1.25,
+            "exp": 5.6,
+            "pnl": 26857.0
+          },
+          "A_FAVOR": {
+            "n": 4910,
+            "wr": 54.4,
+            "pf": 1.28,
+            "exp": 5.93,
+            "pnl": 29113.0
+          }
+        }
+      }
+    },
+    {
+      "signal": "BOVA_SKEW (Percentil 60d >= 75)",
+      "periods": {
+        "IS": {
+          "SKEW_NORMAL_BAIXO": {
+            "n": 7228,
+            "wr": 52.7,
+            "pf": 1.19,
+            "exp": 4.26,
+            "pnl": 30772.0
+          },
+          "VENDA_SKEW_ALTO": {
+            "n": 1052,
+            "wr": 53.4,
+            "pf": 1.18,
+            "exp": 4.32,
+            "pnl": 4545.0
+          },
+          "COMPRA_SKEW_ALTO": {
+            "n": 1221,
+            "wr": 53.3,
+            "pf": 1.39,
+            "exp": 8.04,
+            "pnl": 9812.0
+          }
+        },
+        "OOS": {
+          "SKEW_NORMAL_BAIXO": {
+            "n": 4679,
+            "wr": 56.8,
+            "pf": 1.46,
+            "exp": 9.21,
+            "pnl": 43102.0
+          },
+          "COMPRA_SKEW_ALTO": {
+            "n": 833,
+            "wr": 50.7,
+            "pf": 1.21,
+            "exp": 4.71,
+            "pnl": 3927.0
+          },
+          "VENDA_SKEW_ALTO": {
+            "n": 1024,
+            "wr": 54.5,
+            "pf": 1.33,
+            "exp": 7.57,
+            "pnl": 7751.0
+          }
+        },
+        "FULL": {
+          "SKEW_NORMAL_BAIXO": {
+            "n": 11907,
+            "wr": 54.4,
+            "pf": 1.28,
+            "exp": 6.2,
+            "pnl": 73874.0
+          },
+          "VENDA_SKEW_ALTO": {
+            "n": 2076,
+            "wr": 53.9,
+            "pf": 1.26,
+            "exp": 5.92,
+            "pnl": 12296.0
+          },
+          "COMPRA_SKEW_ALTO": {
+            "n": 2054,
+            "wr": 52.2,
+            "pf": 1.31,
+            "exp": 6.69,
+            "pnl": 13739.0
+          }
+        }
+      }
+    },
+    {
+      "signal": "PCR_OI (BOVA11 >= 1.15 vs <= 0.85)",
+      "periods": {
+        "IS": {
+          "A_FAVOR_PCR": {
+            "n": 4697,
+            "wr": 53.3,
+            "pf": 1.22,
+            "exp": 4.83,
+            "pnl": 22664.0
+          },
+          "CONTRA_PCR": {
+            "n": 4603,
+            "wr": 52.1,
+            "pf": 1.19,
+            "exp": 4.58,
+            "pnl": 21082.0
+          },
+          "NEUTRO_PCR": {
+            "n": 163,
+            "wr": 60.1,
+            "pf": 1.55,
+            "exp": 9.37,
+            "pnl": 1527.0
+          }
+        },
+        "OOS": {
+          "CONTRA_PCR": {
+            "n": 2310,
+            "wr": 56.0,
+            "pf": 1.43,
+            "exp": 9.07,
+            "pnl": 20961.0
+          },
+          "A_FAVOR_PCR": {
+            "n": 2393,
+            "wr": 56.6,
+            "pf": 1.39,
+            "exp": 7.74,
+            "pnl": 18524.0
+          },
+          "NEUTRO_PCR": {
+            "n": 1833,
+            "wr": 54.1,
+            "pf": 1.4,
+            "exp": 8.34,
+            "pnl": 15295.0
+          }
+        },
+        "FULL": {
+          "A_FAVOR_PCR": {
+            "n": 7090,
+            "wr": 54.4,
+            "pf": 1.27,
+            "exp": 5.81,
+            "pnl": 41188.0
+          },
+          "CONTRA_PCR": {
+            "n": 6913,
+            "wr": 53.4,
+            "pf": 1.26,
+            "exp": 6.08,
+            "pnl": 42043.0
+          },
+          "NEUTRO_PCR": {
+            "n": 1996,
+            "wr": 54.6,
+            "pf": 1.41,
+            "exp": 8.43,
+            "pnl": 16822.0
+          }
+        }
+      }
+    },
+    {
+      "signal": "IV_RANK_60D (Alta >=60 vs Baixa <=30)",
+      "periods": {
+        "IS": {
+          "IV_ALTA": {
+            "n": 4622,
+            "wr": 50.0,
+            "pf": 1.11,
+            "exp": 2.54,
+            "pnl": 11726.0
+          },
+          "IV_MEDIA": {
+            "n": 2100,
+            "wr": 55.0,
+            "pf": 1.43,
+            "exp": 9.09,
+            "pnl": 19098.0
+          },
+          "IV_BAIXA": {
+            "n": 2779,
+            "wr": 56.1,
+            "pf": 1.23,
+            "exp": 5.15,
+            "pnl": 14305.0
+          }
+        },
+        "OOS": {
+          "IV_MEDIA": {
+            "n": 1820,
+            "wr": 58.1,
+            "pf": 1.37,
+            "exp": 7.0,
+            "pnl": 12736.0
+          },
+          "IV_ALTA": {
+            "n": 3857,
+            "wr": 53.7,
+            "pf": 1.37,
+            "exp": 8.17,
+            "pnl": 31499.0
+          },
+          "IV_BAIXA": {
+            "n": 859,
+            "wr": 59.7,
+            "pf": 1.63,
+            "exp": 12.28,
+            "pnl": 10545.0
+          }
+        },
+        "FULL": {
+          "IV_ALTA": {
+            "n": 8479,
+            "wr": 51.6,
+            "pf": 1.22,
+            "exp": 5.1,
+            "pnl": 43225.0
+          },
+          "IV_MEDIA": {
+            "n": 3920,
+            "wr": 56.5,
+            "pf": 1.4,
+            "exp": 8.12,
+            "pnl": 31834.0
+          },
+          "IV_BAIXA": {
+            "n": 3638,
+            "wr": 57.0,
+            "pf": 1.32,
+            "exp": 6.83,
+            "pnl": 24850.0
+          }
+        }
+      }
+    },
+    {
+      "signal": "VRP (IV - RV20 > 0 vs <= 0)",
+      "periods": {
+        "IS": {
+          "VRP_NEG": {
+            "n": 3895,
+            "wr": 52.5,
+            "pf": 1.22,
+            "exp": 5.14,
+            "pnl": 20029.0
+          },
+          "VRP_POS": {
+            "n": 5606,
+            "wr": 53.2,
+            "pf": 1.2,
+            "exp": 4.48,
+            "pnl": 25100.0
+          }
+        },
+        "OOS": {
+          "VRP_POS": {
+            "n": 3412,
+            "wr": 53.5,
+            "pf": 1.29,
+            "exp": 6.48,
+            "pnl": 22093.0
+          },
+          "VRP_NEG": {
+            "n": 3124,
+            "wr": 58.0,
+            "pf": 1.54,
+            "exp": 10.46,
+            "pnl": 32687.0
+          }
+        },
+        "FULL": {
+          "VRP_NEG": {
+            "n": 7019,
+            "wr": 54.9,
+            "pf": 1.35,
+            "exp": 7.51,
+            "pnl": 52716.0
+          },
+          "VRP_POS": {
+            "n": 9018,
+            "wr": 53.3,
+            "pf": 1.23,
+            "exp": 5.23,
+            "pnl": 47193.0
+          }
+        }
+      }
+    },
+    {
+      "signal": "IV_CHG_1D (Blue Chips subindo vs caindo)",
+      "periods": {
+        "IS": {
+          "IV_SUBINDO": {
+            "n": 5585,
+            "wr": 52.4,
+            "pf": 1.18,
+            "exp": 4.15,
+            "pnl": 23187.0
+          },
+          "IV_CAINDO": {
+            "n": 3916,
+            "wr": 53.6,
+            "pf": 1.25,
+            "exp": 5.6,
+            "pnl": 21942.0
+          }
+        },
+        "OOS": {
+          "IV_CAINDO": {
+            "n": 2992,
+            "wr": 56.5,
+            "pf": 1.44,
+            "exp": 9.19,
+            "pnl": 27485.0
+          },
+          "IV_SUBINDO": {
+            "n": 3544,
+            "wr": 55.1,
+            "pf": 1.37,
+            "exp": 7.7,
+            "pnl": 27295.0
+          }
+        },
+        "FULL": {
+          "IV_SUBINDO": {
+            "n": 9129,
+            "wr": 53.4,
+            "pf": 1.25,
+            "exp": 5.53,
+            "pnl": 50482.0
+          },
+          "IV_CAINDO": {
+            "n": 6908,
+            "wr": 54.8,
+            "pf": 1.33,
+            "exp": 7.16,
+            "pnl": 49427.0
+          }
+        }
+      }
+    },
+    {
+      "signal": "PANIC_VS_CALM_DROP (Compra após queda D-1)",
+      "periods": {
+        "IS": {
+          "DEMAIS": {
+            "n": 8136,
+            "wr": 52.2,
+            "pf": 1.17,
+            "exp": 3.85,
+            "pnl": 31318.0
+          },
+          "COMPRA_QUEDA_CALMA": {
+            "n": 547,
+            "wr": 63.6,
+            "pf": 1.62,
+            "exp": 12.15,
+            "pnl": 6646.0
+          },
+          "COMPRA_POS_PANICO": {
+            "n": 818,
+            "wr": 52.9,
+            "pf": 1.4,
+            "exp": 8.76,
+            "pnl": 7165.0
+          }
+        },
+        "OOS": {
+          "DEMAIS": {
+            "n": 5490,
+            "wr": 55.4,
+            "pf": 1.39,
+            "exp": 8.14,
+            "pnl": 44672.0
+          },
+          "COMPRA_QUEDA_CALMA": {
+            "n": 440,
+            "wr": 51.8,
+            "pf": 1.03,
+            "exp": 0.81,
+            "pnl": 357.0
+          },
+          "COMPRA_POS_PANICO": {
+            "n": 606,
+            "wr": 60.7,
+            "pf": 1.98,
+            "exp": 16.09,
+            "pnl": 9751.0
+          }
+        },
+        "FULL": {
+          "DEMAIS": {
+            "n": 13626,
+            "wr": 53.5,
+            "pf": 1.25,
+            "exp": 5.58,
+            "pnl": 75990.0
+          },
+          "COMPRA_QUEDA_CALMA": {
+            "n": 987,
+            "wr": 58.4,
+            "pf": 1.33,
+            "exp": 7.1,
+            "pnl": 7003.0
+          },
+          "COMPRA_POS_PANICO": {
+            "n": 1424,
+            "wr": 56.2,
+            "pf": 1.61,
+            "exp": 11.88,
+            "pnl": 16916.0
+          }
+        }
+      }
+    }
+  ],
+  "block_c": {
+    "portfolio": {
+      "W0_BASELINE": {
+        "description": "Baseline Painel WIN (1.0x em tudo)",
+        "periods": {
+          "FULL": {
+            "trades": 1060,
+            "avg_exp": 1.0,
+            "wr": 61.8,
+            "pf": 1.7,
+            "exp": 13.55,
+            "pnl": 14360.0,
+            "dd_trade": 1437.0,
+            "dd_daily": 1334.0,
+            "sharpe": 5.16,
+            "pnl_dd": 9.99,
+            "d_sharpe": 0.0,
+            "d_pnl_dd": 0.0
+          },
+          "IS_H1": {
+            "trades": 653,
+            "avg_exp": 1.0,
+            "wr": 61.3,
+            "pf": 1.72,
+            "exp": 13.85,
+            "pnl": 9045.0,
+            "dd_trade": 830.0,
+            "dd_daily": 679.0,
+            "sharpe": 5.56,
+            "pnl_dd": 10.9,
+            "d_sharpe": 0.0,
+            "d_pnl_dd": 0.0
+          },
+          "OOS_H2": {
+            "trades": 407,
+            "avg_exp": 1.0,
+            "wr": 62.7,
+            "pf": 1.68,
+            "exp": 13.06,
+            "pnl": 5315.0,
+            "dd_trade": 1437.0,
+            "dd_daily": 1334.0,
+            "sharpe": 4.58,
+            "pnl_dd": 3.7,
+            "d_sharpe": 0.0,
+            "d_pnl_dd": 0.0
+          },
+          "OCT_NOV": {
+            "trades": 128,
+            "avg_exp": 1.0,
+            "wr": 53.1,
+            "pf": 1.09,
+            "exp": 2.29,
+            "pnl": 293.0,
+            "dd_trade": 1437.0,
+            "dd_daily": 1334.0,
+            "sharpe": 0.78,
+            "pnl_dd": 0.2,
+            "d_sharpe": 0.0,
+            "d_pnl_dd": 0.0
+          }
+        }
+      },
+      "F1_BC_TREND_BLOCK": {
+        "description": "Bloquear trades contra tendência forte das Blue Chips (|score|>=0.45)",
+        "periods": {
+          "FULL": {
+            "trades": 768,
+            "avg_exp": 0.72,
+            "wr": 62.0,
+            "pf": 1.79,
+            "exp": 14.87,
+            "pnl": 11423.0,
+            "dd_trade": 993.0,
+            "dd_daily": 909.0,
+            "sharpe": 4.51,
+            "pnl_dd": 11.5,
+            "d_sharpe": -0.65,
+            "d_pnl_dd": 1.51
+          },
+          "IS_H1": {
+            "trades": 522,
+            "avg_exp": 0.8,
+            "wr": 62.1,
+            "pf": 1.83,
+            "exp": 15.75,
+            "pnl": 8220.0,
+            "dd_trade": 830.0,
+            "dd_daily": 679.0,
+            "sharpe": 5.18,
+            "pnl_dd": 9.9,
+            "d_sharpe": -0.38,
+            "d_pnl_dd": -1.0
+          },
+          "OOS_H2": {
+            "trades": 246,
+            "avg_exp": 0.6,
+            "wr": 61.8,
+            "pf": 1.7,
+            "exp": 13.02,
+            "pnl": 3203.0,
+            "dd_trade": 993.0,
+            "dd_daily": 909.0,
+            "sharpe": 3.46,
+            "pnl_dd": 3.23,
+            "d_sharpe": -1.12,
+            "d_pnl_dd": -0.47
+          },
+          "OCT_NOV": {
+            "trades": 65,
+            "avg_exp": 0.51,
+            "wr": 53.8,
+            "pf": 1.36,
+            "exp": 6.92,
+            "pnl": 450.0,
+            "dd_trade": 660.0,
+            "dd_daily": 660.0,
+            "sharpe": 1.74,
+            "pnl_dd": 0.68,
+            "d_sharpe": 0.96,
+            "d_pnl_dd": 0.48
+          }
+        }
+      },
+      "F1B_BC_TREND_HALF": {
+        "description": "Reduzir 0.5x contra tendência forte das Blue Chips (|score|>=0.45)",
+        "periods": {
+          "FULL": {
+            "trades": 1060,
+            "avg_exp": 0.86,
+            "wr": 61.8,
+            "pf": 1.74,
+            "exp": 12.16,
+            "pnl": 12891.5,
+            "dd_trade": 973.0,
+            "dd_daily": 890.5,
+            "sharpe": 4.97,
+            "pnl_dd": 13.25,
+            "d_sharpe": -0.19,
+            "d_pnl_dd": 3.26
+          },
+          "IS_H1": {
+            "trades": 653,
+            "avg_exp": 0.9,
+            "wr": 61.3,
+            "pf": 1.77,
+            "exp": 13.22,
+            "pnl": 8632.5,
+            "dd_trade": 830.0,
+            "dd_daily": 679.0,
+            "sharpe": 5.43,
+            "pnl_dd": 10.4,
+            "d_sharpe": -0.13,
+            "d_pnl_dd": -0.5
+          },
+          "OOS_H2": {
+            "trades": 407,
+            "avg_exp": 0.8,
+            "wr": 62.7,
+            "pf": 1.68,
+            "exp": 10.46,
+            "pnl": 4259.0,
+            "dd_trade": 973.0,
+            "dd_daily": 890.5,
+            "sharpe": 4.29,
+            "pnl_dd": 4.38,
+            "d_sharpe": -0.29,
+            "d_pnl_dd": 0.68
+          },
+          "OCT_NOV": {
+            "trades": 128,
+            "avg_exp": 0.75,
+            "wr": 53.1,
+            "pf": 1.16,
+            "exp": 2.9,
+            "pnl": 371.5,
+            "dd_trade": 968.5,
+            "dd_daily": 890.5,
+            "sharpe": 1.23,
+            "pnl_dd": 0.38,
+            "d_sharpe": 0.45,
+            "d_pnl_dd": 0.18
+          }
+        }
+      },
+      "F2_SKEW_HIGH_NO_BUY": {
+        "description": "Reduzir 0.5x em COMPRA com Skew BOVA11 >= P75",
+        "periods": {
+          "FULL": {
+            "trades": 1060,
+            "avg_exp": 0.94,
+            "wr": 61.8,
+            "pf": 1.75,
+            "exp": 13.41,
+            "pnl": 14214.0,
+            "dd_trade": 1215.0,
+            "dd_daily": 1110.5,
+            "sharpe": 5.39,
+            "pnl_dd": 11.7,
+            "d_sharpe": 0.23,
+            "d_pnl_dd": 1.71
+          },
+          "IS_H1": {
+            "trades": 653,
+            "avg_exp": 0.95,
+            "wr": 61.3,
+            "pf": 1.75,
+            "exp": 13.66,
+            "pnl": 8917.0,
+            "dd_trade": 679.0,
+            "dd_daily": 679.0,
+            "sharpe": 5.61,
+            "pnl_dd": 13.13,
+            "d_sharpe": 0.05,
+            "d_pnl_dd": 2.23
+          },
+          "OOS_H2": {
+            "trades": 407,
+            "avg_exp": 0.92,
+            "wr": 62.7,
+            "pf": 1.75,
+            "exp": 13.01,
+            "pnl": 5297.0,
+            "dd_trade": 1215.0,
+            "dd_daily": 1110.5,
+            "sharpe": 5.07,
+            "pnl_dd": 4.36,
+            "d_sharpe": 0.49,
+            "d_pnl_dd": 0.66
+          },
+          "OCT_NOV": {
+            "trades": 128,
+            "avg_exp": 0.86,
+            "wr": 53.1,
+            "pf": 1.18,
+            "exp": 3.95,
+            "pnl": 505.5,
+            "dd_trade": 1215.0,
+            "dd_daily": 1110.5,
+            "sharpe": 1.65,
+            "pnl_dd": 0.42,
+            "d_sharpe": 0.87,
+            "d_pnl_dd": 0.22
+          }
+        }
+      },
+      "F3_PCR_OI_ALIGN_HALF": {
+        "description": "Reduzir 0.5x contra PCR_OI de BOVA11 (>1.15 alta / <0.85 baixa)",
+        "periods": {
+          "FULL": {
+            "trades": 1060,
+            "avg_exp": 0.76,
+            "wr": 61.8,
+            "pf": 1.71,
+            "exp": 10.21,
+            "pnl": 10817.5,
+            "dd_trade": 993.5,
+            "dd_daily": 890.5,
+            "sharpe": 4.95,
+            "pnl_dd": 10.89,
+            "d_sharpe": -0.21,
+            "d_pnl_dd": 0.9
+          },
+          "IS_H1": {
+            "trades": 653,
+            "avg_exp": 0.74,
+            "wr": 61.3,
+            "pf": 1.72,
+            "exp": 10.0,
+            "pnl": 6530.5,
+            "dd_trade": 655.0,
+            "dd_daily": 655.0,
+            "sharpe": 5.34,
+            "pnl_dd": 9.97,
+            "d_sharpe": -0.22,
+            "d_pnl_dd": -0.93
+          },
+          "OOS_H2": {
+            "trades": 407,
+            "avg_exp": 0.8,
+            "wr": 62.7,
+            "pf": 1.69,
+            "exp": 10.53,
+            "pnl": 4287.0,
+            "dd_trade": 993.5,
+            "dd_daily": 890.5,
+            "sharpe": 4.43,
+            "pnl_dd": 4.32,
+            "d_sharpe": -0.15,
+            "d_pnl_dd": 0.62
+          },
+          "OCT_NOV": {
+            "trades": 128,
+            "avg_exp": 0.85,
+            "wr": 53.1,
+            "pf": 1.16,
+            "exp": 3.27,
+            "pnl": 418.0,
+            "dd_trade": 993.5,
+            "dd_daily": 890.5,
+            "sharpe": 1.36,
+            "pnl_dd": 0.42,
+            "d_sharpe": 0.58,
+            "d_pnl_dd": 0.22
+          }
+        }
+      },
+      "F4_PANIC_NO_BUY": {
+        "description": "Bloquear COMPRA após queda com expansão de IV (pânico D-1)",
+        "periods": {
+          "FULL": {
+            "trades": 985,
+            "avg_exp": 0.93,
+            "wr": 61.1,
+            "pf": 1.68,
+            "exp": 13.31,
+            "pnl": 13115.0,
+            "dd_trade": 1437.0,
+            "dd_daily": 1334.0,
+            "sharpe": 4.97,
+            "pnl_dd": 9.13,
+            "d_sharpe": -0.19,
+            "d_pnl_dd": -0.86
+          },
+          "IS_H1": {
+            "trades": 596,
+            "avg_exp": 0.91,
+            "wr": 60.4,
+            "pf": 1.73,
+            "exp": 14.0,
+            "pnl": 8345.0,
+            "dd_trade": 830.0,
+            "dd_daily": 740.0,
+            "sharpe": 5.56,
+            "pnl_dd": 10.05,
+            "d_sharpe": 0.0,
+            "d_pnl_dd": -0.85
+          },
+          "OOS_H2": {
+            "trades": 389,
+            "avg_exp": 0.96,
+            "wr": 62.2,
+            "pf": 1.62,
+            "exp": 12.26,
+            "pnl": 4770.0,
+            "dd_trade": 1437.0,
+            "dd_daily": 1334.0,
+            "sharpe": 4.17,
+            "pnl_dd": 3.32,
+            "d_sharpe": -0.41,
+            "d_pnl_dd": -0.38
+          },
+          "OCT_NOV": {
+            "trades": 113,
+            "avg_exp": 0.88,
+            "wr": 50.4,
+            "pf": 0.95,
+            "exp": -1.34,
+            "pnl": -151.0,
+            "dd_trade": 1437.0,
+            "dd_daily": 1334.0,
+            "sharpe": -0.42,
+            "pnl_dd": -0.11,
+            "d_sharpe": -1.2,
+            "d_pnl_dd": -0.31
+          }
+        }
+      },
+      "F4B_PANIC_HALF_BUY": {
+        "description": "Reduzir 0.5x COMPRA após queda com expansão de IV (pânico D-1)",
+        "periods": {
+          "FULL": {
+            "trades": 1060,
+            "avg_exp": 0.96,
+            "wr": 61.8,
+            "pf": 1.69,
+            "exp": 12.96,
+            "pnl": 13737.5,
+            "dd_trade": 1437.0,
+            "dd_daily": 1334.0,
+            "sharpe": 5.13,
+            "pnl_dd": 9.56,
+            "d_sharpe": -0.03,
+            "d_pnl_dd": -0.43
+          },
+          "IS_H1": {
+            "trades": 653,
+            "avg_exp": 0.96,
+            "wr": 61.3,
+            "pf": 1.72,
+            "exp": 13.32,
+            "pnl": 8695.0,
+            "dd_trade": 830.0,
+            "dd_daily": 605.0,
+            "sharpe": 5.65,
+            "pnl_dd": 10.48,
+            "d_sharpe": 0.09,
+            "d_pnl_dd": -0.42
+          },
+          "OOS_H2": {
+            "trades": 407,
+            "avg_exp": 0.98,
+            "wr": 62.7,
+            "pf": 1.65,
+            "exp": 12.39,
+            "pnl": 5042.5,
+            "dd_trade": 1437.0,
+            "dd_daily": 1334.0,
+            "sharpe": 4.4,
+            "pnl_dd": 3.51,
+            "d_sharpe": -0.18,
+            "d_pnl_dd": -0.19
+          },
+          "OCT_NOV": {
+            "trades": 128,
+            "avg_exp": 0.94,
+            "wr": 53.1,
+            "pf": 1.02,
+            "exp": 0.55,
+            "pnl": 71.0,
+            "dd_trade": 1437.0,
+            "dd_daily": 1334.0,
+            "sharpe": 0.2,
+            "pnl_dd": 0.05,
+            "d_sharpe": -0.58,
+            "d_pnl_dd": -0.15
+          }
+        }
+      },
+      "V1_HIGH_IV_BOOST": {
+        "description": "1.25x com IV Rank60 BOVA11 >= 50%, 0.75x abaixo",
+        "periods": {
+          "FULL": {
+            "trades": 1060,
+            "avg_exp": 1.06,
+            "wr": 61.8,
+            "pf": 1.65,
+            "exp": 13.59,
+            "pnl": 14408.5,
+            "dd_trade": 1796.2,
+            "dd_daily": 1667.5,
+            "sharpe": 4.65,
+            "pnl_dd": 8.02,
+            "d_sharpe": -0.51,
+            "d_pnl_dd": -1.97
+          },
+          "IS_H1": {
+            "trades": 653,
+            "avg_exp": 1.02,
+            "wr": 61.3,
+            "pf": 1.62,
+            "exp": 12.71,
+            "pnl": 8302.2,
+            "dd_trade": 888.5,
+            "dd_daily": 848.8,
+            "sharpe": 4.76,
+            "pnl_dd": 9.34,
+            "d_sharpe": -0.8,
+            "d_pnl_dd": -1.56
+          },
+          "OOS_H2": {
+            "trades": 407,
+            "avg_exp": 1.13,
+            "wr": 62.7,
+            "pf": 1.69,
+            "exp": 15.0,
+            "pnl": 6106.2,
+            "dd_trade": 1796.2,
+            "dd_daily": 1667.5,
+            "sharpe": 4.49,
+            "pnl_dd": 3.4,
+            "d_sharpe": -0.09,
+            "d_pnl_dd": -0.3
+          },
+          "OCT_NOV": {
+            "trades": 128,
+            "avg_exp": 1.14,
+            "wr": 53.1,
+            "pf": 1.05,
+            "exp": 1.46,
+            "pnl": 187.2,
+            "dd_trade": 1796.2,
+            "dd_daily": 1667.5,
+            "sharpe": 0.4,
+            "pnl_dd": 0.1,
+            "d_sharpe": -0.38,
+            "d_pnl_dd": -0.1
+          }
+        }
+      },
+      "V2_LOW_IV_HALF": {
+        "description": "0.5x com IV Rank60 BOVA11 <= 25% (vol comprimida)",
+        "periods": {
+          "FULL": {
+            "trades": 1060,
+            "avg_exp": 0.87,
+            "wr": 61.8,
+            "pf": 1.66,
+            "exp": 11.21,
+            "pnl": 11880.0,
+            "dd_trade": 1437.0,
+            "dd_daily": 1334.0,
+            "sharpe": 4.76,
+            "pnl_dd": 8.27,
+            "d_sharpe": -0.4,
+            "d_pnl_dd": -1.72
+          },
+          "IS_H1": {
+            "trades": 653,
+            "avg_exp": 0.81,
+            "wr": 61.3,
+            "pf": 1.62,
+            "exp": 10.06,
+            "pnl": 6571.5,
+            "dd_trade": 737.5,
+            "dd_daily": 679.0,
+            "sharpe": 4.77,
+            "pnl_dd": 8.91,
+            "d_sharpe": -0.79,
+            "d_pnl_dd": -1.99
+          },
+          "OOS_H2": {
+            "trades": 407,
+            "avg_exp": 0.95,
+            "wr": 62.7,
+            "pf": 1.72,
+            "exp": 13.04,
+            "pnl": 5308.5,
+            "dd_trade": 1437.0,
+            "dd_daily": 1334.0,
+            "sharpe": 4.72,
+            "pnl_dd": 3.69,
+            "d_sharpe": 0.14,
+            "d_pnl_dd": -0.01
+          },
+          "OCT_NOV": {
+            "trades": 128,
+            "avg_exp": 0.98,
+            "wr": 53.1,
+            "pf": 1.08,
+            "exp": 2.16,
+            "pnl": 277.0,
+            "dd_trade": 1437.0,
+            "dd_daily": 1334.0,
+            "sharpe": 0.74,
+            "pnl_dd": 0.19,
+            "d_sharpe": -0.04,
+            "d_pnl_dd": -0.01
+          }
+        }
+      },
+      "V3_HIGH_IMP_RANGE_BOOST": {
+        "description": "1.25x com Range Implícito Diário >= 1.25%, 0.75x abaixo",
+        "periods": {
+          "FULL": {
+            "trades": 1060,
+            "avg_exp": 0.95,
+            "wr": 61.8,
+            "pf": 1.67,
+            "exp": 12.5,
+            "pnl": 13253.0,
+            "dd_trade": 1816.2,
+            "dd_daily": 1687.5,
+            "sharpe": 4.74,
+            "pnl_dd": 7.3,
+            "d_sharpe": -0.42,
+            "d_pnl_dd": -2.69
+          },
+          "IS_H1": {
+            "trades": 653,
+            "avg_exp": 0.91,
+            "wr": 61.3,
+            "pf": 1.71,
+            "exp": 12.47,
+            "pnl": 8144.2,
+            "dd_trade": 628.2,
+            "dd_daily": 525.0,
+            "sharpe": 5.23,
+            "pnl_dd": 12.96,
+            "d_sharpe": -0.33,
+            "d_pnl_dd": 2.06
+          },
+          "OOS_H2": {
+            "trades": 407,
+            "avg_exp": 1.02,
+            "wr": 62.7,
+            "pf": 1.61,
+            "exp": 12.55,
+            "pnl": 5108.8,
+            "dd_trade": 1816.2,
+            "dd_daily": 1687.5,
+            "sharpe": 4.11,
+            "pnl_dd": 2.81,
+            "d_sharpe": -0.47,
+            "d_pnl_dd": -0.89
+          },
+          "OCT_NOV": {
+            "trades": 128,
+            "avg_exp": 1.21,
+            "wr": 53.1,
+            "pf": 1.08,
+            "exp": 2.5,
+            "pnl": 320.2,
+            "dd_trade": 1816.2,
+            "dd_daily": 1687.5,
+            "sharpe": 0.68,
+            "pnl_dd": 0.18,
+            "d_sharpe": -0.1,
+            "d_pnl_dd": -0.02
+          }
+        }
+      },
+      "V4_VRP_POS_BOOST": {
+        "description": "1.25x com VRP BOVA11 > 0, 0.75x se <= 0",
+        "periods": {
+          "FULL": {
+            "trades": 1060,
+            "avg_exp": 1.04,
+            "wr": 61.8,
+            "pf": 1.64,
+            "exp": 13.11,
+            "pnl": 13896.5,
+            "dd_trade": 1743.2,
+            "dd_daily": 1641.0,
+            "sharpe": 4.57,
+            "pnl_dd": 7.97,
+            "d_sharpe": -0.59,
+            "d_pnl_dd": -2.02
+          },
+          "IS_H1": {
+            "trades": 653,
+            "avg_exp": 1.04,
+            "wr": 61.3,
+            "pf": 1.7,
+            "exp": 14.01,
+            "pnl": 9146.8,
+            "dd_trade": 859.5,
+            "dd_daily": 578.2,
+            "sharpe": 5.31,
+            "pnl_dd": 10.64,
+            "d_sharpe": -0.25,
+            "d_pnl_dd": -0.26
+          },
+          "OOS_H2": {
+            "trades": 407,
+            "avg_exp": 1.04,
+            "wr": 62.7,
+            "pf": 1.55,
+            "exp": 11.67,
+            "pnl": 4749.8,
+            "dd_trade": 1743.2,
+            "dd_daily": 1641.0,
+            "sharpe": 3.59,
+            "pnl_dd": 2.72,
+            "d_sharpe": -0.99,
+            "d_pnl_dd": -0.98
+          },
+          "OCT_NOV": {
+            "trades": 128,
+            "avg_exp": 0.96,
+            "wr": 53.1,
+            "pf": 0.9,
+            "exp": -2.83,
+            "pnl": -361.8,
+            "dd_trade": 1743.2,
+            "dd_daily": 1641.0,
+            "sharpe": -0.88,
+            "pnl_dd": -0.21,
+            "d_sharpe": -1.66,
+            "d_pnl_dd": -0.41
+          }
+        }
+      },
+      "V5_VRP_NEG_BOOST": {
+        "description": "1.25x com VRP BOVA11 <= 0, 0.75x se > 0",
+        "periods": {
+          "FULL": {
+            "trades": 1060,
+            "avg_exp": 0.96,
+            "wr": 61.8,
+            "pf": 1.77,
+            "exp": 13.98,
+            "pnl": 14823.5,
+            "dd_trade": 1130.8,
+            "dd_daily": 1027.0,
+            "sharpe": 5.48,
+            "pnl_dd": 13.11,
+            "d_sharpe": 0.32,
+            "d_pnl_dd": 3.12
+          },
+          "IS_H1": {
+            "trades": 653,
+            "avg_exp": 0.96,
+            "wr": 61.3,
+            "pf": 1.74,
+            "exp": 13.7,
+            "pnl": 8943.2,
+            "dd_trade": 949.0,
+            "dd_daily": 848.8,
+            "sharpe": 5.44,
+            "pnl_dd": 9.42,
+            "d_sharpe": -0.12,
+            "d_pnl_dd": -1.48
+          },
+          "OOS_H2": {
+            "trades": 407,
+            "avg_exp": 0.96,
+            "wr": 62.7,
+            "pf": 1.83,
+            "exp": 14.45,
+            "pnl": 5880.2,
+            "dd_trade": 1130.8,
+            "dd_daily": 1027.0,
+            "sharpe": 5.55,
+            "pnl_dd": 5.2,
+            "d_sharpe": 0.97,
+            "d_pnl_dd": 1.5
+          },
+          "OCT_NOV": {
+            "trades": 128,
+            "avg_exp": 1.04,
+            "wr": 53.1,
+            "pf": 1.3,
+            "exp": 7.4,
+            "pnl": 947.8,
+            "dd_trade": 1130.8,
+            "dd_daily": 1027.0,
+            "sharpe": 2.65,
+            "pnl_dd": 0.84,
+            "d_sharpe": 1.87,
+            "d_pnl_dd": 0.64
+          }
+        }
+      },
+      "V6_IV_EXPANDING_BOOST": {
+        "description": "1.25x com IV das Blue Chips subindo (ΔIV1d > 0), 0.75x se <= 0",
+        "periods": {
+          "FULL": {
+            "trades": 1060,
+            "avg_exp": 1.04,
+            "wr": 61.8,
+            "pf": 1.68,
+            "exp": 13.78,
+            "pnl": 14602.5,
+            "dd_trade": 1742.2,
+            "dd_daily": 1613.5,
+            "sharpe": 4.78,
+            "pnl_dd": 8.38,
+            "d_sharpe": -0.38,
+            "d_pnl_dd": -1.61
+          },
+          "IS_H1": {
+            "trades": 653,
+            "avg_exp": 1.06,
+            "wr": 61.3,
+            "pf": 1.68,
+            "exp": 14.28,
+            "pnl": 9326.2,
+            "dd_trade": 1037.5,
+            "dd_daily": 848.8,
+            "sharpe": 4.98,
+            "pnl_dd": 8.99,
+            "d_sharpe": -0.58,
+            "d_pnl_dd": -1.91
+          },
+          "OOS_H2": {
+            "trades": 407,
+            "avg_exp": 1.01,
+            "wr": 62.7,
+            "pf": 1.67,
+            "exp": 12.96,
+            "pnl": 5276.2,
+            "dd_trade": 1742.2,
+            "dd_daily": 1613.5,
+            "sharpe": 4.5,
+            "pnl_dd": 3.03,
+            "d_sharpe": -0.08,
+            "d_pnl_dd": -0.67
+          },
+          "OCT_NOV": {
+            "trades": 128,
+            "avg_exp": 1.08,
+            "wr": 53.1,
+            "pf": 1.01,
+            "exp": 0.41,
+            "pnl": 52.8,
+            "dd_trade": 1742.2,
+            "dd_daily": 1613.5,
+            "sharpe": 0.12,
+            "pnl_dd": 0.03,
+            "d_sharpe": -0.66,
+            "d_pnl_dd": -0.17
+          }
+        }
+      }
+    },
+    "oos_trades": {
+      "W0_BASELINE": {
+        "description": "Baseline Painel WIN (1.0x em tudo)",
+        "periods": {
+          "FULL": {
+            "trades": 16037,
+            "avg_exp": 1.0,
+            "wr": 54.0,
+            "pf": 1.28,
+            "exp": 6.23,
+            "pnl": 99909.0,
+            "dd_trade": 5068.0,
+            "dd_daily": 4603.0,
+            "sharpe": 6.11,
+            "pnl_dd": 19.71,
+            "d_sharpe": 0.0,
+            "d_pnl_dd": 0.0
+          },
+          "IS_H1": {
+            "trades": 9501,
+            "avg_exp": 1.0,
+            "wr": 52.9,
+            "pf": 1.21,
+            "exp": 4.75,
+            "pnl": 45129.0,
+            "dd_trade": 5068.0,
+            "dd_daily": 4603.0,
+            "sharpe": 4.45,
+            "pnl_dd": 8.9,
+            "d_sharpe": 0.0,
+            "d_pnl_dd": 0.0
+          },
+          "OOS_H2": {
+            "trades": 6536,
+            "avg_exp": 1.0,
+            "wr": 55.7,
+            "pf": 1.4,
+            "exp": 8.38,
+            "pnl": 54780.0,
+            "dd_trade": 3819.0,
+            "dd_daily": 2934.0,
+            "sharpe": 9.0,
+            "pnl_dd": 14.34,
+            "d_sharpe": 0.0,
+            "d_pnl_dd": 0.0
+          },
+          "OCT_NOV": {
+            "trades": 2183,
+            "avg_exp": 1.0,
+            "wr": 50.6,
+            "pf": 1.23,
+            "exp": 5.3,
+            "pnl": 11578.0,
+            "dd_trade": 3040.0,
+            "dd_daily": 2110.0,
+            "sharpe": 6.47,
+            "pnl_dd": 3.81,
+            "d_sharpe": 0.0,
+            "d_pnl_dd": 0.0
+          }
+        }
+      },
+      "F1_BC_TREND_BLOCK": {
+        "description": "Bloquear trades contra tendência forte das Blue Chips (|score|>=0.45)",
+        "periods": {
+          "FULL": {
+            "trades": 11244,
+            "avg_exp": 0.7,
+            "wr": 54.1,
+            "pf": 1.3,
+            "exp": 6.5,
+            "pnl": 73052.0,
+            "dd_trade": 4922.0,
+            "dd_daily": 3671.0,
+            "sharpe": 4.8,
+            "pnl_dd": 14.84,
+            "d_sharpe": -1.31,
+            "d_pnl_dd": -4.87
+          },
+          "IS_H1": {
+            "trades": 6804,
+            "avg_exp": 0.72,
+            "wr": 52.6,
+            "pf": 1.23,
+            "exp": 5.16,
+            "pnl": 35141.0,
+            "dd_trade": 4922.0,
+            "dd_daily": 3344.0,
+            "sharpe": 3.8,
+            "pnl_dd": 7.14,
+            "d_sharpe": -0.65,
+            "d_pnl_dd": -1.76
+          },
+          "OOS_H2": {
+            "trades": 4440,
+            "avg_exp": 0.68,
+            "wr": 56.5,
+            "pf": 1.42,
+            "exp": 8.54,
+            "pnl": 37911.0,
+            "dd_trade": 4685.0,
+            "dd_daily": 3671.0,
+            "sharpe": 6.38,
+            "pnl_dd": 8.09,
+            "d_sharpe": -2.62,
+            "d_pnl_dd": -6.25
+          },
+          "OCT_NOV": {
+            "trades": 1252,
+            "avg_exp": 0.57,
+            "wr": 48.9,
+            "pf": 1.15,
+            "exp": 3.25,
+            "pnl": 4063.0,
+            "dd_trade": 4685.0,
+            "dd_daily": 3671.0,
+            "sharpe": 2.44,
+            "pnl_dd": 0.87,
+            "d_sharpe": -4.03,
+            "d_pnl_dd": -2.94
+          }
+        }
+      },
+      "F1B_BC_TREND_HALF": {
+        "description": "Reduzir 0.5x contra tendência forte das Blue Chips (|score|>=0.45)",
+        "periods": {
+          "FULL": {
+            "trades": 16037,
+            "avg_exp": 0.85,
+            "wr": 54.0,
+            "pf": 1.29,
+            "exp": 5.39,
+            "pnl": 86480.5,
+            "dd_trade": 4922.0,
+            "dd_daily": 3214.5,
+            "sharpe": 5.75,
+            "pnl_dd": 17.57,
+            "d_sharpe": -0.36,
+            "d_pnl_dd": -2.14
+          },
+          "IS_H1": {
+            "trades": 9501,
+            "avg_exp": 0.86,
+            "wr": 52.9,
+            "pf": 1.22,
+            "exp": 4.22,
+            "pnl": 40135.0,
+            "dd_trade": 4922.0,
+            "dd_daily": 3214.5,
+            "sharpe": 4.31,
+            "pnl_dd": 8.15,
+            "d_sharpe": -0.14,
+            "d_pnl_dd": -0.75
+          },
+          "OOS_H2": {
+            "trades": 6536,
+            "avg_exp": 0.84,
+            "wr": 55.7,
+            "pf": 1.41,
+            "exp": 7.09,
+            "pnl": 46345.5,
+            "dd_trade": 3786.5,
+            "dd_daily": 2901.5,
+            "sharpe": 8.21,
+            "pnl_dd": 12.24,
+            "d_sharpe": -0.79,
+            "d_pnl_dd": -2.1
+          },
+          "OCT_NOV": {
+            "trades": 2183,
+            "avg_exp": 0.79,
+            "wr": 50.6,
+            "pf": 1.2,
+            "exp": 3.58,
+            "pnl": 7820.5,
+            "dd_trade": 3377.0,
+            "dd_daily": 2034.0,
+            "sharpe": 4.97,
+            "pnl_dd": 2.32,
+            "d_sharpe": -1.5,
+            "d_pnl_dd": -1.49
+          }
+        }
+      },
+      "F2_SKEW_HIGH_NO_BUY": {
+        "description": "Reduzir 0.5x em COMPRA com Skew BOVA11 >= P75",
+        "periods": {
+          "FULL": {
+            "trades": 16037,
+            "avg_exp": 0.94,
+            "wr": 54.0,
+            "pf": 1.28,
+            "exp": 5.8,
+            "pnl": 93039.5,
+            "dd_trade": 5332.0,
+            "dd_daily": 4983.0,
+            "sharpe": 5.94,
+            "pnl_dd": 17.45,
+            "d_sharpe": -0.17,
+            "d_pnl_dd": -2.26
+          },
+          "IS_H1": {
+            "trades": 9501,
+            "avg_exp": 0.94,
+            "wr": 52.9,
+            "pf": 1.2,
+            "exp": 4.23,
+            "pnl": 40223.0,
+            "dd_trade": 5332.0,
+            "dd_daily": 4983.0,
+            "sharpe": 4.2,
+            "pnl_dd": 7.54,
+            "d_sharpe": -0.25,
+            "d_pnl_dd": -1.36
+          },
+          "OOS_H2": {
+            "trades": 6536,
+            "avg_exp": 0.94,
+            "wr": 55.7,
+            "pf": 1.42,
+            "exp": 8.08,
+            "pnl": 52816.5,
+            "dd_trade": 3779.5,
+            "dd_daily": 2932.0,
+            "sharpe": 8.83,
+            "pnl_dd": 13.97,
+            "d_sharpe": -0.17,
+            "d_pnl_dd": -0.37
+          },
+          "OCT_NOV": {
+            "trades": 2183,
+            "avg_exp": 0.88,
+            "wr": 50.6,
+            "pf": 1.27,
+            "exp": 5.46,
+            "pnl": 11910.5,
+            "dd_trade": 3006.0,
+            "dd_daily": 1953.0,
+            "sharpe": 7.1,
+            "pnl_dd": 3.96,
+            "d_sharpe": 0.63,
+            "d_pnl_dd": 0.15
+          }
+        }
+      },
+      "F3_PCR_OI_ALIGN_HALF": {
+        "description": "Reduzir 0.5x contra PCR_OI de BOVA11 (>1.15 alta / <0.85 baixa)",
+        "periods": {
+          "FULL": {
+            "trades": 16037,
+            "avg_exp": 0.78,
+            "wr": 54.0,
+            "pf": 1.29,
+            "exp": 4.92,
+            "pnl": 78887.5,
+            "dd_trade": 4392.5,
+            "dd_daily": 3777.0,
+            "sharpe": 5.98,
+            "pnl_dd": 17.96,
+            "d_sharpe": -0.13,
+            "d_pnl_dd": -1.75
+          },
+          "IS_H1": {
+            "trades": 9501,
+            "avg_exp": 0.76,
+            "wr": 52.9,
+            "pf": 1.21,
+            "exp": 3.64,
+            "pnl": 34588.0,
+            "dd_trade": 4392.5,
+            "dd_daily": 3777.0,
+            "sharpe": 4.33,
+            "pnl_dd": 7.87,
+            "d_sharpe": -0.12,
+            "d_pnl_dd": -1.03
+          },
+          "OOS_H2": {
+            "trades": 6536,
+            "avg_exp": 0.82,
+            "wr": 55.7,
+            "pf": 1.4,
+            "exp": 6.78,
+            "pnl": 44299.5,
+            "dd_trade": 3280.5,
+            "dd_daily": 1864.5,
+            "sharpe": 8.63,
+            "pnl_dd": 13.5,
+            "d_sharpe": -0.37,
+            "d_pnl_dd": -0.84
+          },
+          "OCT_NOV": {
+            "trades": 2183,
+            "avg_exp": 0.89,
+            "wr": 50.6,
+            "pf": 1.22,
+            "exp": 4.38,
+            "pnl": 9557.0,
+            "dd_trade": 3280.5,
+            "dd_daily": 1864.5,
+            "sharpe": 5.78,
+            "pnl_dd": 2.91,
+            "d_sharpe": -0.69,
+            "d_pnl_dd": -0.9
+          }
+        }
+      },
+      "F4_PANIC_NO_BUY": {
+        "description": "Bloquear COMPRA após queda com expansão de IV (pânico D-1)",
+        "periods": {
+          "FULL": {
+            "trades": 14613,
+            "avg_exp": 0.91,
+            "wr": 53.8,
+            "pf": 1.26,
+            "exp": 5.68,
+            "pnl": 82993.0,
+            "dd_trade": 6399.0,
+            "dd_daily": 5032.0,
+            "sharpe": 5.18,
+            "pnl_dd": 12.97,
+            "d_sharpe": -0.93,
+            "d_pnl_dd": -6.74
+          },
+          "IS_H1": {
+            "trades": 8683,
+            "avg_exp": 0.91,
+            "wr": 52.9,
+            "pf": 1.19,
+            "exp": 4.37,
+            "pnl": 37964.0,
+            "dd_trade": 6399.0,
+            "dd_daily": 5032.0,
+            "sharpe": 3.84,
+            "pnl_dd": 5.93,
+            "d_sharpe": -0.61,
+            "d_pnl_dd": -2.97
+          },
+          "OOS_H2": {
+            "trades": 5930,
+            "avg_exp": 0.91,
+            "wr": 55.2,
+            "pf": 1.36,
+            "exp": 7.59,
+            "pnl": 45029.0,
+            "dd_trade": 4295.0,
+            "dd_daily": 3406.0,
+            "sharpe": 7.46,
+            "pnl_dd": 10.48,
+            "d_sharpe": -1.54,
+            "d_pnl_dd": -3.86
+          },
+          "OCT_NOV": {
+            "trades": 1924,
+            "avg_exp": 0.88,
+            "wr": 50.3,
+            "pf": 1.2,
+            "exp": 4.63,
+            "pnl": 8916.0,
+            "dd_trade": 4295.0,
+            "dd_daily": 3342.0,
+            "sharpe": 5.47,
+            "pnl_dd": 2.08,
+            "d_sharpe": -1.0,
+            "d_pnl_dd": -1.73
+          }
+        }
+      },
+      "F4B_PANIC_HALF_BUY": {
+        "description": "Reduzir 0.5x COMPRA após queda com expansão de IV (pânico D-1)",
+        "periods": {
+          "FULL": {
+            "trades": 16037,
+            "avg_exp": 0.96,
+            "wr": 54.0,
+            "pf": 1.27,
+            "exp": 5.7,
+            "pnl": 91451.0,
+            "dd_trade": 5068.0,
+            "dd_daily": 4603.0,
+            "sharpe": 5.79,
+            "pnl_dd": 18.04,
+            "d_sharpe": -0.32,
+            "d_pnl_dd": -1.67
+          },
+          "IS_H1": {
+            "trades": 9501,
+            "avg_exp": 0.96,
+            "wr": 52.9,
+            "pf": 1.2,
+            "exp": 4.37,
+            "pnl": 41546.5,
+            "dd_trade": 5068.0,
+            "dd_daily": 4603.0,
+            "sharpe": 4.24,
+            "pnl_dd": 8.2,
+            "d_sharpe": -0.21,
+            "d_pnl_dd": -0.7
+          },
+          "OOS_H2": {
+            "trades": 6536,
+            "avg_exp": 0.95,
+            "wr": 55.7,
+            "pf": 1.38,
+            "exp": 7.64,
+            "pnl": 49904.5,
+            "dd_trade": 4055.0,
+            "dd_daily": 3170.0,
+            "sharpe": 8.47,
+            "pnl_dd": 12.31,
+            "d_sharpe": -0.53,
+            "d_pnl_dd": -2.03
+          },
+          "OCT_NOV": {
+            "trades": 2183,
+            "avg_exp": 0.94,
+            "wr": 50.6,
+            "pf": 1.22,
+            "exp": 4.69,
+            "pnl": 10247.0,
+            "dd_trade": 3108.0,
+            "dd_daily": 2224.5,
+            "sharpe": 6.2,
+            "pnl_dd": 3.3,
+            "d_sharpe": -0.27,
+            "d_pnl_dd": -0.51
+          }
+        }
+      },
+      "V1_HIGH_IV_BOOST": {
+        "description": "1.25x com IV Rank60 BOVA11 >= 50%, 0.75x abaixo",
+        "periods": {
+          "FULL": {
+            "trades": 16037,
+            "avg_exp": 1.09,
+            "wr": 54.0,
+            "pf": 1.28,
+            "exp": 6.64,
+            "pnl": 106501.2,
+            "dd_trade": 6739.2,
+            "dd_daily": 6463.0,
+            "sharpe": 5.83,
+            "pnl_dd": 15.8,
+            "d_sharpe": -0.28,
+            "d_pnl_dd": -3.91
+          },
+          "IS_H1": {
+            "trades": 9501,
+            "avg_exp": 1.07,
+            "wr": 52.9,
+            "pf": 1.19,
+            "exp": 4.64,
+            "pnl": 44109.2,
+            "dd_trade": 6739.2,
+            "dd_daily": 6463.0,
+            "sharpe": 3.92,
+            "pnl_dd": 6.55,
+            "d_sharpe": -0.53,
+            "d_pnl_dd": -2.35
+          },
+          "OOS_H2": {
+            "trades": 6536,
+            "avg_exp": 1.11,
+            "wr": 55.7,
+            "pf": 1.42,
+            "exp": 9.55,
+            "pnl": 62392.0,
+            "dd_trade": 3800.0,
+            "dd_daily": 2637.5,
+            "sharpe": 9.15,
+            "pnl_dd": 16.42,
+            "d_sharpe": 0.15,
+            "d_pnl_dd": 2.08
+          },
+          "OCT_NOV": {
+            "trades": 2183,
+            "avg_exp": 1.13,
+            "wr": 50.6,
+            "pf": 1.24,
+            "exp": 6.22,
+            "pnl": 13580.0,
+            "dd_trade": 3800.0,
+            "dd_daily": 2637.5,
+            "sharpe": 6.35,
+            "pnl_dd": 3.57,
+            "d_sharpe": -0.12,
+            "d_pnl_dd": -0.24
+          }
+        }
+      },
+      "V2_LOW_IV_HALF": {
+        "description": "0.5x com IV Rank60 BOVA11 <= 25% (vol comprimida)",
+        "periods": {
+          "FULL": {
+            "trades": 16037,
+            "avg_exp": 0.89,
+            "wr": 54.0,
+            "pf": 1.28,
+            "exp": 5.54,
+            "pnl": 88860.5,
+            "dd_trade": 5263.5,
+            "dd_daily": 5042.5,
+            "sharpe": 5.94,
+            "pnl_dd": 16.88,
+            "d_sharpe": -0.17,
+            "d_pnl_dd": -2.83
+          },
+          "IS_H1": {
+            "trades": 9501,
+            "avg_exp": 0.86,
+            "wr": 52.9,
+            "pf": 1.21,
+            "exp": 4.03,
+            "pnl": 38328.5,
+            "dd_trade": 5263.5,
+            "dd_daily": 5042.5,
+            "sharpe": 4.19,
+            "pnl_dd": 7.28,
+            "d_sharpe": -0.26,
+            "d_pnl_dd": -1.62
+          },
+          "OOS_H2": {
+            "trades": 6536,
+            "avg_exp": 0.94,
+            "wr": 55.7,
+            "pf": 1.4,
+            "exp": 7.73,
+            "pnl": 50532.0,
+            "dd_trade": 3040.0,
+            "dd_daily": 2220.5,
+            "sharpe": 8.87,
+            "pnl_dd": 16.62,
+            "d_sharpe": -0.13,
+            "d_pnl_dd": 2.28
+          },
+          "OCT_NOV": {
+            "trades": 2183,
+            "avg_exp": 0.98,
+            "wr": 50.6,
+            "pf": 1.23,
+            "exp": 5.11,
+            "pnl": 11162.0,
+            "dd_trade": 3040.0,
+            "dd_daily": 2110.0,
+            "sharpe": 6.25,
+            "pnl_dd": 3.67,
+            "d_sharpe": -0.22,
+            "d_pnl_dd": -0.14
+          }
+        }
+      },
+      "V3_HIGH_IMP_RANGE_BOOST": {
+        "description": "1.25x com Range Implícito Diário >= 1.25%, 0.75x abaixo",
+        "periods": {
+          "FULL": {
+            "trades": 16037,
+            "avg_exp": 0.98,
+            "wr": 54.0,
+            "pf": 1.29,
+            "exp": 6.23,
+            "pnl": 99952.8,
+            "dd_trade": 6152.5,
+            "dd_daily": 4975.5,
+            "sharpe": 6.0,
+            "pnl_dd": 16.25,
+            "d_sharpe": -0.11,
+            "d_pnl_dd": -3.46
+          },
+          "IS_H1": {
+            "trades": 9501,
+            "avg_exp": 0.94,
+            "wr": 52.9,
+            "pf": 1.22,
+            "exp": 4.63,
+            "pnl": 44028.8,
+            "dd_trade": 6152.5,
+            "dd_daily": 4975.5,
+            "sharpe": 4.34,
+            "pnl_dd": 7.16,
+            "d_sharpe": -0.11,
+            "d_pnl_dd": -1.74
+          },
+          "OOS_H2": {
+            "trades": 6536,
+            "avg_exp": 1.04,
+            "wr": 55.7,
+            "pf": 1.39,
+            "exp": 8.56,
+            "pnl": 55924.0,
+            "dd_trade": 3800.0,
+            "dd_daily": 2637.5,
+            "sharpe": 8.71,
+            "pnl_dd": 14.72,
+            "d_sharpe": -0.29,
+            "d_pnl_dd": 0.38
+          },
+          "OCT_NOV": {
+            "trades": 2183,
+            "avg_exp": 1.19,
+            "wr": 50.6,
+            "pf": 1.22,
+            "exp": 5.95,
+            "pnl": 12984.5,
+            "dd_trade": 3800.0,
+            "dd_daily": 2637.5,
+            "sharpe": 6.02,
+            "pnl_dd": 3.42,
+            "d_sharpe": -0.45,
+            "d_pnl_dd": -0.39
+          }
+        }
+      },
+      "V4_VRP_POS_BOOST": {
+        "description": "1.25x com VRP BOVA11 > 0, 0.75x se <= 0",
+        "periods": {
+          "FULL": {
+            "trades": 16037,
+            "avg_exp": 1.03,
+            "wr": 54.0,
+            "pf": 1.27,
+            "exp": 6.14,
+            "pnl": 98528.2,
+            "dd_trade": 6152.5,
+            "dd_daily": 5549.2,
+            "sharpe": 5.54,
+            "pnl_dd": 16.01,
+            "d_sharpe": -0.57,
+            "d_pnl_dd": -3.7
+          },
+          "IS_H1": {
+            "trades": 9501,
+            "avg_exp": 1.05,
+            "wr": 52.9,
+            "pf": 1.21,
+            "exp": 4.88,
+            "pnl": 46396.8,
+            "dd_trade": 6152.5,
+            "dd_daily": 5549.2,
+            "sharpe": 4.12,
+            "pnl_dd": 7.54,
+            "d_sharpe": -0.33,
+            "d_pnl_dd": -1.36
+          },
+          "OOS_H2": {
+            "trades": 6536,
+            "avg_exp": 1.01,
+            "wr": 55.7,
+            "pf": 1.37,
+            "exp": 7.98,
+            "pnl": 52131.5,
+            "dd_trade": 5549.8,
+            "dd_daily": 3667.5,
+            "sharpe": 8.18,
+            "pnl_dd": 9.39,
+            "d_sharpe": -0.82,
+            "d_pnl_dd": -4.95
+          },
+          "OCT_NOV": {
+            "trades": 2183,
+            "avg_exp": 0.93,
+            "wr": 50.6,
+            "pf": 1.21,
+            "exp": 4.49,
+            "pnl": 9804.0,
+            "dd_trade": 2617.5,
+            "dd_daily": 1878.8,
+            "sharpe": 6.15,
+            "pnl_dd": 3.75,
+            "d_sharpe": -0.32,
+            "d_pnl_dd": -0.06
+          }
+        }
+      },
+      "V5_VRP_NEG_BOOST": {
+        "description": "1.25x com VRP BOVA11 <= 0, 0.75x se > 0",
+        "periods": {
+          "FULL": {
+            "trades": 16037,
+            "avg_exp": 0.97,
+            "wr": 54.0,
+            "pf": 1.3,
+            "exp": 6.32,
+            "pnl": 101289.8,
+            "dd_trade": 6327.5,
+            "dd_daily": 5753.8,
+            "sharpe": 6.31,
+            "pnl_dd": 16.01,
+            "d_sharpe": 0.2,
+            "d_pnl_dd": -3.7
+          },
+          "IS_H1": {
+            "trades": 9501,
+            "avg_exp": 0.95,
+            "wr": 52.9,
+            "pf": 1.21,
+            "exp": 4.62,
+            "pnl": 43861.2,
+            "dd_trade": 6327.5,
+            "dd_daily": 5753.8,
+            "sharpe": 4.54,
+            "pnl_dd": 6.93,
+            "d_sharpe": 0.09,
+            "d_pnl_dd": -1.97
+          },
+          "OOS_H2": {
+            "trades": 6536,
+            "avg_exp": 0.99,
+            "wr": 55.7,
+            "pf": 1.44,
+            "exp": 8.79,
+            "pnl": 57428.5,
+            "dd_trade": 3757.5,
+            "dd_daily": 2390.0,
+            "sharpe": 9.13,
+            "pnl_dd": 15.28,
+            "d_sharpe": 0.13,
+            "d_pnl_dd": 0.94
+          },
+          "OCT_NOV": {
+            "trades": 2183,
+            "avg_exp": 1.07,
+            "wr": 50.6,
+            "pf": 1.25,
+            "exp": 6.12,
+            "pnl": 13352.0,
+            "dd_trade": 3757.5,
+            "dd_daily": 2350.5,
+            "sharpe": 6.43,
+            "pnl_dd": 3.55,
+            "d_sharpe": -0.04,
+            "d_pnl_dd": -0.26
+          }
+        }
+      },
+      "V6_IV_EXPANDING_BOOST": {
+        "description": "1.25x com IV das Blue Chips subindo (ΔIV1d > 0), 0.75x se <= 0",
+        "periods": {
+          "FULL": {
+            "trades": 16037,
+            "avg_exp": 1.03,
+            "wr": 54.0,
+            "pf": 1.28,
+            "exp": 6.25,
+            "pnl": 100172.8,
+            "dd_trade": 6072.5,
+            "dd_daily": 4765.8,
+            "sharpe": 5.76,
+            "pnl_dd": 16.5,
+            "d_sharpe": -0.35,
+            "d_pnl_dd": -3.21
+          },
+          "IS_H1": {
+            "trades": 9501,
+            "avg_exp": 1.04,
+            "wr": 52.9,
+            "pf": 1.2,
+            "exp": 4.78,
+            "pnl": 45440.2,
+            "dd_trade": 6072.5,
+            "dd_daily": 4765.8,
+            "sharpe": 4.17,
+            "pnl_dd": 7.48,
+            "d_sharpe": -0.28,
+            "d_pnl_dd": -1.42
+          },
+          "OOS_H2": {
+            "trades": 6536,
+            "avg_exp": 1.02,
+            "wr": 55.7,
+            "pf": 1.4,
+            "exp": 8.37,
+            "pnl": 54732.5,
+            "dd_trade": 3513.0,
+            "dd_daily": 2693.0,
+            "sharpe": 8.62,
+            "pnl_dd": 15.58,
+            "d_sharpe": -0.38,
+            "d_pnl_dd": 1.24
+          },
+          "OCT_NOV": {
+            "trades": 2183,
+            "avg_exp": 1.01,
+            "wr": 50.6,
+            "pf": 1.22,
+            "exp": 5.16,
+            "pnl": 11260.5,
+            "dd_trade": 3513.0,
+            "dd_daily": 2477.5,
+            "sharpe": 5.92,
+            "pnl_dd": 3.21,
+            "d_sharpe": -0.55,
+            "d_pnl_dd": -0.6
+          }
+        }
+      }
+    },
+    "verdicts": {
+      "W0_BASELINE": "BASE",
+      "F1_BC_TREND_BLOCK": "REPROVADO",
+      "F1B_BC_TREND_HALF": "REPROVADO",
+      "F2_SKEW_HIGH_NO_BUY": "PARCIAL",
+      "F3_PCR_OI_ALIGN_HALF": "REPROVADO",
+      "F4_PANIC_NO_BUY": "REPROVADO",
+      "F4B_PANIC_HALF_BUY": "REPROVADO",
+      "V1_HIGH_IV_BOOST": "REPROVADO",
+      "V2_LOW_IV_HALF": "REPROVADO",
+      "V3_HIGH_IMP_RANGE_BOOST": "REPROVADO",
+      "V4_VRP_POS_BOOST": "REPROVADO",
+      "V5_VRP_NEG_BOOST": "PARCIAL",
+      "V6_IV_EXPANDING_BOOST": "REPROVADO"
+    }
+  },
+  "chart": "C:\\Users\\ryzen\\.gemini\\antigravity\\brain\\e2411bdc-9ae6-43b1-bd76-6473cc3fa5db\\options_bluechips_win_study_2026.png"
+}

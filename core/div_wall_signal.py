@@ -108,7 +108,8 @@ def compute_flow(bars: List[dict], asset: str) -> List[dict]:
             - 0.85 * float(b.get("ret_delta_bar", 0.0)),
             0,
         )
-        force = round(0.45 * phi_wyk + 0.25 * phi_porte + 0.30 * phi_inst, 0)
+        # Fluxo 80/20 MT5 Puro: 80% absorção Wyckoff + 20% saldo de agressão (delta_bar)
+        force = round(0.80 * phi_wyk + 0.20 * (bv - sv), 0)
         forces.append(force)
         f1 = forces[i - 1] if i >= 1 else force
         f2 = forces[i - 2] if i >= 2 else f1
