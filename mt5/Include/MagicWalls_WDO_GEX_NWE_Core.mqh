@@ -741,6 +741,7 @@ public:
                  {
                   m_slots[k].lots = pos_lots;
                   m_slots[k].real_synced = true;
+                  m_last_sent_lots[k] = MathRound((double)(m_slots[k].dir * m_slots[k].lots) * m_lot_mult);
                   if(m_slots[k].avg_price <= 0.0) m_slots[k].avg_price = bid_ref;
                   if(m_slots[k].p1_entry <= 0.0)  m_slots[k].p1_entry  = bid_ref;
                   if(m_slots[k].curr_sl <= 0.0 && pos_sl > 0.0) m_slots[k].curr_sl = Round05(pos_sl);
@@ -760,6 +761,7 @@ public:
                   m_slots[k].init_tp_pts    = MathAbs(m_slots[k].curr_tp - bid_ref);
                   m_slots[k].entry_bar_time = pos_time;
                   m_slots[k].real_synced    = true;
+                  m_last_sent_lots[k]       = MathRound((double)(m_slots[k].dir * m_slots[k].lots) * m_lot_mult);
                   if(m_slots[k].be_trig <= 0.0)  { m_slots[k].be_trig = (k >= 15) ? 12.5 : 7.0; m_slots[k].be_lock = 1.5; }
                   if(m_slots[k].tr_trig <= 0.0 && k != 11 && k != 13 && k != 14) { m_slots[k].tr_trig = (k >= 15) ? 26.0 : 13.5; m_slots[k].tr_dist = (k >= 15) ? 10.5 : 5.0; }
                   if(m_slots[k].max_hold_bars <= 0) m_slots[k].max_hold_bars = (k >= 15) ? 120 : ((k == 11 || k == 13 || k == 14) ? 26 : 16);
@@ -784,10 +786,12 @@ public:
               {
                if(m_ord.SelectByIndex(i) && m_ord.Symbol() == _Symbol && m_ord.Magic() == slot_magic)
                  {
+                  ENUM_ORDER_TYPE otype = m_ord.OrderType();
+                  if(!IsPendingOrderType(otype))
+                     continue;
                   found_ord = true;
                   if(m_slots[k].pend_dir == 0)
                     {
-                     ENUM_ORDER_TYPE otype = m_ord.OrderType();
                      m_slots[k].pend_dir      = (otype == ORDER_TYPE_BUY_LIMIT || otype == ORDER_TYPE_BUY_STOP) ? 1 : -1;
                      m_slots[k].pend_type     = (otype == ORDER_TYPE_BUY_LIMIT || otype == ORDER_TYPE_SELL_LIMIT) ? 1 : 2;
                      m_slots[k].pend_price    = Round05(m_ord.PriceOpen());
@@ -841,6 +845,7 @@ public:
       m_slots[k].init_sl_pts = 0.0;
       m_slots[k].init_tp_pts = 0.0;
       m_slots[k].real_synced = false;
+      m_last_sent_lots[k] = 0.0;
      }
 
    double            Round05(double val)
@@ -1633,6 +1638,27 @@ public:
       return tot;
      }
 
+   bool              IsPendingOrderType(ENUM_ORDER_TYPE otype)
+     {
+      return (otype == ORDER_TYPE_BUY_LIMIT || otype == ORDER_TYPE_SELL_LIMIT ||
+              otype == ORDER_TYPE_BUY_STOP  || otype == ORDER_TYPE_SELL_STOP  ||
+              otype == ORDER_TYPE_BUY_STOP_LIMIT || otype == ORDER_TYPE_SELL_STOP_LIMIT);
+     }
+
+   bool              HasInFlightMarketOrderForSlot(int k)
+     {
+      long slot_magic = m_base_magic + k;
+      for(int i=OrdersTotal()-1; i>=0; i--)
+        {
+         if(m_ord.SelectByIndex(i) && m_ord.Symbol() == _Symbol && m_ord.Magic() == slot_magic)
+           {
+            if(!IsPendingOrderType(m_ord.OrderType()))
+               return true;
+           }
+        }
+      return false;
+     }
+
    void              DeletePendingOrdersForSlot(int k)
      {
       long slot_magic = m_base_magic + k;
@@ -1640,7 +1666,7 @@ public:
         {
          if(m_ord.SelectByIndex(i))
            {
-            if(m_ord.Symbol() == _Symbol && m_ord.Magic() == slot_magic)
+            if(m_ord.Symbol() == _Symbol && m_ord.Magic() == slot_magic && IsPendingOrderType(m_ord.OrderType()))
                m_trade.OrderDelete(m_ord.Ticket());
            }
         }
@@ -1653,7 +1679,7 @@ public:
         {
          if(m_ord.SelectByIndex(i))
            {
-            if(m_ord.Symbol() == _Symbol && m_ord.Magic() == slot_magic)
+            if(m_ord.Symbol() == _Symbol && m_ord.Magic() == slot_magic && IsPendingOrderType(m_ord.OrderType()))
                return true;
            }
         }
@@ -1746,6 +1772,8 @@ public:
               }
 
             ulong now_ms = GetTickCount64();
+            if(!MQLInfoInteger(MQL_TESTER) && HasInFlightMarketOrderForSlot(k))
+               continue;
             if(!MQLInfoInteger(MQL_TESTER) && m_last_order_ms[k] > 0)
               {
                ulong elapsed = now_ms - m_last_order_ms[k];
@@ -1795,6 +1823,18 @@ public:
                // Circuit Breaker: Nunca adiciona lotes se ja atingiu o teto maximo do slot!
                if(MathAbs(actual_signed) >= max_slot_vol - 0.01 && MathAbs(target_signed) > MathAbs(actual_signed))
                   continue;
+
+               // Trava Anti-Reentrada Fantasma: se o slot ja foi sincronizado para este mesmo alvo
+               // e os lotes reais diminuiram na corretora (SL/TP parcial em transito ou fechamento manual),
+               // JAMAIS reabre os contratos encerrados!
+               if(m_slots[k].real_synced && MathAbs(target_signed) > MathAbs(actual_signed) &&
+                  MathAbs(target_signed - m_last_sent_lots[k]) < 0.01)
+                 {
+                  if(!MQLInfoInteger(MQL_TESTER))
+                     PrintFormat("[MAGIC WALLS %s] Reentrada fantasma BLOQUEADA (alvo=%.0f == enviado=%.0f | real=%.0f | SL/TP em transito)",
+                                 m_slots[k].name, target_signed, m_last_sent_lots[k], actual_signed);
+                  continue;
+                 }
 
                if(!MQLInfoInteger(MQL_TESTER))
                  {
@@ -1850,6 +1890,21 @@ public:
                      ResetSlotPosition(k);
                   continue;
                  }
+               // Trava SL Guard: nunca envia entrada/adicao a mercado colada ou alem do proprio SL
+               if(!MQLInfoInteger(MQL_TESTER) && sl_srv > 0.0 && MathAbs(target_signed) > MathAbs(actual_signed))
+                 {
+                  double chk_bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
+                  double chk_ask = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
+                  if((diff < 0.0 && chk_ask > 0.0 && (chk_ask >= sl_srv - 0.5 || chk_bid >= sl_srv - 0.5)) ||
+                     (diff > 0.0 && chk_bid > 0.0 && (chk_bid <= sl_srv + 0.5 || chk_ask <= sl_srv + 0.5)))
+                    {
+                     PrintFormat("[MAGIC WALLS %s] Ordem BLOQUEADA por SL Guard (diff=%.0f | Bid=%.1f | Ask=%.1f | SL=%.1f)",
+                                 m_slots[k].name, diff, chk_bid, chk_ask, sl_srv);
+                     if(!m_slots[k].real_synced)
+                        ResetSlotPosition(k);
+                     continue;
+                    }
+                 }
                bool ok = false;
                if(diff > 0.0)
                   ok = m_trade.Buy(vol, _Symbol, 0.0, sl_srv, tp_srv, m_slots[k].name);
@@ -1857,10 +1912,11 @@ public:
                   ok = m_trade.Sell(vol, _Symbol, 0.0, sl_srv, tp_srv, m_slots[k].name);
 
                m_last_order_ms[k] = GetTickCount64();
-               m_last_sent_lots[k] = target_signed;
-
                if(ok)
+                 {
+                  m_last_sent_lots[k] = target_signed;
                   m_slots[k].real_synced = true;
+                 }
                else if(!MQLInfoInteger(MQL_TESTER) && !m_slots[k].real_synced)
                   ResetSlotPosition(k);
               }
@@ -2016,6 +2072,7 @@ public:
                                     m_slots[k].max_hold_bars, true, pt_save, pl_save,
                                     m_slots[k].pend_def_wall, m_slots[k].pend_be_mode, m_slots[k].pend_wall_buf);
                   m_slots[k].real_synced = true;
+                  m_last_sent_lots[k] = MathRound((double)(m_slots[k].dir * m_slots[k].lots) * m_lot_mult);
                   m_slots[k].last_entry_bar_time = m_slots[k].pend_bar_time;
                   if(k == 16)
                      m_slots[k].last_trade_date = today_str;

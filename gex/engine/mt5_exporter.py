@@ -222,3 +222,50 @@ def export_wdo_to_mt5_common(walls, ref_date=None, session_date=None, current_wd
     print(f"      [MT5 WDO Exporter] Arquivos Magic Walls WDO atualizados em Common\\Files ({len(walls)} niveis hoje | {len(hist_map)} dias no historico)")
     return common_dir
 
+
+def export_adaptive_win_to_mt5_common(daily_row: dict, history_rows: list) -> str:
+    """
+    Exporta parâmetros adaptativos (Range 20d, Threshold, HighVol, ExtShift, Placar 20t) do WIN
+    para Common\\Files e mt5\\Files:
+      1. magicwalls_adaptive_win_daily.csv   -> Parametros para o pregao atual (Live / Demo)
+      2. magicwalls_adaptive_win_history.csv -> Serie historica causal 2026+ (Strategy Tester)
+    """
+    common_dir = get_mt5_common_files_dir()
+    project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    local_mt5_dir = os.path.join(project_root, "mt5", "Files")
+    os.makedirs(local_mt5_dir, exist_ok=True)
+
+    header = "session_date;range_20d_pts;adapt_thr_pts;half_width_pts;high_vol_mode;ext_shift_pts;w23_20t_pct;w1_20t_pct"
+
+    def _fmt(row: dict) -> str:
+        hv = 1 if bool(row.get("high_vol_mode", False)) else 0
+        return (
+            f"{str(row.get('session_date', ''))[:10]};"
+            f"{float(row.get('range_20d_pts', 2600.0)):.1f};"
+            f"{float(row.get('adapt_thr_pts', 310.0)):.1f};"
+            f"{float(row.get('half_width_pts', 260.0)):.1f};"
+            f"{hv};"
+            f"{float(row.get('ext_shift_pts', 180.0)):.1f};"
+            f"{float(row.get('w23_20t_pct', 60.0)):.1f};"
+            f"{float(row.get('w1_20t_pct', 60.0)):.1f}"
+        )
+
+    daily_content = "\n".join([header, _fmt(daily_row)]) + "\n"
+    sorted_hist = sorted(history_rows, key=lambda r: str(r.get("session_date", "")))
+    hist_lines = [header] + [_fmt(r) for r in sorted_hist]
+    hist_content = "\n".join(hist_lines) + "\n"
+
+    for target_dir in (common_dir, local_mt5_dir):
+        with open(os.path.join(target_dir, "magicwalls_adaptive_win_daily.csv"), "w", encoding="ascii", errors="ignore") as f:
+            f.write(daily_content)
+        with open(os.path.join(target_dir, "magicwalls_adaptive_win_history.csv"), "w", encoding="ascii", errors="ignore") as f:
+            f.write(hist_content)
+
+    print(
+        f"      [MT5 Adaptive WIN Exporter] magicwalls_adaptive_win_*.csv gravados "
+        f"({daily_row.get('session_date')} | Thr={float(daily_row.get('adapt_thr_pts', 0)):.0f} | "
+        f"HV={1 if daily_row.get('high_vol_mode') else 0} | {len(sorted_hist)} dias no historico)"
+    )
+    return common_dir
+
+

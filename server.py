@@ -1956,6 +1956,13 @@ def _parse_morning_brief_files() -> dict:
         or datetime.now().strftime("%d/%m/%Y")
     )
 
+    eod_audit = {}
+    try:
+        from core.eod_walls_audit import get_eod_walls_audit
+        eod_audit = get_eod_walls_audit()
+    except Exception:
+        eod_audit = {}
+
     return {
         "ok": True,
         "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
@@ -1964,6 +1971,7 @@ def _parse_morning_brief_files() -> dict:
         "wdo": {**wdo_cache, "report": wdo_report},
         "calendar": calendar,
         "global_assets": global_assets,
+        "eod_walls_audit": eod_audit,
     }
 
 
@@ -1973,6 +1981,16 @@ def get_morning_brief():
         return _parse_morning_brief_files()
     except Exception as e:
         return {"ok": False, "error": str(e)}
+
+
+@app.get("/api/eod-walls-audit")
+def get_eod_walls_audit_endpoint():
+    """Auditoria EOD causal das Walls (placar dos últimos 20 toques e largura adaptativa)."""
+    try:
+        from core.eod_walls_audit import get_eod_walls_audit
+        return get_eod_walls_audit()
+    except Exception as e:
+        return {"ok": False, "error": str(e), "assets": {}}
 
 
 @app.get("/api/live-calendar")
@@ -2689,6 +2707,70 @@ def get_compass_etapa3():
         from core.options_live_radar_engine import options_radar_singleton
         with _mt5_lock:
             return options_radar_singleton.update()
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return {"ok": False, "error": str(e)}
+
+
+@app.get("/api/options-strategy-radar/analyze")
+def get_options_strategy_radar_analyze(
+    symbol: str = "PETR4",
+    expiry: str = "",
+    force: int = 0,
+):
+    """Analisa cadeia de opções B3 (MT5 ao vivo + fallback EOD B3) e ranqueia 12 estratégias."""
+    try:
+        from core.b3_options_strategy_radar import b3_options_strategy_radar_singleton
+        return b3_options_strategy_radar_singleton.analyze(
+            symbol=symbol,
+            expiry=expiry or None,
+            force=bool(force),
+            mt5_lock=_mt5_lock,
+        )
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return {"ok": False, "symbol": (symbol or "PETR4").upper().strip(), "error": str(e)}
+
+
+@app.get("/api/options-strategy-radar/screener")
+def get_options_strategy_radar_screener(force: int = 0):
+    """Executa screener dos 10 ativos mais líquidos de opções na B3."""
+    try:
+        from core.b3_options_strategy_radar import b3_options_strategy_radar_singleton
+        return b3_options_strategy_radar_singleton.run_screener(
+            force=bool(force),
+            mt5_lock=_mt5_lock,
+        )
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return {"ok": False, "rows": [], "errors": [str(e)]}
+
+
+@app.get("/api/options-strategy-radar/quotes")
+def get_options_strategy_radar_quotes(tickers: str = ""):
+    """Busca cotações leves (MT5 / cache EOD) para mark-to-market de posições abertas."""
+    try:
+        from core.b3_options_strategy_radar import b3_options_strategy_radar_singleton
+        tks = [t.strip() for t in (tickers or "").split(",") if t.strip()]
+        return b3_options_strategy_radar_singleton.fetch_ticker_quotes(tks, mt5_lock=_mt5_lock)
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return {"ok": False, "quotes": {}, "error": str(e)}
+
+
+@app.get("/api/options-strategy-radar/win-context")
+def get_options_strategy_radar_win_context(force: int = 0):
+    """Termômetro visual de opções BOVA11 (Range Implícito, VRP, Skew 60d) para leitura do WIN."""
+    try:
+        from core.b3_options_strategy_radar import b3_options_strategy_radar_singleton
+        return b3_options_strategy_radar_singleton.get_win_options_context(
+            force=bool(force),
+            mt5_lock=_mt5_lock,
+        )
     except Exception as e:
         import traceback
         traceback.print_exc()

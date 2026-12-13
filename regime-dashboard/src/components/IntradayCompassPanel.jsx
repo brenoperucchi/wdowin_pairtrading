@@ -253,6 +253,33 @@ function fetchM1ChartByDate(dateKey, force = false) {
     return p;
 }
 
+let _EOD_AUDIT_CACHE = null;
+let _EOD_AUDIT_INFLIGHT = null;
+function fetchEodWallsAudit(force = false) {
+    if (!force && _EOD_AUDIT_CACHE && (Date.now() - (_EOD_AUDIT_CACHE._fetchedAt || 0)) < 5 * 60 * 1000) {
+        return Promise.resolve(_EOD_AUDIT_CACHE);
+    }
+    if (!force && _EOD_AUDIT_INFLIGHT) {
+        return _EOD_AUDIT_INFLIGHT;
+    }
+    const p = authFetch(`${API_BASE}/api/eod-walls-audit`)
+        .then((r) => r.json())
+        .then((data) => {
+            _EOD_AUDIT_INFLIGHT = null;
+            if (data && data.ok) {
+                data._fetchedAt = Date.now();
+                _EOD_AUDIT_CACHE = data;
+            }
+            return data;
+        })
+        .catch((err) => {
+            _EOD_AUDIT_INFLIGHT = null;
+            throw err;
+        });
+    _EOD_AUDIT_INFLIGHT = p;
+    return p;
+}
+
 /* ══════════════════════════════════════════════════════════════════════════════
    1. GRÁFICO TRIPLO SINCRONIZADO ESTILO TRADINGVIEW ("FLUXO REAL + PINE GEX")
       - Visual Oficial TradingView Dark (#131722, grade #1e222d, Crosshair com tags de Preço/Hora)
@@ -297,7 +324,33 @@ function FluxoRealAsgChart({
     const [panOffsetRight, setPanOffsetRight] = useState(0); // quantas barras deslocado do fim
     const [yZoomFactor, setYZoomFactor] = useState(1.0); // >1 abre mais o eixo Y para ver mais Walls do Pine
     const isWallsHost = isWallsFlowLocalhost();
+    const enableReversalZones = !isWallsHost || isManualChartMode();
     const [showMidleWalls, setShowMidleWalls] = useState(true);
+    const [showReversalZones, setShowReversalZones] = useState(() => {
+        try { return window.localStorage.getItem("reversal_zones_v1") !== "0"; } catch (e) { return true; }
+    });
+    const toggleReversalZones = () => {
+        setShowReversalZones(v => {
+            try { window.localStorage.setItem("reversal_zones_v1", v ? "0" : "1"); } catch (e) { /* armazenamento indisponível */ }
+            return !v;
+        });
+    };
+    const [showEodScoreDrawer, setShowEodScoreDrawer] = useState(false);
+    const [eodAudit, setEodAudit] = useState(() => _EOD_AUDIT_CACHE);
+    const [hoveredAuditDayIdx, setHoveredAuditDayIdx] = useState(null);
+    useEffect(() => {
+        if (!enableReversalZones) return;
+        let cancelled = false;
+        fetchEodWallsAudit()
+            .then((data) => {
+                if (!cancelled && data && data.ok) {
+                    setEodAudit(data);
+                }
+            })
+            .catch(() => { /* silencioso se backend indisponível */ });
+        return () => { cancelled = true; };
+    }, [enableReversalZones, symKey]);
+    const auditAsset = (enableReversalZones && eodAudit?.assets?.[symKey]?.ok) ? eodAudit.assets[symKey] : null;
     const [showVolumeProfile, setShowVolumeProfile] = useState(() => {
         try { return window.localStorage.getItem("vol_profile_5176") !== "0"; } catch (e) { return true; }
     });
@@ -2215,6 +2268,40 @@ function FluxoRealAsgChart({
                             {showMidleWalls && <span className="mw-dot-accent" />}
                             <span>MidWalls</span>
                         </button>
+                        {enableReversalZones && (
+                            <>
+                                <button
+                                    type="button"
+                                    className="mw-btn"
+                                    data-active={showReversalZones ? "true" : "false"}
+                                    onClick={toggleReversalZones}
+                                    title="Exibir ou ocultar caixinhas adaptativas de Zona de Interesse de Reversão (W2/W3)"
+                                >
+                                    {showReversalZones && <span className="mw-dot-accent" />}
+                                    <span>Zonas Reversão</span>
+                                </button>
+                                {auditAsset && (() => {
+                                    const t20 = auditAsset.last20_touches || {};
+                                    const hp = Number(t20.hold_pct || 0);
+                                    const dotCol = hp >= 55 ? "#4cc38a" : hp >= 45 ? "#d4a259" : "#e5484d";
+                                    const hwTxt = fmtNum(auditAsset.adaptive_half_width_pts || 0, dec);
+                                    return (
+                                        <button
+                                            type="button"
+                                            className="mw-btn mw-mono"
+                                            data-active={showEodScoreDrawer ? "true" : "false"}
+                                            onClick={() => setShowEodScoreDrawer(v => !v)}
+                                            title="Abrir/fechar Placar EOD dos últimos 20 toques em W2/W3 e largura adaptativa por volatilidade"
+                                            style={{ fontSize: 11.5 }}
+                                        >
+                                            <span style={{ width: 7, height: 7, borderRadius: "50%", background: dotCol, display: "inline-block" }} />
+                                            <span>{`20t W2/W3: ${hp.toFixed(0)}% (${t20.hold_cnt || 0}/${t20.total || 0}) · ±${hwTxt}`}</span>
+                                            <span style={{ opacity: 0.7 }}>{showEodScoreDrawer ? "▴" : "▾"}</span>
+                                        </button>
+                                    );
+                                })()}
+                            </>
+                        )}
                         <button
                             type="button"
                             className="mw-btn"
@@ -2496,6 +2583,126 @@ function FluxoRealAsgChart({
                     )}
                 </div>
             </div>
+
+            {enableReversalZones && showEodScoreDrawer && auditAsset && (() => {
+                const ls = auditAsset.last_session || {};
+                const t20 = auditAsset.last20_touches || {};
+                const w1_20 = auditAsset.last20_touches_w1 || {};
+                const w1Fb = Boolean(auditAsset.w1_fallback_active);
+                const base = auditAsset.window_baseline || {};
+                const strip = Array.isArray(auditAsset.daily_strip_20d) ? auditAsset.daily_strip_20d : [];
+                const maxRng = Math.max(0.5, ...strip.map(s => Number(s.range_pct || 0)));
+                const selIdx = hoveredAuditDayIdx !== null && strip[hoveredAuditDayIdx] ? hoveredAuditDayIdx : (strip.length - 1);
+                const selDay = strip[selIdx] || null;
+                const isHv = Boolean(auditAsset.high_vol_mode);
+                const hwTxt = fmtNum(auditAsset.adaptive_half_width_pts || 0, dec);
+                const extTxt = fmtNum(auditAsset.extension_beyond_pts || 0, dec);
+                return (
+                    <div style={{
+                        background: "var(--mw-chrome)",
+                        borderBottom: "1px solid var(--mw-border, rgba(255,255,255,0.08))",
+                        padding: "10px 16px",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 8,
+                        fontSize: 12,
+                    }}>
+                        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12 }}>
+                                <span style={{ fontWeight: 600, color: "var(--mw-text-1)" }}>
+                                    Placar EOD · Últimos 20 Toques
+                                </span>
+                                <span className="mw-mono" style={{ color: Number(t20.hold_pct || 0) >= 55 ? "#4cc38a" : "#d4a259", fontWeight: 600 }}>
+                                    {`W2/W3: ${Number(t20.hold_pct || 0).toFixed(1)}% (${t20.hold_cnt || 0}/${t20.total || 0}) · Rev60m ${Number(t20.mean_rev60 || 0) >= 0 ? "+" : ""}${fmtNum(t20.mean_rev60 || 0, dec)}`}
+                                </span>
+                                {Number(w1_20.total || 0) > 0 && (
+                                    <span className="mw-mono" style={{ color: w1Fb ? "#4cc38a" : "var(--mw-text-2)", fontSize: 11.5 }}>
+                                        {`W1: ${Number(w1_20.hold_pct || 0).toFixed(0)}% (${w1_20.hold_cnt || 0}/${w1_20.total || 0})`}
+                                    </span>
+                                )}
+                                <span className="mw-mono" style={{ color: "var(--mw-text-3, #848da2)", fontSize: 11.5 }}>
+                                    {`Base ${base.sessions || 100}d: ${Number(base.hold_pct || 0).toFixed(1)}%`}
+                                </span>
+                            </div>
+                            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+                                <span className="mw-mono" style={{
+                                    padding: "2px 8px",
+                                    borderRadius: 4,
+                                    border: `1px solid ${w1Fb ? "rgba(76, 195, 138, 0.45)" : "rgba(132, 141, 162, 0.35)"}`,
+                                    color: w1Fb ? "#4cc38a" : "var(--mw-text-2)",
+                                    background: "rgba(19, 23, 32, 0.9)",
+                                    fontSize: 11.5,
+                                }}>
+                                    {w1Fb ? "Fallback W1: ATIVO (≥55%)" : "Fallback W1: OFF (<55%)"}
+                                </span>
+                                <span className="mw-mono" style={{
+                                    padding: "2px 8px",
+                                    borderRadius: 4,
+                                    border: `1px solid ${isHv ? "rgba(212, 162, 89, 0.55)" : "rgba(76, 195, 138, 0.45)"}`,
+                                    color: isHv ? "#d4a259" : "#4cc38a",
+                                    background: "rgba(19, 23, 32, 0.9)",
+                                }}>
+                                    {isHv
+                                        ? `Alta Vol (Range 20d ${Number(auditAsset.range_20d_pct || 0).toFixed(2)}%) · Caixinha ±${hwTxt} · W2 estende +${extTxt}→MidWall`
+                                        : `Vol Normal (Range 20d ${Number(auditAsset.range_20d_pct || 0).toFixed(2)}%) · Caixinha ±${hwTxt}`}
+                                </span>
+                            </div>
+                        </div>
+
+                        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+                            <span style={{ color: "var(--mw-text-2)" }}>
+                                {`Último pregão (${ls.label || "—"}): Range ${fmtNum(ls.day_range_pts || 0, dec)} (${Number(ls.day_range_pct || 0).toFixed(2)}%) · `}
+                                <strong style={{ color: "#4cc38a" }}>{`${ls.hold_cnt || 0} seguraram`}</strong>
+                                {" / "}
+                                <strong style={{ color: "#e5484d" }}>{`${ls.break_cnt || 0} romperam`}</strong>
+                                {` · Trend Forte: ${ls.is_strong_trend ? "Sim" : "Não"} (${auditAsset.strong_trend_20d_cnt || 0}/20 nos últimos 20d)`}
+                            </span>
+                            {selDay && (
+                                <span className="mw-mono" style={{ color: "var(--mw-text-2)", fontSize: 11.5 }}>
+                                    {`Dia ${selDay.label}: ${Number(selDay.range_pct || 0).toFixed(2)}% · ${selDay.is_strong_trend ? "Trend Forte" : "Rotação"} · ${selDay.hold_cnt}H/${selDay.break_cnt}B`}
+                                </span>
+                            )}
+                        </div>
+
+                        {strip.length > 0 && (
+                            <div style={{ display: "flex", alignItems: "flex-end", gap: 4, height: 42, paddingTop: 4 }}>
+                                {strip.map((dItem, dIdx) => {
+                                    const barH = Math.max(8, Math.round((Number(dItem.range_pct || 0) / maxRng) * 28));
+                                    const barCol = dItem.is_strong_trend ? "#e5484d" : "#38bdf8";
+                                    const isSel = dIdx === selIdx;
+                                    return (
+                                        <div
+                                            key={dItem.date || dIdx}
+                                            onMouseEnter={() => setHoveredAuditDayIdx(dIdx)}
+                                            onClick={() => setHoveredAuditDayIdx(dIdx)}
+                                            style={{
+                                                flex: 1,
+                                                minWidth: 16,
+                                                display: "flex",
+                                                flexDirection: "column",
+                                                alignItems: "center",
+                                                gap: 2,
+                                                cursor: "pointer",
+                                                outline: isSel ? "1px solid rgba(238,240,245,0.55)" : "none",
+                                                borderRadius: 3,
+                                                padding: "1px 0",
+                                            }}
+                                            title={`${dItem.label}: Range ${Number(dItem.range_pct || 0).toFixed(2)}% · ${dItem.hold_cnt}H/${dItem.break_cnt}B`}
+                                        >
+                                            <div style={{ height: 28, display: "flex", alignItems: "flex-end" }}>
+                                                <div style={{ width: 9, height: barH, borderRadius: "2px 2px 0 0", background: barCol }} />
+                                            </div>
+                                            <span className="mw-mono" style={{ fontSize: 9.5, color: "var(--mw-text-3, #848da2)", lineHeight: 1 }}>
+                                                {`${dItem.hold_cnt}/${dItem.break_cnt}`}
+                                            </span>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        )}
+                    </div>
+                );
+            })()}
 
             {/* ── GRÁFICO PRINCIPAL INTERATIVO INK AZUL ── */}
             <svg
@@ -3147,6 +3354,206 @@ function FluxoRealAsgChart({
                                         strokeDasharray={borderDash}
                                         strokeOpacity="0.35"
                                     />
+                                )}
+                            </g>
+                        );
+                    });
+                })()}
+
+                {/* ── CAIXINHAS ADAPTATIVAS DE ZONA DE INTERESSE DE REVERSÃO (W2/W3 · 5174 e 5178) ── */}
+                {enableReversalZones && showReversalZones && (() => {
+                    const refPx = Number(lastPt?.close || 0);
+                    const halfW = Number(auditAsset?.adaptive_half_width_pts || (symKey === "WDO" ? 4.0 : 200.0));
+                    const range20d = Number(auditAsset?.range_20d_pts || 0);
+                    const reachLim = range20d > 0 ? (1.2 * range20d) : 0;
+                    const isHv = Boolean(auditAsset?.high_vol_mode);
+                    const extPts = isHv ? Number(auditAsset?.extension_beyond_pts || halfW) : halfW;
+                    const w1FallbackOn = Boolean(auditAsset ? auditAsset.w1_fallback_active : true);
+                    const w1HoldPct = auditAsset?.last20_touches_w1?.hold_pct;
+
+                    const activeDateKey = String(sessionDate || payloadDate || "").slice(0, 10);
+                    const dateGexList = Array.isArray(auditAsset?.walls_gex_by_date?.[activeDateKey])
+                        ? auditAsset.walls_gex_by_date[activeDateKey]
+                        : null;
+                    const currGexList = Array.isArray(auditAsset?.current_walls_gex) ? auditAsset.current_walls_gex : null;
+                    const gexMatchTol = symKey === "WDO" ? 2.5 : 80.0;
+                    const lookupRealAbsGex = (px, fallbackVal) => {
+                        if (dateGexList && dateGexList.length) {
+                            let bestG = 0;
+                            let bestD = Infinity;
+                            for (const pair of dateGexList) {
+                                const d = Math.abs(Number(pair[0]) - px);
+                                if (d <= gexMatchTol && d < bestD) {
+                                    bestD = d;
+                                    bestG = Number(pair[1] || 0);
+                                }
+                            }
+                            if (bestG > 0) return bestG;
+                        }
+                        if (currGexList && currGexList.length) {
+                            let bestG = 0;
+                            let bestD = Infinity;
+                            for (const item of currGexList) {
+                                const d = Math.abs(Number(item.price) - px);
+                                if (d <= gexMatchTol && d < bestD) {
+                                    bestD = d;
+                                    bestG = Number(item.abs_gex || 0);
+                                }
+                            }
+                            if (bestG > 0) return bestG;
+                        }
+                        return fallbackVal;
+                    };
+                    const fmtCompactGex = (g) => {
+                        const v = Number(g || 0);
+                        if (v >= 1e9) return `${(v / 1e9).toFixed(1)}B`;
+                        if (v >= 1e6) return `${Math.round(v / 1e6)}M`;
+                        if (v >= 1e3) return `${Math.round(v / 1e3)}K`;
+                        return "";
+                    };
+
+                    const revBoxes = nearbyWalls
+                        .filter((w) => w && String(w.type || "") === "Wall" && Number(w.width || 1) >= 2)
+                        .map((w) => {
+                            const px = Number(w.price);
+                            const wd = Number(w.width || 2);
+                            const isSup = refPx > 0 ? px <= refPx : true;
+                            const topOff = (!isSup && wd === 2 && isHv) ? extPts : halfW;
+                            const botOff = (isSup && wd === 2 && isHv) ? extPts : halfW;
+                            return {
+                                px,
+                                wd,
+                                absGex: lookupRealAbsGex(px, Math.abs(Number(w.gex_raw ?? w.gex ?? 0))),
+                                isSup,
+                                isLocalFallback: false,
+                                isExtended: Boolean(wd === 2 && isHv),
+                                topP: px + topOff,
+                                botP: px - botOff,
+                            };
+                        })
+                        .filter((b) => b.topP >= minP && b.botP <= maxP);
+
+                    if (w1FallbackOn) {
+                        const hasSup = revBoxes.some((b) => b.isSup);
+                        const hasRes = revBoxes.some((b) => !b.isSup);
+                        const pickBestW1 = (wantSup) => {
+                            const cands = nearbyWalls
+                                .filter((w) => w && String(w.type || "") === "Wall" && Number(w.width || 1) === 1)
+                                .map((w) => {
+                                    const px = Number(w.price);
+                                    return {
+                                        px,
+                                        absGex: lookupRealAbsGex(px, Math.abs(Number(w.gex_raw ?? w.gex ?? 0))),
+                                    };
+                                })
+                                .filter((c) => {
+                                    if (refPx > 0 && wantSup && c.px > refPx) return false;
+                                    if (refPx > 0 && !wantSup && c.px <= refPx) return false;
+                                    if (refPx > 0 && reachLim > 0 && Math.abs(c.px - refPx) > reachLim) return false;
+                                    return (c.px + halfW) >= minP && (c.px - halfW) <= maxP;
+                                });
+                            if (!cands.length) return null;
+                            const minSep = halfW * 0.25;
+                            const away = refPx > 0 ? cands.filter((c) => Math.abs(c.px - refPx) >= minSep) : cands;
+                            const pool = away.length ? away : cands;
+                            pool.sort((a, b) => {
+                                if (Math.abs(b.absGex - a.absGex) > 1e-3) return b.absGex - a.absGex;
+                                const da = refPx > 0 ? Math.abs(a.px - refPx) : 0;
+                                const db = refPx > 0 ? Math.abs(b.px - refPx) : 0;
+                                return da - db;
+                            });
+                            const best = pool[0];
+                            return {
+                                px: best.px,
+                                wd: 1,
+                                absGex: best.absGex,
+                                isSup: wantSup,
+                                isLocalFallback: true,
+                                isExtended: false,
+                                topP: best.px + halfW,
+                                botP: best.px - halfW,
+                            };
+                        };
+                        if (!hasSup) {
+                            const supFb = pickBestW1(true);
+                            if (supFb) revBoxes.push(supFb);
+                        }
+                        if (!hasRes) {
+                            const resFb = pickBestW1(false);
+                            if (resFb) revBoxes.push(resFb);
+                        }
+                    }
+
+                    revBoxes.sort((a, b) => b.px - a.px);
+
+                    const usedLabelYs = [];
+                    return revBoxes.map((b, bIdx) => {
+                        const yTop = Math.max(p1Top, toY1(Math.min(maxP, b.topP)));
+                        const yBot = Math.min(p1Bot, toY1(Math.max(minP, b.botP)));
+                        const boxH = Math.max(6, yBot - yTop);
+                        const strokeCol = b.isSup ? "#4cc38a" : "#e5484d";
+                        const fillCol = b.isLocalFallback
+                            ? (b.isSup ? "rgba(76, 195, 138, 0.08)" : "rgba(229, 72, 77, 0.08)")
+                            : (b.isSup ? "rgba(76, 195, 138, 0.13)" : "rgba(229, 72, 77, 0.12)");
+                        const borderCol = b.isLocalFallback
+                            ? (b.isSup ? "rgba(76, 195, 138, 0.42)" : "rgba(229, 72, 77, 0.42)")
+                            : (b.isSup ? "rgba(76, 195, 138, 0.58)" : "rgba(229, 72, 77, 0.58)");
+
+                        const tierTag = b.wd >= 3 ? "W3" : (b.wd === 2 ? "W2" : "W1");
+                        const sideTag = b.isSup ? "COMPRA" : "VENDA";
+                        const rangeTag = `${fmtNum(b.botP, dec)}–${fmtNum(b.topP, dec)}`;
+                        const gexTag = fmtCompactGex(b.absGex);
+                        const w1Meta = [
+                            gexTag ? gexTag : "",
+                            (w1HoldPct !== undefined && w1HoldPct !== null) ? `20t: ${Number(w1HoldPct).toFixed(0)}%` : "",
+                        ].filter(Boolean).join(" · ");
+                        const pillText = b.isLocalFallback
+                            ? `ZONA LOCAL ${gexTag ? "TOP |GEX| " : ""}${sideTag} · W1${w1Meta ? ` (${w1Meta})` : ""} · ${rangeTag}`
+                            : (b.isExtended
+                                ? `ZONA ESTENDIDA ${sideTag} · ${tierTag}→MidWall · ${rangeTag}`
+                                : `ZONA REVERSÃO ${sideTag} · ${tierTag} · ${rangeTag}`);
+                        const pillW = Math.min(plotW - 24, Math.round(pillText.length * 6.0 + 16));
+
+                        let pillY = b.isSup ? Math.max(p1Top + 4, yTop - 21) : Math.min(p1Bot - 22, yBot + 4);
+                        const canDrawPill = usedLabelYs.every((uy) => Math.abs(uy - pillY) >= 22);
+                        if (canDrawPill) usedLabelYs.push(pillY);
+
+                        return (
+                            <g key={`rev-zone-box-${bIdx}`} pointerEvents="none">
+                                <rect
+                                    x={padL}
+                                    y={yTop}
+                                    width={plotW}
+                                    height={boxH}
+                                    rx="3"
+                                    fill={fillCol}
+                                    stroke={borderCol}
+                                    strokeWidth={b.isLocalFallback ? "0.9" : "1"}
+                                    strokeDasharray={b.isLocalFallback ? "3,3" : "5,3"}
+                                />
+                                {canDrawPill && (
+                                    <g>
+                                        <rect
+                                            x={padL + 8}
+                                            y={pillY}
+                                            width={pillW}
+                                            height={18}
+                                            rx="4"
+                                            fill="rgba(19, 23, 32, 0.92)"
+                                            stroke={borderCol}
+                                            strokeWidth="0.9"
+                                        />
+                                        <text
+                                            x={padL + 16}
+                                            y={pillY + 12.5}
+                                            fill={strokeCol}
+                                            fontSize="10.5"
+                                            fontWeight="600"
+                                            fontFamily="var(--mono)"
+                                        >
+                                            {pillText}
+                                        </text>
+                                    </g>
                                 )}
                             </g>
                         );

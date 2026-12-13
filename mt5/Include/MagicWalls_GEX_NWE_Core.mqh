@@ -147,6 +147,7 @@ private:
    double            m_flow_cache_inst_15m;
    double            m_flow_cache_delta_5m;
    int               m_entry_cutoff_min;    // Corte anti-furia (minutos do dia, ex: 960 = 16:00; 0=desativado)
+   bool              m_show_hud;            // Mostrar painel HUD via Comment() no grafico
 
    SVirtualSlot      m_slots[17]; // Index 1..16
 
@@ -184,6 +185,7 @@ public:
       m_flow_cache_inst_15m = 0.0;
       m_flow_cache_delta_5m = 0.0;
       m_entry_cutoff_min = 960; // Padrao B3 validado: WIN sem novas entradas a partir das 16:00
+      m_show_hud = true;
      }
 
    int               ParseEntryCutoffMinutes(string hhmm)
@@ -209,6 +211,18 @@ public:
    void              SetMaxEntryTime(string hhmm)
      {
       m_entry_cutoff_min = ParseEntryCutoffMinutes(hhmm);
+     }
+
+   void              SetShowHud(bool show_hud)
+     {
+      m_show_hud = show_hud;
+      if(!MQLInfoInteger(MQL_TESTER))
+        {
+         if(m_show_hud)
+            RenderHudComment();
+         else
+            Comment("");
+        }
      }
 
    void              SetUseFlowFilter(bool use_flow)
@@ -754,6 +768,7 @@ public:
                  {
                   m_slots[k].lots = pos_lots;
                   m_slots[k].real_synced = true;
+                  m_last_sent_lots[k] = MathRound((double)(m_slots[k].dir * m_slots[k].lots) * m_lot_mult);
                   if(m_slots[k].avg_price <= 0.0) m_slots[k].avg_price = bid_ref;
                   if(m_slots[k].p1_entry <= 0.0)  m_slots[k].p1_entry  = bid_ref;
                   if(m_slots[k].curr_sl <= 0.0 && pos_sl > 0.0) m_slots[k].curr_sl = Round5(pos_sl);
@@ -773,6 +788,7 @@ public:
                   m_slots[k].init_tp_pts    = MathAbs(m_slots[k].curr_tp - bid_ref);
                   m_slots[k].entry_bar_time = pos_time;
                   m_slots[k].real_synced    = true;
+                  m_last_sent_lots[k]       = MathRound((double)(m_slots[k].dir * m_slots[k].lots) * m_lot_mult);
                   if(m_slots[k].be_trig <= 0.0)  { m_slots[k].be_trig = 150.0; m_slots[k].be_lock = 25.0; }
                   if(m_slots[k].tr_trig <= 0.0)  { m_slots[k].tr_trig = 280.0; m_slots[k].tr_dist = 110.0; }
                   if(m_slots[k].max_hold_bars <= 0) m_slots[k].max_hold_bars = (k == 15) ? 120 : 18;
@@ -794,10 +810,12 @@ public:
                ulong ord_ticket = OrderGetTicket(i);
                if(ord_ticket > 0 && OrderGetString(ORDER_SYMBOL) == _Symbol && (ulong)OrderGetInteger(ORDER_MAGIC) == slot_magic)
                  {
+                  ENUM_ORDER_TYPE otype = (ENUM_ORDER_TYPE)OrderGetInteger(ORDER_TYPE);
+                  if(!IsPendingOrderType(otype))
+                     continue;
                   found_ord = true;
                   if(m_slots[k].pend_dir == 0)
                     {
-                     ENUM_ORDER_TYPE otype = (ENUM_ORDER_TYPE)OrderGetInteger(ORDER_TYPE);
                      double op = OrderGetDouble(ORDER_PRICE_OPEN);
                      double osl = OrderGetDouble(ORDER_SL);
                      double otp = OrderGetDouble(ORDER_TP);
@@ -841,6 +859,7 @@ public:
       m_slots[k].be_stage2_active = false;
       m_slots[k].opened_intrabar = false;
       m_slots[k].real_synced = false;
+      m_last_sent_lots[k] = 0.0;
       m_slots[k].bars_held = 0;
       m_slots[k].entry_bar_time = 0;
       m_slots[k].def_wall = 0.0;
@@ -1321,6 +1340,29 @@ public:
       return ORDER_TIME_GTC;
      }
 
+   bool              IsPendingOrderType(ENUM_ORDER_TYPE otype)
+     {
+      return (otype == ORDER_TYPE_BUY_LIMIT || otype == ORDER_TYPE_SELL_LIMIT ||
+              otype == ORDER_TYPE_BUY_STOP  || otype == ORDER_TYPE_SELL_STOP  ||
+              otype == ORDER_TYPE_BUY_STOP_LIMIT || otype == ORDER_TYPE_SELL_STOP_LIMIT);
+     }
+
+   bool              HasInFlightMarketOrderForSlot(int k)
+     {
+      ulong slot_magic = m_base_magic + (ulong)k;
+      for(int i=OrdersTotal()-1; i>=0; i--)
+        {
+         ulong ord_ticket = OrderGetTicket(i);
+         if(ord_ticket > 0 && OrderGetString(ORDER_SYMBOL) == _Symbol && (ulong)OrderGetInteger(ORDER_MAGIC) == slot_magic)
+           {
+            ENUM_ORDER_TYPE otype = (ENUM_ORDER_TYPE)OrderGetInteger(ORDER_TYPE);
+            if(!IsPendingOrderType(otype))
+               return true;
+           }
+        }
+      return false;
+     }
+
    void              DeletePendingOrdersForSlot(int k)
      {
       if(m_exec_mode != EXEC_HEDGING_DIRECT_MAGIC)
@@ -1330,7 +1372,11 @@ public:
         {
          ulong ord_ticket = OrderGetTicket(i);
          if(ord_ticket > 0 && OrderGetString(ORDER_SYMBOL) == _Symbol && (ulong)OrderGetInteger(ORDER_MAGIC) == slot_magic)
-            m_trade.OrderDelete(ord_ticket);
+           {
+            ENUM_ORDER_TYPE otype = (ENUM_ORDER_TYPE)OrderGetInteger(ORDER_TYPE);
+            if(IsPendingOrderType(otype))
+               m_trade.OrderDelete(ord_ticket);
+           }
         }
      }
 
@@ -1341,7 +1387,11 @@ public:
         {
          ulong ord_ticket = OrderGetTicket(i);
          if(ord_ticket > 0 && OrderGetString(ORDER_SYMBOL) == _Symbol && (ulong)OrderGetInteger(ORDER_MAGIC) == slot_magic)
-            return true;
+           {
+            ENUM_ORDER_TYPE otype = (ENUM_ORDER_TYPE)OrderGetInteger(ORDER_TYPE);
+            if(IsPendingOrderType(otype))
+               return true;
+           }
         }
       return false;
      }
@@ -1709,6 +1759,7 @@ public:
       m_slots[k].be_stage2_active = false;
       m_slots[k].opened_intrabar = false;
       m_slots[k].real_synced = false;
+      m_last_sent_lots[k] = 0.0;
       m_slots[k].bars_held = 0;
       m_slots[k].entry_bar_time = bar_t;
       m_slots[k].step2_dist = step2;
@@ -1902,6 +1953,8 @@ public:
               }
 
             ulong now_ms = GetTickCount64();
+            if(!MQLInfoInteger(MQL_TESTER) && HasInFlightMarketOrderForSlot(k))
+               continue;
             if(!MQLInfoInteger(MQL_TESTER) && m_last_order_ms[k] > 0)
               {
                ulong elapsed = now_ms - m_last_order_ms[k];
@@ -1939,6 +1992,18 @@ public:
                // Circuit Breaker: Nunca adiciona lotes se ja atingiu o teto maximo do slot!
                if(MathAbs(actual_lots) >= max_slot_vol - 0.01 && MathAbs(target_lots) > MathAbs(actual_lots))
                   continue;
+
+               // Trava Anti-Reentrada Fantasma: se o slot ja foi sincronizado para este mesmo alvo
+               // e os lotes reais diminuiram na corretora (SL/TP parcial em transito ou fechamento manual),
+               // JAMAIS reabre os contratos encerrados!
+               if(m_slots[k].real_synced && MathAbs(target_lots) > MathAbs(actual_lots) &&
+                  MathAbs(target_lots - m_last_sent_lots[k]) < 0.01)
+                 {
+                  if(!MQLInfoInteger(MQL_TESTER))
+                     PrintFormat("[MAGIC WALLS %s] Reentrada fantasma BLOQUEADA (alvo=%.0f == enviado=%.0f | real=%.0f | SL/TP em transito)",
+                                 m_slots[k].name, target_lots, m_last_sent_lots[k], actual_lots);
+                  continue;
+                 }
 
                double delta = target_lots - actual_lots;
                double sl_srv = (m_slots[k].curr_sl > 0.0) ? Round5(m_slots[k].curr_sl) : 0.0;
@@ -2014,6 +2079,24 @@ public:
                   double vol = MathRound(MathMin(MathAbs(delta), room));
                   if(vol < 1.0 || vol > max_slot_vol)
                      continue;
+                  // Trava SL Guard: nunca envia entrada/adicao a mercado colada ou alem do proprio SL
+                  if(!MQLInfoInteger(MQL_TESTER) && sl_srv > 0.0)
+                    {
+                     double chk_bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
+                     double chk_ask = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
+                     if((delta < 0.0 && chk_ask > 0.0 && (chk_ask >= sl_srv - 5.0 || chk_bid >= sl_srv - 5.0)) ||
+                        (delta > 0.0 && chk_bid > 0.0 && (chk_bid <= sl_srv + 5.0 || chk_ask <= sl_srv + 5.0)))
+                       {
+                        PrintFormat("[MAGIC WALLS %s] Ordem BLOQUEADA por SL Guard (delta=%.0f | Bid=%.0f | Ask=%.0f | SL=%.0f)",
+                                    m_slots[k].name, delta, chk_bid, chk_ask, sl_srv);
+                        if(!m_slots[k].real_synced)
+                          {
+                           ResetSlotPosition(k);
+                           SaveVirtualStateToDisk();
+                          }
+                        continue;
+                       }
+                    }
                   if(!m_guard.AllowOrder(vol))
                      continue;
                   if(delta > 0.0)
@@ -2023,10 +2106,9 @@ public:
                  }
 
                m_last_order_ms[k] = GetTickCount64();
-               m_last_sent_lots[k] = target_lots;
-
                if(sent)
                  {
+                  m_last_sent_lots[k] = target_lots;
                   m_slots[k].real_synced = true;
                  }
                else if(!MQLInfoInteger(MQL_TESTER) && !m_slots[k].real_synced)
@@ -2088,7 +2170,8 @@ public:
       int t_min = TimeMinutes(SafeTime());
       if(m_guard.CheckGlobalKill())
         {
-         Comment("[MAGIC WALLS WIN] KILL-SWITCH ATIVO: " + m_guard.Reason());
+         if(m_show_hud)
+            Comment("[MAGIC WALLS WIN] KILL-SWITCH ATIVO: " + m_guard.Reason());
          return;
         }
 
@@ -2138,6 +2221,7 @@ public:
                                     m_slots[k].pend_raw_mid_lvl, m_slots[k].pend_tp1_px,
                                     m_slots[k].pend_partial_mode);
                   m_slots[k].real_synced = true;
+                  m_last_sent_lots[k] = MathRound((double)(m_slots[k].dir * m_slots[k].lots) * m_lot_mult);
                   m_slots[k].last_entry_bar_time = m_slots[k].pend_bar_time;
                   // EST-15 agora permite ate 3 trades/dia
                   PrintFormat("[MAGIC WALLS %s] ORDEM PENDENTE NATIVA EXECUTADA | Dir=%d | Lotes=%d @ %.0f",
@@ -3217,6 +3301,11 @@ public:
 
    void              RenderHudComment()
      {
+      if(!m_show_hud)
+        {
+         Comment("");
+         return;
+        }
       string hud = "\n==========================================================\n";
       hud += StringFormat(" MAGIC WALLS QUANT GEX + NWE [MIX CAMPEAO] | Data: %s | Fonte: %s\n", m_loaded_date, m_gex_source);
       hud += StringFormat(" Levels: %d (Walls: %d) | GammaFlip: %.0f | NWE50 Slope: %.1f | RSI7: %.1f\n",

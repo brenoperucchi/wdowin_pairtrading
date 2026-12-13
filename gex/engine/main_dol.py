@@ -2,6 +2,7 @@ import datetime
 import os
 import sys
 import re
+import time
 import numpy as np
 import pandas as pd
 import MetaTrader5 as mt5
@@ -12,7 +13,7 @@ sys.path.append(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(
 from gex.engine.black76 import black76_gamma, implied_volatility_newton_raphson
 from gex.engine.b3_dol_parser import get_b3_dol_options_data
 from gex.engine.tradingview_exporter import save_walls_to_cache, export_unified_tradingview
-from gex.engine.mt5_prices import init_mt5_robust, get_b3_expected_wdo_contract
+from gex.engine.mt5_prices import init_mt5_robust, get_b3_expected_wdo_contract, _get_expected_trading_day
 from gex.engine.walls_calculator import annotate_wall_structure
 
 MT5_PATH = "C:/Program Files/MetaTrader 5/terminal64.exe"
@@ -81,28 +82,83 @@ def _detect_active_wdo(ref_date=None):
 
     return best
 
-def _get_synced_m5_price(symbol, target_ts=None):
-    """Busca o preço M5 sincronizado às 16:55 (ou no mesmo timestamp `target_ts`) para um contrato WDO."""
-    mt5.symbol_select(symbol, True)
-    rates = mt5.copy_rates_from_pos(symbol, mt5.TIMEFRAME_M5, 0, 500)
+def _get_synced_m5_price(symbol, target_ts=None, min_date=None, max_retries=5, retry_delay=2.0):
+    """Busca o preço M5 sincronizado às 16:55 (ou no mesmo timestamp `target_ts`) validando data mínima."""
+    rates = None
+    for attempt in range(1, max(1, int(max_retries)) + 1):
+        mt5.symbol_select(symbol, True)
+        rates = mt5.copy_rates_from_pos(symbol, mt5.TIMEFRAME_M5, 0, 500)
+        if rates is not None and len(rates) > 0:
+            last_bar_date = datetime.datetime.fromtimestamp(rates[-1][0], datetime.timezone.utc).date()
+            if min_date is None or last_bar_date >= min_date:
+                break
+            if attempt < max_retries:
+                print(f"MT5 DOL: {symbol} M5 desatualizado ({last_bar_date} < {min_date}). Tentativa {attempt}/{max_retries}...")
+        elif attempt < max_retries:
+            print(f"MT5 DOL: {symbol} sem barras M5 (Tentativa {attempt}/{max_retries}). Aguardando...")
+        if attempt < max_retries:
+            time.sleep(retry_delay)
+
     if rates is not None and len(rates) > 0:
         if target_ts is not None:
             for b in reversed(rates):
                 if b[0] == target_ts:
-                    return float(b[4]), b[0]
-        for b in reversed(rates):
-            dt = datetime.datetime.fromtimestamp(b[0], datetime.timezone.utc)
-            if dt.hour == 16 and dt.minute == 55:
-                return float(b[4]), b[0]
-        return float(rates[-1][4]), rates[-1][0]
+                    b_date = datetime.datetime.fromtimestamp(b[0], datetime.timezone.utc).date()
+                    if min_date is None or b_date >= min_date:
+                        return float(b[4]), b[0]
 
-    rates_d1 = mt5.copy_rates_from_pos(symbol, mt5.TIMEFRAME_D1, 0, 2)
+        if min_date is not None:
+            exact_bars = [b for b in rates if datetime.datetime.fromtimestamp(b[0], datetime.timezone.utc).date() == min_date]
+            valid_bars = exact_bars or [b for b in rates if datetime.datetime.fromtimestamp(b[0], datetime.timezone.utc).date() >= min_date]
+            if valid_bars:
+                for b in reversed(valid_bars):
+                    dt = datetime.datetime.fromtimestamp(b[0], datetime.timezone.utc)
+                    if dt.hour == 16 and dt.minute == 55:
+                        return float(b[4]), b[0]
+                return float(valid_bars[-1][4]), valid_bars[-1][0]
+        else:
+            latest_date = datetime.datetime.fromtimestamp(rates[-1][0], datetime.timezone.utc).date()
+            for b in reversed(rates):
+                dt = datetime.datetime.fromtimestamp(b[0], datetime.timezone.utc)
+                if dt.date() == latest_date and dt.hour == 16 and dt.minute == 55:
+                    return float(b[4]), b[0]
+            return float(rates[-1][4]), rates[-1][0]
+
+    rates_d1 = mt5.copy_rates_from_pos(symbol, mt5.TIMEFRAME_D1, 0, 5)
     if rates_d1 is not None and len(rates_d1) > 0:
-        return float(rates_d1[-1][4]), rates_d1[-1][0]
+        if min_date is not None:
+            exact_d1 = [b for b in rates_d1 if datetime.datetime.fromtimestamp(b[0], datetime.timezone.utc).date() == min_date]
+            if exact_d1:
+                return float(exact_d1[-1][4]), exact_d1[-1][0]
+            newer_d1 = [b for b in rates_d1 if datetime.datetime.fromtimestamp(b[0], datetime.timezone.utc).date() >= min_date]
+            if newer_d1:
+                return float(newer_d1[-1][4]), newer_d1[-1][0]
+        else:
+            return float(rates_d1[-1][4]), rates_d1[-1][0]
 
     tick = mt5.symbol_info_tick(symbol)
-    if tick and tick.last > 0:
-        return float(tick.last), int(tick.time)
+    if tick and tick.last > 0 and tick.time > 0:
+        tick_date = datetime.datetime.fromtimestamp(tick.time, datetime.timezone.utc).date()
+        if min_date is None or tick_date >= min_date:
+            return float(tick.last), int(tick.time)
+
+    # Sem nenhum dado >= min_date em M5/D1/tick: apenas retorna dado antigo para target_ts=None com aviso explícito
+    if target_ts is None:
+        if rates is not None and len(rates) > 0:
+            last_dt = datetime.datetime.fromtimestamp(rates[-1][0], datetime.timezone.utc)
+            print(f"[Aviso MT5 DOL] {symbol} sem dados >= {min_date}; usando última barra M5 disponível ({last_dt}).")
+            for b in reversed(rates):
+                dt = datetime.datetime.fromtimestamp(b[0], datetime.timezone.utc)
+                if dt.date() == last_dt.date() and dt.hour == 16 and dt.minute == 55:
+                    return float(b[4]), b[0]
+            return float(rates[-1][4]), rates[-1][0]
+        if rates_d1 is not None and len(rates_d1) > 0:
+            d1_dt = datetime.datetime.fromtimestamp(rates_d1[-1][0], datetime.timezone.utc)
+            print(f"[Aviso MT5 DOL] {symbol} sem dados >= {min_date}; usando último D1 disponível ({d1_dt.date()}).")
+            return float(rates_d1[-1][4]), rates_d1[-1][0]
+        if tick and tick.last > 0:
+            print(f"[Aviso MT5 DOL] {symbol} sem dados >= {min_date}; usando último tick disponível.")
+            return float(tick.last), int(tick.time)
     return None, None
 
 def get_wdo_price(ref_date=None):
@@ -126,7 +182,12 @@ def get_wdo_price(ref_date=None):
         mt5.shutdown()
         return None, None, {}
 
-    price, target_ts = _get_synced_m5_price(wdo_symbol)
+    expected_date = _get_expected_trading_day()
+    price, target_ts = _get_synced_m5_price(wdo_symbol, min_date=expected_date, max_retries=6, retry_delay=2.0)
+    if price and target_ts:
+        bar_dt_str = datetime.datetime.fromtimestamp(target_ts, datetime.timezone.utc).strftime("%Y-%m-%d %H:%M")
+        print(f"MT5 DOL: {wdo_symbol} sincronizado em {price:.2f} @ {bar_dt_str} (esperado >= {expected_date})")
+
     contract_prices = {}
     if price:
         contract_prices[wdo_symbol] = price
@@ -135,7 +196,7 @@ def get_wdo_price(ref_date=None):
     syms = mt5.symbols_get("WDO*") or []
     for s in syms:
         if re.match(r'^WDO[A-Z]\d{2}$', s.name) and s.name != wdo_symbol:
-            p_other, _ = _get_synced_m5_price(s.name, target_ts=target_ts)
+            p_other, _ = _get_synced_m5_price(s.name, target_ts=target_ts, min_date=expected_date, max_retries=2, retry_delay=1.0)
             if p_other and p_other > 0:
                 contract_prices[s.name] = p_other
 

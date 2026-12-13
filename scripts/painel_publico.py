@@ -33,7 +33,15 @@ mimetypes.add_type("image/svg+xml", ".svg")
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 BACKEND = "http://127.0.0.1:8080"
-GET_OK_5178 = {"/api/compass/etapa1", "/api/compass/m1_series"}
+GET_OK_5178 = {
+    "/api/compass/etapa1",
+    "/api/compass/m1_series",
+    "/api/eod-walls-audit",
+    "/api/options-strategy-radar/analyze",
+    "/api/options-strategy-radar/screener",
+    "/api/options-strategy-radar/quotes",
+    "/api/options-strategy-radar/win-context",
+}
 GET_OK_5176 = GET_OK_5178 | {
     "/api/v2/regime",
     "/api/performance",
@@ -43,7 +51,14 @@ GET_OK_5176 = GET_OK_5178 | {
 }
 POST_OK = {"/api/compass/divergencias_motor"}
 MAX_BODY = 2 * 1024 * 1024
-TTL = {"/api/compass/m1_series": 20.0, "/api/history": 30.0}   # demais: 3 s (etapa1 full no modo 5176: 15 s)
+TTL = {
+    "/api/compass/m1_series": 20.0,
+    "/api/history": 30.0,
+    "/api/options-strategy-radar/analyze": 45.0,
+    "/api/options-strategy-radar/screener": 180.0,
+    "/api/options-strategy-radar/quotes": 15.0,
+    "/api/options-strategy-radar/win-context": 60.0,
+}   # demais: 3 s (etapa1 full no modo 5176: 15 s)
 _cache, _locks, _glock = {}, {}, threading.Lock()
 MODE = "5178"
 DIST = os.path.join(ROOT, "regime-dashboard", "dist-publico")
@@ -112,6 +127,30 @@ def _safe_query(path: str, query: str) -> str:
             clean["days"] = str(d_val)
         except ValueError:
             pass
+    if path == "/api/options-strategy-radar/analyze":
+        raw_sym = (qs.get("symbol", ["PETR4"])[0] or "PETR4").strip().upper()
+        if 3 <= len(raw_sym) <= 10 and raw_sym.isalnum():
+            clean["symbol"] = raw_sym
+        else:
+            clean["symbol"] = "PETR4"
+        raw_exp = (qs.get("expiry", [""])[0] or "").strip()[:10]
+        if len(raw_exp) == 10 and all(c.isdigit() or c == "-" for c in raw_exp):
+            clean["expiry"] = raw_exp
+        return urlencode(clean)
+    if path in ("/api/options-strategy-radar/screener", "/api/options-strategy-radar/win-context"):
+        return ""
+    if path == "/api/options-strategy-radar/quotes":
+        raw_tks = qs.get("tickers", [""])[0] or ""
+        clean_tks = []
+        seen_tks = set()
+        for part in raw_tks.split(","):
+            tk = part.strip().upper()
+            if 4 <= len(tk) <= 12 and tk.isalnum() and tk not in seen_tks:
+                seen_tks.add(tk)
+                clean_tks.append(tk)
+            if len(clean_tks) >= 24:
+                break
+        return urlencode({"tickers": ",".join(clean_tks)}) if clean_tks else ""
     return urlencode(clean)
 
 
