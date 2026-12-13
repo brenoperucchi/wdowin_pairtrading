@@ -3155,7 +3155,7 @@ function FluxoRealAsgChart({
                     return (
                         <g fontSize="10.5" fontFamily="var(--sans)" fill="#848da2" pointerEvents="none">
                             <polygon points={`${lx},6.5 ${lx + 5.5},12 ${lx},17.5 ${lx - 5.5},12`} fill="#0e1118" stroke="#d4a259" strokeWidth="1.6" />
-                            <text x={lx + 10} y="15.5">melhor ponto</text>
+                            <text x={lx + 10} y="15.5">maior mov. a favor</text>
                             <line x1={lx + 92 - 4} y1="8" x2={lx + 92 + 4} y2="16" stroke="#e5484d" strokeWidth="1.9" strokeLinecap="round" />
                             <line x1={lx + 92 - 4} y1="16" x2={lx + 92 + 4} y2="8" stroke="#e5484d" strokeWidth="1.9" strokeLinecap="round" />
                             <text x={lx + 102} y="15.5">stop</text>
@@ -4798,7 +4798,7 @@ function FluxoRealAsgChart({
                                             );
                                         })()}
                                         <g>
-                                            <title>{`${sg.label} melhor ponto às ${sg.peakTime} · ${fmtNum(sg.bestPx, dec)} (${formatPtsLabel(sg.mfePts, isWdoSym)}) · janela até ${sg.endedBy === "FECHAMENTO" ? "o fechamento" : `${sg.windowEndTime} (sinal oposto)`}`}</title>
+                                            <title>{`${sg.label} maior mov. a favor às ${sg.peakTime} · ${fmtNum(sg.bestPx, dec)} (${formatPtsLabel(sg.mfePts, isWdoSym)}) · janela até ${sg.endedBy === "FECHAMENTO" ? "o fechamento" : `${sg.windowEndTime} (sinal oposto)`}`}</title>
                                             <polygon points={`${xP},${yP - d * (isFocusedOp ? 1.3 : 1)} ${xP + d * (isFocusedOp ? 1.3 : 1)},${yP} ${xP},${yP + d * (isFocusedOp ? 1.3 : 1)} ${xP - d * (isFocusedOp ? 1.3 : 1)},${yP}`} fill="#0e1118" stroke={col} strokeWidth={isFocusedOp ? 2.6 : 1.8} />
                                         </g>
                                     </g>
@@ -6436,7 +6436,7 @@ function DailyOperationsEquityChart({ symKey, signalsLog = [], scorecard = {}, s
                     </div>
                 </div>
                 <div style={{ background: "var(--mw-bg)", border: "1px solid var(--mw-hairline)", borderRadius: 6, padding: "6px 8px" }}>
-                    <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>Fator lucro</div>
+                    <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>Razão a favor/stop (simulada)</div>
                     <div className="mw-mono" style={{ fontSize: 13, fontWeight: 600, color: profitFactor >= 1.5 ? "var(--mw-pos)" : "var(--mw-flip)", whiteSpace: "nowrap" }}>
                         {fmtNum(profitFactor, 2)}x
                         <span style={{ fontSize: 10, color: "var(--mw-text-3)", fontWeight: 400, marginLeft: 4 }}>

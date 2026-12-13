@@ -123,7 +123,7 @@ test("legenda: protegido no singular e sinal sem desfecho contado à parte (não
     assert.equal(r.summary.winCount, 1);
     assert.equal(r.summary.neutralCount, 1);
     const cap = _caption({ symKey: "WIN", dateInfo: { short: "26/11/2026", weekday: "Qui" }, activeSignals: r.activeSignals, summary: r.summary, handle: "@x" });
-    assert.match(cap, /1 protegido ≥/);
+    assert.match(cap, /1 andou ≥/);
     assert.doesNotMatch(cap, /1 protegidos/);
     assert.match(cap, /1 sem desfecho/);
 });

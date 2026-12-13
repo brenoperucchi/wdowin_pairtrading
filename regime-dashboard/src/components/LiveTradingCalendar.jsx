@@ -273,7 +273,7 @@ function LiveTradingCalendar({ portfolioData, onSelectDate }) {
                     <h2 style={{ fontSize: 15, fontWeight: 600, color: C.txt1 }}>
                         {isWallsFlow
                             ? "Calendário auditado · Carteira 5176 (7 estratégias)"
-                            : "Calendário auditado · 8 robôs com filtro de fluxo"}
+                            : "Calendário auditado · 8 estratégias simuladas com filtro de fluxo"}
                     </h2>
                     <div className="mw-mono" style={{ fontSize: 12, color: C.txt3 }}>
                         {isWallsFlow
@@ -317,7 +317,7 @@ function LiveTradingCalendar({ portfolioData, onSelectDate }) {
                 <Kpi
                     label="Trades / contratos"
                     value={`${ms.n} / ${ms.lots}`}
-                    sub={`${ms.w} ganhos · ${ms.l} perdas`}
+                    sub={`${ms.w} positivos · ${ms.l} negativos (simulado)`}
                 />
                 <Kpi
                     label="Win rate · PF"
@@ -371,7 +371,7 @@ function LiveTradingCalendar({ portfolioData, onSelectDate }) {
                     {MONTHS[month.getMonth()]} de {month.getFullYear()}
                 </div>
                 <div className="mw-mono" style={{ fontSize: 12, color: C.txt3 }}>
-                    {ms.w} ganhos · {ms.l} perdas
+                    {ms.w} positivos · {ms.l} negativos
                 </div>
             </div>
 
@@ -430,7 +430,7 @@ function LiveTradingCalendar({ portfolioData, onSelectDate }) {
                                             {d.getDate()}
                                         </span>
                                         <div className="mw-mono" style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 10, color: C.txt3 }}>
-                                            {s.n > 0 && <span>{robots.size} robô{robots.size > 1 ? "s" : ""}</span>}
+                                            {s.n > 0 && <span>{robots.size} estratégia{robots.size > 1 ? "s" : ""}</span>}
                                             {s.n > 0 && scope === "ALL" && (
                                                 <span style={{ color: isLiveDay ? C.pos : C.txt3 }}>
                                                     {isLiveDay ? "Live" : "BT"}
@@ -551,7 +551,7 @@ function LiveTradingCalendar({ portfolioData, onSelectDate }) {
 
                 <div style={{ background: C.bg, border: `1px solid ${C.border}`, borderRadius: 8, padding: 16, overflowX: "auto" }}>
                     <div style={{ fontSize: 13, fontWeight: 500, color: C.txt1, marginBottom: 12 }}>
-                        Ranking dos robôs · {MONTHS[month.getMonth()]}
+                        Ranking das estratégias (simulado) · {MONTHS[month.getMonth()]}
                     </div>
                     {monthRobots.length === 0 ? (
                         <div style={{ fontSize: 12, color: C.txt3, padding: "12px 0" }}>Sem trades no mês.</div>

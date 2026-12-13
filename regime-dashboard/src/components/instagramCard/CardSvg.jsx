@@ -860,12 +860,12 @@ export function CardHeaderAndKpis({
     const netValCol = summary.totalSignals === 0 ? INK.text2 : (netIsNeg ? INK.neg : INK.pos);
     const netSubTxt = summary.totalSignals === 0
         ? "Aguardando sinais"
-        : `Soma das ${summary.totalSignals} operações`;
+        : `Soma dos ${summary.totalSignals} sinais`;
 
     const dateLabel = dateInfo.weekday ? `${dateInfo.weekday}, ${dateInfo.short}` : dateInfo.short;
     // protegido = andou o mínimo a favor antes do stop; sinal sem desfecho (ex.: entrou na última barra) é outra coisa
     const outcomeTxt = [
-        `${summary.winCount} protegido${summary.winCount === 1 ? "" : "s"}`,
+        `${summary.winCount} andou${summary.winCount === 1 ? "" : "ram"} a favor`,
         `${summary.stopCount} stop${summary.stopCount === 1 ? "" : "s"}`,
         summary.neutralCount > 0 ? `${summary.neutralCount} sem desfecho` : null,
     ].filter(Boolean).join(" · ");
@@ -964,7 +964,7 @@ export function CardHeaderAndKpis({
                 <rect x="0" y="0" width={kpiW} height={kpiH} rx="12" fill={INK.card} stroke={INK.hairline} strokeWidth="1.2" />
                 <rect x="16" y="0" width={kpiW - 32} height="2.5" rx="1" fill={INK.flip} />
                 <text x="18" y={compact ? "28" : "32"} fill={INK.text2} fontSize="14.5" fontWeight="500" fontFamily={FONT_SANS}>
-                    Melhor pernada
+                    Maior movimento a favor
                 </text>
                 <text x="18" y={compact ? "60" : "70"} fill={INK.flip} fontSize={compact ? "28" : "33"} fontWeight="600" fontFamily={FONT_MONO}>
                     {bestPtsTxt}
@@ -979,7 +979,7 @@ export function CardHeaderAndKpis({
                 <rect x="0" y="0" width={kpiW} height={kpiH} rx="12" fill={INK.card} stroke={INK.hairline} strokeWidth="1.2" />
                 <rect x="16" y="0" width={kpiW - 32} height="2.5" rx="1" fill={netIsNeg ? INK.neg : INK.pos} />
                 <text x="18" y={compact ? "28" : "32"} fill={INK.text2} fontSize="14.5" fontWeight="500" fontFamily={FONT_SANS}>
-                    Saldo máx. a favor
+                    Soma a favor (hipotética)
                 </text>
                 <text x="18" y={compact ? "60" : "70"} fill={netValCol} fontSize={compact ? "28" : "33"} fontWeight="600" fontFamily={FONT_MONO}>
                     {netPtsTxt}
@@ -1053,7 +1053,7 @@ export function SignalListSection({
                 const countTxt = `${count} ${count === 1 ? "operação" : "operações"}`;
                 const right = x + w - 2 - countTxt.length * cw - 22;
                 const stopW = "stop".length * cw;
-                const bestW = "melhor ponto".length * cw;
+                const bestW = "maior mov. a favor".length * cw;
                 const yy = y + 19;
                 const stopTextX = right;
                 const crossX = stopTextX - stopW - 14;
@@ -1064,7 +1064,7 @@ export function SignalListSection({
                         <text x={stopTextX} y={y + 24} fill={INK.text3} fontSize="14" fontFamily={FONT_MONO} textAnchor="end">stop</text>
                         <line x1={crossX - 5} y1={yy - 5} x2={crossX + 5} y2={yy + 5} stroke={INK.neg} strokeWidth="2.2" strokeLinecap="round" />
                         <line x1={crossX - 5} y1={yy + 5} x2={crossX + 5} y2={yy - 5} stroke={INK.neg} strokeWidth="2.2" strokeLinecap="round" />
-                        <text x={bestTextX} y={y + 24} fill={INK.text3} fontSize="14" fontFamily={FONT_MONO} textAnchor="end">melhor ponto</text>
+                        <text x={bestTextX} y={y + 24} fill={INK.text3} fontSize="14" fontFamily={FONT_MONO} textAnchor="end">maior mov. a favor</text>
                         <polygon points={`${diaX},${yy - 6} ${diaX + 6},${yy} ${diaX},${yy + 6} ${diaX - 6},${yy}`} fill={INK.bg} stroke={INK.flip} strokeWidth="2" />
                     </g>
                 );
@@ -1083,7 +1083,7 @@ export function SignalListSection({
                 return (
                     <g data-note="como-ler">
                         <text x={x + 2} y={rowsEndY + 24} fill={INK.text3} fontSize="13" fontFamily={FONT_SANS}>
-                            <tspan fill={INK.text2} fontWeight="600">Melhor ponto</tspan> é o maior movimento a favor antes do sinal oposto, só conhecido depois.
+                            <tspan fill={INK.text2} fontWeight="600">Maior mov. a favor</tspan> é hipotético: só se conhece depois do sinal oposto. Não é saída executável.
                         </text>
                     </g>
                 );

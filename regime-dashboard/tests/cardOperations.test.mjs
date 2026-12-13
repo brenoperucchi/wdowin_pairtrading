@@ -65,9 +65,9 @@ test("legenda do post: rótulo, melhor ponto e total, sem 'revertendo'", () => {
     const cap = buildInstagramCaption({
         symKey: "WIN", dateInfo: { short: "30/11/2026", weekday: "Seg" }, activeSignals, summary, handle: "@x",
     });
-    assert.match(cap, /• C1 · 10:10 · W Compra .* melhor ponto \+835 pts/);
-    assert.match(cap, /• V2 · 10:25 · W Venda .* melhor ponto \+155 pts/);
-    assert.match(cap, /Total: 4 operações/);
+    assert.match(cap, /• C1 · 10:10 · W Compra .* maior movimento a favor \(hipotético\) \+835 pts/);
+    assert.match(cap, /• V2 · 10:25 · W Venda .* maior movimento a favor \(hipotético\) \+155 pts/);
+    assert.match(cap, /Total: 4 sinais/);
     assert.doesNotMatch(cap, /evertendo/);
     assert.doesNotMatch(cap, /#1/);
 });

@@ -34,7 +34,8 @@ DISCLAIMER = "Conteúdo educacional. Sem recomendação de investimento."
 EXTRA_NOTICE = (
     "Este resumo mostra as entradas sinalizadas pelas Walls, não o resultado de uma conta ou de um robô. "
     "Os pontos positivos são o MÁXIMO que o preço andou a favor depois do sinal. "
-    "Os stops aparecem com o valor que de fato saiu. Mostramos o dia inteiro."
+    "Os stops aparecem com o valor que de fato saiu. Mostramos o dia inteiro. "
+    "É um indicador de apoio ao trader: o ponto de maior movimento é hipotético e não é uma saída executável."
 )
 PAST_NOTICE = "Resultado passado não garante resultado futuro."
 

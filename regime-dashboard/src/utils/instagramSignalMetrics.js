@@ -507,17 +507,17 @@ export function buildInstagramCaption({ symKey, dateInfo, activeSignals, summary
         if (s.isStopped) {
             return `• ${s.label} · ${s.entryTime} · ${s.anchorCode} ${dirWord} (${formatBrNumber(s.entryPrice, dec)}) → Stop ${formatPtsLabel(s.resultPts, isWdo)} (${formatBrNumber(s.stopPrice, dec)} às ${s.stopTime})`;
         }
-        const bestTag = s.isBest ? " [Melhor pernada]" : "";
-        return `• ${s.label} · ${s.entryTime} · ${s.anchorCode} ${dirWord} (${formatBrNumber(s.entryPrice, dec)}) → melhor ponto ${formatPtsLabel(s.mfePts, isWdo)}${bestTag}`;
+        const bestTag = s.isBest ? " [maior do dia]" : "";
+        return `• ${s.label} · ${s.entryTime} · ${s.anchorCode} ${dirWord} (${formatBrNumber(s.entryPrice, dec)}) → maior movimento a favor (hipotético) ${formatPtsLabel(s.mfePts, isWdo)}${bestTag}`;
     });
     const bestTxt = summary.bestSignal && summary.bestSignal.mfePts > 0
-        ? `Melhor pernada: ${formatPtsLabel(summary.bestSignal.mfePts, isWdo)} (${summary.bestSignal.label} às ${summary.bestSignal.entryTime})`
+        ? `Maior movimento a favor (hipotético): ${formatPtsLabel(summary.bestSignal.mfePts, isWdo)} (${summary.bestSignal.label} às ${summary.bestSignal.entryTime})`
         : "";
     const stopsDetail = summary.stopCount > 0
         ? ` · ${summary.stopCount} stop${summary.stopCount > 1 ? "s" : ""} (-${formatPtsLabel(summary.totalStopPts, isWdo, false)})`
         : " · 0 stops";
     const neutralDetail = summary.neutralCount > 0 ? ` · ${summary.neutralCount} sem desfecho` : "";
-    const sumTxt = `Total: ${summary.totalSignals} operações (${summary.winCount} protegido${summary.winCount === 1 ? "" : "s"} ≥${protTxt}${stopsDetail}${neutralDetail}) · Saldo máx. a favor (soma dos melhores pontos): ${formatPtsLabel(summary.netPts, isWdo)}`;
+    const sumTxt = `Total: ${summary.totalSignals} sinais (${summary.winCount} andou${summary.winCount === 1 ? "" : "ram"} ≥${protTxt} a favor${stopsDetail}${neutralDetail}) · Soma a favor, hipotética (soma dos maiores movimentos, não é resultado de conta): ${formatPtsLabel(summary.netPts, isWdo)}`;
     const cleanHandle = handle ? handle.trim() : "@magicwallsb3";
     const footer = [
         `Terminal GEX + Fluxo Smart Money: www.magicwalls.com.br`,

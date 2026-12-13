@@ -769,7 +769,7 @@ export default function SaasWelcomePortal({
         },
         {
             key: "gross",
-            label: "Soma bruta (máximo favorável)",
+            label: "Soma dos máximos a favor (hipotética, não é resultado)",
             win: `${fmtSignedInt(STATS_30D.win.grossPts * easedP)} pts`,
             winColor: "#4cc38a",
             winWeight: 500,
