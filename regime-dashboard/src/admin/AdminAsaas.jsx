@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { adminCall } from "./adminApi";
 import { formatDateTime } from "./paymentsLogic";
+import { useUrlParam } from "../utils/urlState";
 import {
     CYCLES, PLAN_LABEL, PLAN_ORDER, SECRET_LABEL, SOURCE_LABEL,
-    auditLine, buildSaveBody, environmentLabel, errorMessage, isDirty, isProductionKey, plansToDraft,
+    REQUEST_FILTERS, auditLine, buildSaveBody, directionLabel, environmentLabel, errorMessage, isDirty, isProductionKey,
+    outcomeInfo, plansToDraft, requestTitle, requestsUrl,
 } from "./asaasLogic";
 
 // Pagamentos > Asaas (somente plano admin). Caminho /admin/payments/asaas.
@@ -93,7 +95,7 @@ function SecretField({ field, info, value, onChange, onRemove, testId }) {
     );
 }
 
-export default function AdminAsaas() {
+function AsaasConfig() {
     const [data, setData] = useState(null);
     const [error, setError] = useState("");
     const [notice, setNotice] = useState("");
@@ -286,6 +288,159 @@ export default function AdminAsaas() {
                     </ul>
                 </section>
             </div>
+        </div>
+    );
+}
+
+const STEP_ICON = { true: "✓", false: "✕" };
+const pre = { margin: 0, padding: 10, borderRadius: 6, background: "var(--mw-bg)", border: "1px solid var(--mw-hairline)", fontSize: 12, lineHeight: 1.45, overflowX: "auto", whiteSpace: "pre-wrap", wordBreak: "break-word", maxHeight: 320 };
+
+function RequestDetail({ id }) {
+    const [row, setRow] = useState(null);
+    const [error, setError] = useState("");
+    useEffect(() => {
+        let alive = true;
+        setRow(null);
+        adminCall(`/billing/asaas/requests/${id}`)
+            .then((res) => { if (alive) setRow(res.request); })
+            .catch((e) => { if (alive) setError(errorMessage(e)); });
+        return () => { alive = false; };
+    }, [id]);
+
+    if (error) return <div role="alert" style={{ color: "var(--mw-neg)", fontSize: 13 }}>{error}</div>;
+    if (!row) return <div style={{ color: "var(--mw-text-3)", fontSize: 13 }}>{TEXT.loading}</div>;
+    const headers = Object.entries(row.request_headers || {});
+    return (
+        <div style={{ display: "grid", gap: 12 }} data-testid={`asaas-request-detail-${id}`}>
+            <div style={{ fontSize: 13, color: "var(--mw-text-2)" }}>
+                {directionLabel(row.direction)} · {row.method} {row.path} · HTTP {row.status_code || "sem resposta"} · {row.duration_ms} ms{row.ip ? ` · IP ${row.ip}` : ""}
+            </div>
+            {row.detail && <div style={{ fontSize: 13 }}>{row.detail}</div>}
+            {(row.steps || []).length > 0 && (
+                <div>
+                    <strong style={{ fontSize: 12 }}>Passos</strong>
+                    <ol style={{ margin: "4px 0 0", paddingLeft: 0, listStyle: "none", display: "grid", gap: 3 }}>
+                        {row.steps.map((st, i) => (
+                            <li key={i} style={{ fontSize: 13, display: "flex", gap: 8, color: st.ok ? "var(--mw-text-1)" : "var(--mw-neg)" }}>
+                                <span aria-hidden>{STEP_ICON[!!st.ok]}</span>
+                                <span><strong>{st.step}</strong>{st.note ? `: ${st.note}` : ""}</span>
+                            </li>
+                        ))}
+                    </ol>
+                </div>
+            )}
+            {headers.length > 0 && (
+                <div>
+                    <strong style={{ fontSize: 12 }}>Cabeçalhos (o token nunca é gravado: só mostramos se estava correto)</strong>
+                    <pre style={pre}>{headers.map(([k, v]) => `${k}: ${v}`).join("\n")}</pre>
+                </div>
+            )}
+            <div>
+                <strong style={{ fontSize: 12 }}>{row.direction === "in" ? "Corpo recebido" : "Corpo enviado"}</strong>
+                <pre style={pre} data-testid="asaas-request-body">{row.request_body || "(vazio)"}</pre>
+            </div>
+            <div>
+                <strong style={{ fontSize: 12 }}>{row.direction === "in" ? "Resposta que demos" : "Resposta da Asaas"}</strong>
+                <pre style={pre}>{row.response_body || "(vazio)"}</pre>
+            </div>
+            <span style={{ fontSize: 12, color: "var(--mw-text-3)" }}>CPF/CNPJ, e-mail, telefone, nome e chaves aparecem como ***.</span>
+        </div>
+    );
+}
+
+function AsaasRequests() {
+    const [filter, setFilter] = useState("");
+    const [rows, setRows] = useState(null);
+    const [error, setError] = useState("");
+    const [openId, setOpenId] = useState(0);
+    const [tick, setTick] = useState(0);
+
+    useEffect(() => {
+        let alive = true;
+        adminCall(requestsUrl(filter))
+            .then((res) => { if (alive) { setRows(res.requests || []); setError(""); } })
+            .catch((e) => { if (alive) setError(errorMessage(e)); });
+        return () => { alive = false; };
+    }, [filter, tick]);
+
+    // Atualiza sozinha a cada 5 s enquanto a aba está aberta: é para acompanhar o teste ao vivo.
+    useEffect(() => {
+        const t = setInterval(() => setTick((n) => n + 1), 5000);
+        return () => clearInterval(t);
+    }, []);
+
+    return (
+        <section style={{ ...card, display: "grid", gap: 10 }} data-testid="asaas-requests">
+            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                <select className="mw-select" aria-label="Filtro das requisições" data-testid="asaas-requests-filter" value={filter} onChange={(e) => { setFilter(e.target.value); setOpenId(0); }}>
+                    {REQUEST_FILTERS.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+                </select>
+                <button type="button" className="mw-btn mw-btn-secondary" data-testid="asaas-requests-refresh" onClick={() => setTick((n) => n + 1)}>Atualizar</button>
+                <span style={{ fontSize: 12, color: "var(--mw-text-3)" }}>Atualiza sozinha a cada 5 segundos. Clique numa linha para ver o log da requisição.</span>
+            </div>
+            {error && <div role="alert" style={{ color: "var(--mw-neg)", fontSize: 13 }}>{error}</div>}
+            {rows && rows.length === 0 && <p style={{ margin: 0, fontSize: 13, color: "var(--mw-text-3)" }}>Nenhuma requisição registrada ainda. Os pedidos da Asaas ao webhook e as nossas chamadas à Asaas aparecem aqui.</p>}
+            {rows && rows.length > 0 && (
+                <table style={{ width: "100%", borderCollapse: "collapse" }}>
+                    <thead><tr><th style={th}>Quando</th><th style={th}>Sentido</th><th style={th}>O que</th><th style={th}>HTTP</th><th style={th}>Resultado</th><th style={th}>Tempo</th></tr></thead>
+                    <tbody>
+                        {rows.map((r) => {
+                            const o = outcomeInfo(r);
+                            const open = openId === r.id;
+                            return (
+                                <FragmentRow key={r.id} open={open} colSpan={6} detail={open ? <RequestDetail id={r.id} /> : null}>
+                                    <tr data-testid={`asaas-request-${r.id}`} onClick={() => setOpenId(open ? 0 : r.id)} style={{ cursor: "pointer", background: open ? "var(--mw-hover, transparent)" : "transparent" }} tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setOpenId(open ? 0 : r.id); } }} aria-expanded={open}>
+                                        <td style={{ ...td, whiteSpace: "nowrap" }}>{formatDateTime(r.created_at)}</td>
+                                        <td style={td}>{directionLabel(r.direction)}</td>
+                                        <td style={td}>{requestTitle(r)}</td>
+                                        <td style={td}>{r.status_code || "—"}</td>
+                                        <td style={td}><Badge tone={o.tone}>{o.label}</Badge></td>
+                                        <td style={{ ...td, whiteSpace: "nowrap" }}>{r.duration_ms} ms</td>
+                                    </tr>
+                                </FragmentRow>
+                            );
+                        })}
+                    </tbody>
+                </table>
+            )}
+        </section>
+    );
+}
+
+// Linha da tabela + linha de detalhe logo abaixo quando aberta.
+function FragmentRow({ children, open, detail, colSpan }) {
+    return (
+        <>
+            {children}
+            {open && <tr><td colSpan={colSpan} style={{ ...td, background: "var(--mw-bg)" }}>{detail}</td></tr>}
+        </>
+    );
+}
+
+const TABS = [{ id: "config", label: "Configuração" }, { id: "requests", label: "Requisições" }];
+
+export default function AdminAsaas() {
+    const [aba, setAba] = useUrlParam("aba");
+    const active = aba === "requisicoes" ? "requests" : "config";
+    return (
+        <div style={{ background: "var(--mw-bg)" }}>
+            <div role="tablist" aria-label="Seções da Asaas" style={{ display: "flex", gap: 6, maxWidth: 900, margin: "0 auto", padding: "14px 16px 0" }}>
+                {TABS.map((t) => (
+                    <button key={t.id} type="button" role="tab" aria-selected={active === t.id} data-testid={`asaas-tab-${t.id}`}
+                        className={active === t.id ? "mw-btn mw-btn-primary" : "mw-btn mw-btn-secondary"}
+                        onClick={() => setAba(t.id === "requests" ? "requisicoes" : "")}>
+                        {t.label}
+                    </button>
+                ))}
+            </div>
+            {active === "config" ? <AsaasConfig /> : (
+                <div style={{ minHeight: "100vh", padding: "14px 16px" }}>
+                    <div style={{ maxWidth: 900, margin: "0 auto", display: "grid", gap: 14 }}>
+                        <h1 style={{ fontSize: 22, margin: 0 }}>Pagamentos · Asaas · Requisições</h1>
+                        <AsaasRequests />
+                    </div>
+                </div>
+            )}
         </div>
     );
 }

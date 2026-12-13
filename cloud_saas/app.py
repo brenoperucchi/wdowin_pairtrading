@@ -49,6 +49,7 @@ from cloud_saas.billing.checkout import (
     start_checkout,
 )
 from cloud_saas.billing.plans import PAID_PLANS
+from cloud_saas.billing.transmissions import TransmissionRecorder, dump, parse_row, safe_headers
 from cloud_saas.billing.settings import ALL_KEYS, SECRET_KEYS, BillingSettings, LiveCatalog, SettingsError, last4
 from cloud_saas.config import Settings
 from cloud_saas.database import brt_today_str, compute_days_left, create_database, utc_today_str
@@ -1547,7 +1548,19 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             _cancel_at_asaas(current_sub or ev.subscription_id, ev.action, user["id"])
         return "processed", str(result.get("action") or "")
 
-    app.state.asaas_factory = lambda: AsaasClient(billing_settings.api_key)
+    transmissions = TransmissionRecorder(db)
+    app.state.transmissions = transmissions
+
+    def _record_outbound(method, path, status, ms, req_body, resp_body, error):
+        ok = 200 <= int(status or 0) < 300
+        transmissions.record(
+            "out", method, "/v3/" + str(path).lstrip("/"), status, "ok" if ok else "error",
+            duration_ms=ms, detail=error or ("" if ok else f"HTTP {status}"),
+            request_body=req_body, response_body=resp_body,
+            steps=[{"step": "Chamada à Asaas", "ok": ok, "note": f"{method} /v3/{str(path).lstrip('/')} → {status or 'sem resposta'}"}],
+        )
+
+    app.state.asaas_factory = lambda: AsaasClient(billing_settings.api_key, on_call=_record_outbound)
 
     @app.post("/api/v1/billing/checkout")
     def billing_checkout(body: CheckoutRequest, request: Request, user: dict = Depends(auth_billing)):
@@ -1709,28 +1722,75 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         request: Request,
         asaas_access_token: str = Header(default="", alias="asaas-access-token"),
     ):
+        """Recebe o aviso da Asaas e registra o pedido inteiro (aceito ou recusado) para a tela de Requisições."""
+        started = time.monotonic()
+        raw = await request.body()
+        info: dict[str, Any] = {"outcome": "", "event_type": "", "event_id": "", "detail": "", "steps": []}
+        result: dict[str, Any] = {}
+        code = 200
+        try:
+            result = await _asaas_webhook_inner(raw, asaas_access_token, info)
+            return result
+        except ApiRuleError as exc:
+            code = exc.status_code
+            result = {"ok": False, "code": exc.code, "detail": exc.detail}
+            info["outcome"] = "invalid_token" if exc.code == "INVALID_WEBHOOK_TOKEN" else "error"
+            info["detail"] = exc.detail
+            raise
+        finally:
+            token_state = (
+                "ausente" if not asaas_access_token
+                else ("válido" if info["outcome"] != "invalid_token" else "inválido")
+            )
+            transmissions.record(
+                "in", "POST", request.url.path, code, info["outcome"] or "ok",
+                event_type=info["event_type"], event_id=info["event_id"], ip=_extract_client_ip(request),
+                duration_ms=int((time.monotonic() - started) * 1000), detail=info["detail"],
+                request_headers=safe_headers(request.headers, token_state),
+                request_body=raw, response_body=result, steps=info["steps"],
+            )
+
+    async def _asaas_webhook_inner(raw: bytes, asaas_access_token: str, info: dict[str, Any]):
+        steps = info["steps"]
         expected = billing_settings.webhook_token
-        if not expected or not hmac.compare_digest(asaas_access_token.encode("utf-8"), expected.encode("utf-8")):
+        if not expected:
+            steps.append({"step": "Conferir o token", "ok": False, "note": "O servidor ainda não tem token de webhook configurado."})
             raise ApiRuleError(401, "INVALID_WEBHOOK_TOKEN", "Token de webhook inválido.")
+        if not hmac.compare_digest(asaas_access_token.encode("utf-8"), expected.encode("utf-8")):
+            steps.append({"step": "Conferir o token", "ok": False, "note": "O token enviado pela Asaas não é o que está salvo no painel." if asaas_access_token else "A Asaas não enviou token."})
+            raise ApiRuleError(401, "INVALID_WEBHOOK_TOKEN", "Token de webhook inválido.")
+        steps.append({"step": "Conferir o token", "ok": True, "note": "Token válido."})
 
         try:
-            payload = json.loads((await request.body()).decode("utf-8"))
+            payload = json.loads(raw.decode("utf-8"))
             if not isinstance(payload, dict):
                 raise ValueError("payload não é objeto")
         except Exception:
+            info["outcome"], info["detail"] = "invalid_json", "O corpo não é um JSON de objeto."
+            steps.append({"step": "Ler o corpo", "ok": False, "note": info["detail"]})
             return {"ok": False, "action": "invalid_json"}
+        steps.append({"step": "Ler o corpo", "ok": True, "note": "JSON válido."})
 
         ev = parse_asaas_event(payload)
+        info["event_type"], info["event_id"] = ev.event_type, ev.dedupe_key
+        steps.append({"step": "Identificar o evento", "ok": True, "note": f"{ev.event_type} ({ev.dedupe_key})"})
         try:
             is_new = db.claim_billing_event("asaas", ev.dedupe_key, ev.event_type, payload)
         except Exception as exc:  # banco fora do ar ou migração 003 sem aplicar
             _alert_admin(f"[PAGAMENTO] Webhook Asaas não pôde ser registrado ({type(exc).__name__}). Evento {ev.event_type} {ev.dedupe_key}.")
+            info["outcome"], info["detail"] = "claim_failed", f"{type(exc).__name__}"
+            steps.append({"step": "Registrar o evento", "ok": False, "note": f"Falhou ({type(exc).__name__}). A migration 003 foi aplicada?"})
             return {"ok": False, "action": "claim_failed"}
         if not is_new:
+            info["outcome"] = "duplicate"
+            steps.append({"step": "Registrar o evento", "ok": True, "note": "Já recebido antes: ignorado (a Asaas pode reenviar)."})
             return {"ok": True, "action": "duplicate"}
+        steps.append({"step": "Registrar o evento", "ok": True, "note": "Evento novo."})
         try:
             status, detail = _handle_asaas_event(ev)
             db.finish_billing_event("asaas", ev.dedupe_key, status, detail)
+            info["outcome"], info["detail"] = status, detail
+            steps.append({"step": "Processar o evento", "ok": status != "failed", "note": f"{status}: {detail}" if detail else status})
             return {"ok": True, "action": status, "detail": detail}
         except Exception as exc:  # nunca devolver erro à Asaas: a fila dela pausaria
             _alert_admin(
@@ -1741,6 +1801,8 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                 db.finish_billing_event("asaas", ev.dedupe_key, "failed", f"{type(exc).__name__}: {exc}")
             except Exception:
                 pass
+            info["outcome"], info["detail"] = "failed", f"{type(exc).__name__}: {exc}"[:300]
+            steps.append({"step": "Processar o evento", "ok": False, "note": info["detail"]})
             return {"ok": False, "action": "failed"}
 
     # ── Backoffice Admin ──────────────────────────────────────────────────────
@@ -1894,6 +1956,18 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             raise ApiRuleError(404, "UNKNOWN_FIELD", "Campo desconhecido.")
         billing_settings.clear(key, actor)
         return _asaas_settings_view()
+
+    @app.get("/api/v1/admin/billing/asaas/requests", dependencies=[Depends(_admin_key_or_session)])
+    def admin_asaas_requests(direction: str = "", errors: bool = False, limit: int = 100):
+        rows = db.list_billing_transmissions(direction, bool(errors), max(1, min(int(limit), 500)))
+        return {"ok": True, "requests": rows}
+
+    @app.get("/api/v1/admin/billing/asaas/requests/{tid}", dependencies=[Depends(_admin_key_or_session)])
+    def admin_asaas_request_detail(tid: int):
+        row = db.get_billing_transmission(tid)
+        if not row:
+            raise ApiRuleError(404, "REQUEST_NOT_FOUND", "Requisição não encontrada.")
+        return {"ok": True, "request": parse_row(row)}
 
     @app.post("/api/v1/admin/billing/asaas/test")
     def admin_asaas_test(actor: str = Depends(_admin_key_or_session)):

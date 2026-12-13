@@ -547,6 +547,20 @@ class BaseDatabase:
     def list_billing_settings_audit(self, limit: int = 30) -> list[dict[str, Any]]:
         raise NotImplementedError
 
+    def add_billing_transmission(self, row: dict[str, Any]) -> int:
+        """Registra um pedido recebido no webhook da Asaas ou uma chamada nossa à Asaas. Devolve o id."""
+        raise NotImplementedError
+
+    def list_billing_transmissions(self, direction: str = "", only_errors: bool = False, limit: int = 100) -> list[dict[str, Any]]:
+        """Resumo (sem cabeçalhos nem corpos), do mais novo para o mais antigo."""
+        raise NotImplementedError
+
+    def get_billing_transmission(self, tid: int) -> Optional[dict[str, Any]]:
+        raise NotImplementedError
+
+    def prune_billing_transmissions(self, keep: int = 3000) -> None:
+        raise NotImplementedError
+
 
 class SQLiteDatabase(BaseDatabase):
     """Repositório SQLite local com schema espelho 5+1 do Supabase para dev/testes."""
@@ -705,6 +719,25 @@ class SQLiteDatabase(BaseDatabase):
                     is_secret INTEGER NOT NULL DEFAULT 0,
                     updated_at TEXT NOT NULL,
                     updated_by TEXT NOT NULL DEFAULT ''
+                );
+
+                CREATE TABLE IF NOT EXISTS billing_transmissions (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    direction TEXT NOT NULL,
+                    method TEXT NOT NULL DEFAULT '',
+                    path TEXT NOT NULL DEFAULT '',
+                    status_code INTEGER NOT NULL DEFAULT 0,
+                    outcome TEXT NOT NULL DEFAULT '',
+                    event_type TEXT NOT NULL DEFAULT '',
+                    event_id TEXT NOT NULL DEFAULT '',
+                    ip TEXT NOT NULL DEFAULT '',
+                    duration_ms INTEGER NOT NULL DEFAULT 0,
+                    detail TEXT NOT NULL DEFAULT '',
+                    request_headers TEXT NOT NULL DEFAULT '{}',
+                    request_body TEXT NOT NULL DEFAULT '',
+                    response_body TEXT NOT NULL DEFAULT '',
+                    steps TEXT NOT NULL DEFAULT '[]',
+                    created_at TEXT NOT NULL
                 );
 
                 CREATE TABLE IF NOT EXISTS billing_settings_audit (
@@ -1566,6 +1599,49 @@ class SQLiteDatabase(BaseDatabase):
                 (int(limit),),
             ).fetchall()
         return [dict(r) for r in rows]
+
+    def add_billing_transmission(self, row: dict[str, Any]) -> int:
+        vals = (
+            str(row.get("direction", ""))[:3], str(row.get("method", ""))[:10], str(row.get("path", ""))[:300],
+            int(row.get("status_code") or 0), str(row.get("outcome", ""))[:40], str(row.get("event_type", ""))[:80],
+            str(row.get("event_id", ""))[:120], str(row.get("ip", ""))[:64], int(row.get("duration_ms") or 0),
+            str(row.get("detail", ""))[:300], str(row.get("request_headers", "{}")), str(row.get("request_body", "")),
+            str(row.get("response_body", "")), str(row.get("steps", "[]")), utc_now_iso(),
+        )
+        with self._lock:
+            cur = self._conn.execute(
+                "INSERT INTO billing_transmissions (direction, method, path, status_code, outcome, event_type, event_id, ip, "
+                "duration_ms, detail, request_headers, request_body, response_body, steps, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                vals,
+            )
+            self._conn.commit()
+            return int(cur.lastrowid or 0)
+
+    def list_billing_transmissions(self, direction: str = "", only_errors: bool = False, limit: int = 100) -> list[dict[str, Any]]:
+        where, args = [], []
+        if direction in ("in", "out"):
+            where.append("direction = ?")
+            args.append(direction)
+        if only_errors:
+            where.append("(status_code >= 400 OR status_code = 0 OR outcome IN ('failed', 'claim_failed', 'invalid_json', 'invalid_token', 'error'))")
+        sql = "SELECT id, direction, method, path, status_code, outcome, event_type, event_id, ip, duration_ms, detail, created_at FROM billing_transmissions" + (" WHERE " + " AND ".join(where) if where else "") + " ORDER BY id DESC LIMIT ?"
+        with self._lock:
+            rows = self._conn.execute(sql, (*args, int(limit))).fetchall()
+        return [dict(r) for r in rows]
+
+    def get_billing_transmission(self, tid: int) -> Optional[dict[str, Any]]:
+        with self._lock:
+            row = self._conn.execute("SELECT * FROM billing_transmissions WHERE id = ?", (int(tid),)).fetchone()
+        return dict(row) if row else None
+
+    def prune_billing_transmissions(self, keep: int = 3000) -> None:
+        with self._lock:
+            self._conn.execute(
+                "DELETE FROM billing_transmissions WHERE id <= (SELECT COALESCE(MAX(id), 0) FROM billing_transmissions) - ?",
+                (int(keep),),
+            )
+            self._conn.commit()
 
     def claim_billing_event(self, source: str, event_id: str, event_type: str, payload: dict[str, Any]) -> bool:
         now = utc_now_iso()
@@ -2476,6 +2552,37 @@ class SupabaseRestDatabase(BaseDatabase):
             "billing_settings_audit",
             {"select": "id,key,action,actor,detail,created_at", "order": "id.desc", "limit": str(int(limit))},
         )
+
+    def add_billing_transmission(self, row: dict[str, Any]) -> int:
+        payload = {
+            "direction": str(row.get("direction", ""))[:3], "method": str(row.get("method", ""))[:10],
+            "path": str(row.get("path", ""))[:300], "status_code": int(row.get("status_code") or 0),
+            "outcome": str(row.get("outcome", ""))[:40], "event_type": str(row.get("event_type", ""))[:80],
+            "event_id": str(row.get("event_id", ""))[:120], "ip": str(row.get("ip", ""))[:64],
+            "duration_ms": int(row.get("duration_ms") or 0), "detail": str(row.get("detail", ""))[:300],
+            "request_headers": str(row.get("request_headers", "{}")), "request_body": str(row.get("request_body", "")),
+            "response_body": str(row.get("response_body", "")), "steps": str(row.get("steps", "[]")),
+            "created_at": utc_now_iso(),
+        }
+        rows = self._post("billing_transmissions", payload)
+        return int(rows[0]["id"]) if rows else 0
+
+    def list_billing_transmissions(self, direction: str = "", only_errors: bool = False, limit: int = 100) -> list[dict[str, Any]]:
+        params = {"select": "id,direction,method,path,status_code,outcome,event_type,event_id,ip,duration_ms,detail,created_at", "order": "id.desc", "limit": str(int(limit))}
+        if direction in ("in", "out"):
+            params["direction"] = f"eq.{direction}"
+        if only_errors:
+            params["or"] = "(status_code.gte.400,status_code.eq.0,outcome.in.(failed,claim_failed,invalid_json,invalid_token,error))"
+        return self._get("billing_transmissions", params)
+
+    def get_billing_transmission(self, tid: int) -> Optional[dict[str, Any]]:
+        rows = self._get("billing_transmissions", {"id": f"eq.{int(tid)}", "limit": "1"})
+        return rows[0] if rows else None
+
+    def prune_billing_transmissions(self, keep: int = 3000) -> None:
+        newest = self._get("billing_transmissions", {"select": "id", "order": "id.desc", "limit": "1"})
+        if newest:
+            self._delete("billing_transmissions", {"id": f"lte.{int(newest[0]['id']) - int(keep)}"})
 
     def claim_billing_event(self, source: str, event_id: str, event_type: str, payload: dict[str, Any]) -> bool:
         row = {

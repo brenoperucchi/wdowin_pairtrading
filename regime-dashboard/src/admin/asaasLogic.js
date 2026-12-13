@@ -110,3 +110,50 @@ export function isDirty({ form, plansDraft, savedPlans }) {
     const res = buildSaveBody({ form, plansDraft, savedPlans });
     return !res.error || res.error !== "Nada para salvar.";
 }
+
+// ── Aba Requisições ───────────────────────────────────────────────────────────
+
+export const REQUEST_FILTERS = [
+    { id: "", label: "Todas" },
+    { id: "in", label: "Recebidas da Asaas" },
+    { id: "out", label: "Enviadas à Asaas" },
+    { id: "errors", label: "Só com problema" },
+];
+
+const OUTCOME = {
+    ok: ["ok", "Enviada"],
+    processed: ["ok", "Processado"],
+    skipped: ["muted", "Sem efeito"],
+    duplicate: ["muted", "Repetido"],
+    invalid_token: ["neg", "Token recusado"],
+    invalid_json: ["neg", "Corpo inválido"],
+    claim_failed: ["neg", "Não gravou"],
+    failed: ["neg", "Falhou"],
+    error: ["neg", "Erro"],
+};
+
+/** {tone, label} do resultado de uma requisição (status HTTP >= 400 ou 0 sempre conta como problema). */
+export function outcomeInfo(row) {
+    const known = OUTCOME[row?.outcome];
+    if (known) return { tone: known[0], label: known[1] };
+    const status = Number(row?.status_code || 0);
+    if (status === 0 || status >= 400) return { tone: "neg", label: "Erro" };
+    return { tone: "ok", label: "OK" };
+}
+
+/** Texto curto do que a requisição fez: evento recebido ou caminho chamado. */
+export function requestTitle(row) {
+    if (row?.direction === "in") return row.event_type || "Aviso da Asaas";
+    return `${row?.method || ""} ${row?.path || ""}`.trim();
+}
+
+export function directionLabel(direction) {
+    return direction === "in" ? "Recebida" : "Enviada";
+}
+
+export function requestsUrl(filter) {
+    const q = new URLSearchParams({ limit: "100" });
+    if (filter === "in" || filter === "out") q.set("direction", filter);
+    if (filter === "errors") q.set("errors", "true");
+    return `/billing/asaas/requests?${q.toString()}`;
+}

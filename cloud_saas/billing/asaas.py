@@ -8,7 +8,8 @@ confirmados no sandbox antes do go-live.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Optional
+import time
+from typing import Any, Callable, Optional
 
 import httpx
 
@@ -46,9 +47,11 @@ class AsaasClient:
         sandbox: Optional[bool] = None,
         transport: Optional[httpx.BaseTransport] = None,
         timeout: float = 20.0,
+        on_call: Optional[Callable[..., None]] = None,
     ) -> None:
         if not api_key:
             raise AsaasAuthError("Chave da Asaas não configurada (MW_ASAAS_API_KEY).")
+        self._on_call = on_call   # registro de transmissão: (method, path, status, ms, request_body, response_body, error)
         self.sandbox = is_sandbox_key(api_key) if sandbox is None else bool(sandbox)
         if not self.sandbox and is_sandbox_key(api_key):
             raise AsaasAuthError("Ambiente de produção pedido com uma chave que não é de produção.")
@@ -63,12 +66,28 @@ class AsaasClient:
         self._client.close()
 
     def _request(self, method: str, path: str, json_body: Optional[dict] = None, params: Optional[dict] = None) -> Any:
-        resp = self._client.request(method, path.lstrip("/"), json=json_body, params=params)
-        status = resp.status_code
+        started = time.monotonic()
+        status, body, error = 0, {}, ""
         try:
-            body = resp.json() if resp.content else {}
-        except ValueError:
-            body = {}
+            resp = self._client.request(method, path.lstrip("/"), json=json_body, params=params)
+            status = resp.status_code
+            try:
+                body = resp.json() if resp.content else {}
+            except ValueError:
+                body = {}
+            return self._interpret(status, body)
+        except Exception as exc:
+            error = f"{type(exc).__name__}: {exc}"[:200]
+            raise
+        finally:
+            if self._on_call is not None:
+                try:
+                    self._on_call(method, path, status, int((time.monotonic() - started) * 1000), json_body, body, error)
+                except Exception:
+                    pass  # o registro nunca atrapalha a chamada
+
+    @staticmethod
+    def _interpret(status: int, body: Any) -> Any:
         if status in (200, 201):
             return body
         if status == 401:

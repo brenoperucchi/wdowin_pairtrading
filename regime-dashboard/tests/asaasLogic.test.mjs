@@ -78,3 +78,19 @@ test("erro CONFIRM_PRODUCTION é reconhecido pelo código, não pelo texto", () 
     assert.equal(errorMessage(e), "confirm_production");
     assert.equal(errorMessage(new Error("Falhou")), "Falhou");
 });
+
+test("Requisições: resultado, título e URL do filtro", async () => {
+    const { outcomeInfo, requestTitle, requestsUrl, directionLabel } = await import("../src/admin/asaasLogic.js");
+    assert.deepEqual(outcomeInfo({ outcome: "invalid_token", status_code: 401 }), { tone: "neg", label: "Token recusado" });
+    assert.deepEqual(outcomeInfo({ outcome: "processed", status_code: 200 }), { tone: "ok", label: "Processado" });
+    assert.equal(outcomeInfo({ outcome: "", status_code: 502 }).tone, "neg");
+    assert.equal(outcomeInfo({ outcome: "", status_code: 0 }).tone, "neg");
+    assert.equal(outcomeInfo({ outcome: "", status_code: 200 }).tone, "ok");
+    assert.equal(requestTitle({ direction: "in", event_type: "PAYMENT_RECEIVED" }), "PAYMENT_RECEIVED");
+    assert.equal(requestTitle({ direction: "in", event_type: "" }), "Aviso da Asaas");
+    assert.equal(requestTitle({ direction: "out", method: "POST", path: "/v3/customers" }), "POST /v3/customers");
+    assert.equal(directionLabel("in"), "Recebida");
+    assert.equal(requestsUrl(""), "/billing/asaas/requests?limit=100");
+    assert.equal(requestsUrl("in"), "/billing/asaas/requests?limit=100&direction=in");
+    assert.equal(requestsUrl("errors"), "/billing/asaas/requests?limit=100&errors=true");
+});
