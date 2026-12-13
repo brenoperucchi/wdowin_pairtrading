@@ -267,7 +267,7 @@ export default function AdminAsaas() {
                 </section>
 
                 <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-                    <button type="button" className="mw-btn" data-testid="asaas-save" onClick={onSave} disabled={!!busy || !dirty || ((needProd || pastingProd) && !prodOk)}>
+                    <button type="button" className="mw-btn mw-btn-primary" data-testid="asaas-save" onClick={onSave} disabled={!!busy || !dirty || ((needProd || pastingProd) && !prodOk)}>
                         {busy === "save" ? TEXT.saving : TEXT.save}
                     </button>
                     <span style={{ fontSize: 12, color: "var(--mw-text-3)" }}>{TEXT.crypto}: {data?.crypto}</span>
