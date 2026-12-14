@@ -92,10 +92,10 @@ function CardView({ asset, etapa1, format }) {
     };
 
     return (
-        <div style={{ display: "grid", gap: 12, justifyItems: "start" }} data-testid={`preview-card-${asset}`}>
+        <div style={{ display: "grid", gap: 12, justifyItems: "center" }} data-testid={`preview-card-${asset}`}>
             {!ready && <div style={{ color: "var(--mw-text-2)" }}>{T.loading}</div>}
             {problem && <div role="alert" data-testid="preview-problem" style={{ color: failed ? "var(--mw-neg)" : "var(--mw-text-2)", fontSize: 13 }}>{problem}</div>}
-            <div style={{ width: "100%", maxWidth: format === "STORIES" ? 360 : 460, opacity: ready ? 1 : 0.4 }}>
+            <div style={{ width: `min(100%, ${format === "STORIES" ? "calc((100vh - 200px) * 0.5625)" : "calc((100vh - 200px) * 0.8)"}, 760px)`, minWidth: 280, opacity: ready ? 1 : 0.4 }} data-testid="preview-card-box">
                 <InstagramCardSvg
                     svgRef={svgRef}
                     variant={format}
