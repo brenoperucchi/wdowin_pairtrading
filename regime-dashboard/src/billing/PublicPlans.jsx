@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { API_BASE } from "../apiBase";
 import { appBasePath } from "../routes";
 import PortalShell from "../portal/PortalShell";
-import { DISCLAIMER, buildPlanCards, founderState, subscribeHref } from "./publicPlansLogic";
+import { DISCLAIMER, buildPlanCards, founderBenefit, founderState, subscribeHref } from "./publicPlansLogic";
 
 // Página pública de planos (/plans). Abre sem login. Preço e contador vêm de /api/v1/public/plans:
 // o preço mostrado é o mesmo que a Asaas cobra, e a Lista de Fundadores conta sozinha.
@@ -28,7 +28,7 @@ function Founders({ data }) {
                 <div style={{ width: `${f.percent}%`, height: "100%", background: "var(--mw-accent)" }} />
             </div>
             <span data-testid="founders-detail" style={{ fontSize: 13, color: "var(--mw-text-2)" }}>
-                Os {f.limit} primeiros assinantes entram para a Lista de Fundadores. {f.detail}
+                {founderBenefit(f.limit)} {f.detail}
             </span>
         </section>
     );

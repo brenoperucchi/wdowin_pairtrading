@@ -169,6 +169,26 @@ class BillingJourneyTests(unittest.TestCase):
         inbound = [x for x in rows if x.get("direction") == "in" and x.get("path") == "/webhooks/asaas"]
         self.assertTrue(any(x.get("outcome") == "processed" for x in inbound), inbound)
 
+    def test_changing_a_price_never_touches_existing_subscriptions(self):
+        """Fundador: quem já assina mantém o preço. O servidor nunca reescreve a assinatura na Asaas; só o próximo comprador paga o novo valor."""
+        h = self._signup()
+        self.client.post("/api/v1/billing/checkout", json={"plan": "core", "method": "card"}, headers=h)
+        self._webhook(card_webhook("PAYMENT_CONFIRMED", "chk-1"))
+        self.assertTrue(self._status(h)["active"])
+        calls_before = len(self.asaas.calls)
+
+        admin = {"X-Admin-Key": self.settings.admin_api_key}
+        r = self.client.put("/api/v1/admin/billing/plans/core", json={"price_cents": 14999}, headers=admin)
+        self.assertEqual(r.status_code, 200, r.text)
+        # nenhuma chamada à Asaas por causa da mudança de preço, e a conta do assinante segue igual
+        self.assertEqual(len(self.asaas.calls), calls_before)
+        self.assertEqual(self._status(h)["plan"], "core")
+        self.assertEqual(self.db.get_user_by_email(SIGNUP["email"])["external_sub_id"], "sub_card_1")
+        # o próximo comprador já paga o valor novo
+        h2 = self._signup(email="novo@exemplo.com.br", phone="(11) 97654-3210")
+        self.client.post("/api/v1/billing/checkout", json={"plan": "core", "method": "card"}, headers=h2)
+        self.assertEqual(self.asaas.checkouts["chk-2"]["items"][0]["value"], 149.99)
+
     def test_card_webhook_from_unknown_checkout_changes_nothing(self):
         h = self._signup()
         r = self._webhook(card_webhook("PAYMENT_CONFIRMED", "chk-que-nao-existe"))

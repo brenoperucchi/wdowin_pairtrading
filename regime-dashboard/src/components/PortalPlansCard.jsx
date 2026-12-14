@@ -38,7 +38,7 @@ export default function PortalPlansCard({ trialLabel, acceptingTrials, onTrial, 
 
                 {founders.show && (
                     <div data-testid="portal-founders" style={{ display: "grid", gap: 6 }}>
-                        <span style={{ fontSize: 12.5, color: "#a3a9b8" }}>{founders.headline}. {founders.detail}</span>
+                        <span style={{ fontSize: 12.5, color: "#a3a9b8" }}>{founders.headline}. {founders.detail} Fundadores mantêm o preço de hoje.</span>
                         <div role="progressbar" aria-valuemin={0} aria-valuemax={founders.limit} aria-valuenow={founders.taken} style={{ height: 6, borderRadius: 999, background: "rgba(238, 240, 245, 0.1)", overflow: "hidden" }}>
                             <div style={{ width: `${founders.percent}%`, height: "100%", background: "#7dd3fc" }} />
                         </div>

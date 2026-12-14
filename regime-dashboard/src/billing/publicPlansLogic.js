@@ -70,6 +70,11 @@ export function buildPlanCards(apiPlans) {
     });
 }
 
+/** O que a vaga de Fundador garante. Só o que o sistema cumpre: a Asaas mantém o valor da assinatura já criada. */
+export function founderBenefit(limit = 100) {
+    return `Os ${limit} primeiros assinantes mantêm o preço de hoje enquanto a assinatura estiver ativa. Quem cancela e volta depois paga o preço da tabela na época.`;
+}
+
 /** Estado do contador da Lista de Fundadores. `unavailable`: o servidor não conseguiu contar (não mostra número). */
 export function founderState(f) {
     if (!f || f.unavailable) return { show: false };

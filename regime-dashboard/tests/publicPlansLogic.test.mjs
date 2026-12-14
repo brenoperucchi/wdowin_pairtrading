@@ -72,3 +72,11 @@ test("sem destaque no servidor, vale o destaque padrão do texto fixo", () => {
     const cards = buildPlanCards([{ key: "pro", name: "PRO", cycle: "MONTHLY", price_cents: 19999, available: true }]);
     assert.equal(cards[0].highlight, true);
 });
+
+test("o benefício do Fundador promete só o preço travado e diz o que acontece ao cancelar", async () => {
+    const { founderBenefit } = await import("../src/billing/publicPlansLogic.js");
+    const t = founderBenefit(100);
+    assert.match(t, /100 primeiros assinantes mantêm o preço de hoje/);
+    assert.match(t, /cancela e volta/);
+    assert.doesNotMatch(t, /desconto|grátis|vitalício/i);
+});
