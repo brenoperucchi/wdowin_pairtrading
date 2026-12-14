@@ -41,7 +41,8 @@ export default function AdminPerformance() {
     const overall = verdictView(overallVerdict(groups));
 
     return (
-        <div data-testid="admin-performance" style={{ display: "grid", gap: 16 }}>
+        <div style={{ minHeight: "100vh", background: "var(--mw-bg)", color: "var(--mw-text-1)", padding: "20px 16px" }}>
+        <div data-testid="admin-performance" style={{ maxWidth: 1180, margin: "0 auto", display: "grid", gap: 14 }}>
             <header style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
                 <div>
                     <h1 style={{ margin: 0, fontSize: 20 }}>Velocidade do painel</h1>
@@ -126,6 +127,7 @@ export default function AdminPerformance() {
                     (conservador). Endpoints com 404 aparecem aqui como erro: são chamadas que o painel faz e a nuvem ainda não tem.
                 </p>
             </section>
+        </div>
         </div>
     );
 }
