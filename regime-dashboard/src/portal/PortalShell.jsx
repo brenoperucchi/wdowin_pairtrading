@@ -60,7 +60,7 @@ export default function PortalShell({ active = "", children, maxWidth = 1000 }) 
                         <span style={{ fontFamily: FONT_MONO, fontSize: 12, color: "#848da2" }}>WIN × WDO · B3</span>
                     </a>
                     <nav className="mw-ps-nav" aria-label="Navegação" style={{ display: "flex", gap: 20 }}>
-                        {link("learn", "/learn", "Conheça")}
+                        {link("learn", "/learn/recent-sessions", "Conheça")}
                         {link("plans", "/plans", "Planos")}
                     </nav>
                     <div style={{ display: "flex", alignItems: "center", gap: 10 }}>

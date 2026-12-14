@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import MagicWallsMark from "./MagicWallsMark";
 import PortalPlansCard from "./PortalPlansCard";
-import { appBasePath, routeKeyFromPathname } from "../routes";
-import { LearnCards, LearnIndex, LearnSidebar } from "../portal/LearnParts";
-import { learnView } from "../portal/learnTopics";
+import { appBasePath, hrefForRoute, routeKeyFromPathname } from "../routes";
+import { LearnCards, LearnSidebar } from "../portal/LearnParts";
+import { LEARN_DEFAULT_ROUTE_KEY, learnView } from "../portal/learnTopics";
 import { SIGNAL_RULES } from "../utils/instagramSignalMetrics";
 
 const PROTECT_LABEL = `≥${SIGNAL_RULES.WIN.protectPts} / ≥${SIGNAL_RULES.WDO.protectPts} pts`;
@@ -429,6 +429,9 @@ function WallsMark() {
     return <MagicWallsMark size={20} variant="small" />;
 }
 
+// Os prints ficam em public/prints (base "./" no build): em /learn/<tópico> o caminho relativo quebraria.
+const printSrc = (src) => src.replace(/^\.\//, `${appBasePath()}/`);
+
 function IconCheck() {
     return (
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -545,6 +548,11 @@ export default function SaasWelcomePortal({
     const loginCardRef = useRef(null);
     // "" = home; "index" = /learn; ou a chave do tópico (/learn/<tópico>): cada tópico é uma página com sidebar.
     const view = learnView(routeKeyFromPathname(typeof window !== "undefined" ? window.location.pathname : "/"));
+    useEffect(() => {
+        // /learn não tem página própria: troca a URL pelo tópico padrão sem recarregar.
+        if (typeof window === "undefined" || routeKeyFromPathname(window.location.pathname) !== "learn") return;
+        window.history.replaceState(null, "", hrefForRoute(LEARN_DEFAULT_ROUTE_KEY) + window.location.search);
+    }, []);
     const [accessOpen, setAccessOpen] = useState(() => urlMeta.openTrial || urlMeta.openLogin);
     const trialNameRef = useRef(null);
 
@@ -2032,7 +2040,7 @@ export default function SaasWelcomePortal({
                     </div>
 
                     <nav className="mw-nav-links" aria-label="Navegação técnica">
-                        <a href={`${appBasePath()}/learn`} className="mw-p-nav-link" aria-current={view !== "" ? "page" : undefined} data-testid="portal-nav-learn">Conheça</a>
+                        <a href={hrefForRoute(LEARN_DEFAULT_ROUTE_KEY)} className="mw-p-nav-link" aria-current={view !== "" ? "page" : undefined} data-testid="portal-nav-learn">Conheça</a>
                         <a href={`${appBasePath()}/plans`} className="mw-p-nav-link" data-testid="portal-nav-plans">Planos</a>
                     </nav>
 
@@ -2161,7 +2169,6 @@ export default function SaasWelcomePortal({
                 )}
 
                 {view !== "" && <LearnSidebar view={view} />}
-                {view === "index" && <LearnIndex />}
 
                 {/* Faixa 2: Momento #1 — Anatomia Interativa GEX + Fluxo e Divergências */}
                 {(view === "" || view === "gex-regimes") && (
@@ -2954,7 +2961,7 @@ export default function SaasWelcomePortal({
                             className="mw-p-img-btn"
                         >
                             <img
-                                src={featuredPrint.src}
+                                src={printSrc(featuredPrint.src)}
                                 alt={`${featuredPrint.asset} - pregão real de ${featuredPrint.date}`}
                                 loading="lazy"
                                 style={{
@@ -3029,7 +3036,7 @@ export default function SaasWelcomePortal({
                                     className="mw-p-img-btn"
                                 >
                                     <img
-                                        src={item.src}
+                                        src={printSrc(item.src)}
                                         alt={`${item.asset} - pregão real de ${item.date}`}
                                         loading="lazy"
                                         style={{
@@ -3310,7 +3317,7 @@ export default function SaasWelcomePortal({
                         </div>
 
                         <img
-                            src={activePrint.src}
+                            src={printSrc(activePrint.src)}
                             alt={`${activePrint.asset} - pregão real de ${activePrint.date}`}
                             style={{
                                 width: "100%",

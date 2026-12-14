@@ -16,7 +16,7 @@ test("cada tópico tem rota própria e a rota devolve o tópico", () => {
 });
 
 test("estado da página Conheça", () => {
-    assert.equal(learnView("learn"), "index");
+    assert.equal(learnView("learn"), "recent-sessions"); // /learn abre direto os 30 pregões
     assert.equal(learnView("learnFaq"), "faq");
     assert.equal(learnView("charts"), "");
     assert.equal(learnView("notFound"), "");

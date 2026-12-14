@@ -41,14 +41,16 @@ export const LEARN_TOPICS = [
 ];
 
 export const LEARN_INDEX_ROUTE_KEY = "learn";
+export const LEARN_DEFAULT_TOPIC = "recent-sessions";
+export const LEARN_DEFAULT_ROUTE_KEY = "learnRecentSessions";
 
 export function topicByRouteKey(routeKey) {
     return LEARN_TOPICS.find((t) => t.routeKey === routeKey) || null;
 }
 
-/** Estado da página Conheça a partir da rota: "index" (visão geral), a chave do tópico ou "" (não é uma página Conheça). */
+/** Estado da página Conheça a partir da rota: a chave do tópico ou "" (não é uma página Conheça). /learn não tem visão geral: abre direto os 30 pregões. */
 export function learnView(routeKey) {
-    if (routeKey === LEARN_INDEX_ROUTE_KEY) return "index";
+    if (routeKey === LEARN_INDEX_ROUTE_KEY) return LEARN_DEFAULT_TOPIC;
     return topicByRouteKey(routeKey)?.key || "";
 }
 
