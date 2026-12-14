@@ -269,3 +269,25 @@ class DevKeyPersistenceTests(unittest.TestCase):
                 self.assertNotIn("_dev_cipher_key", json.dumps(app2.state.billing_settings.view()))
             finally:
                 app2.state.db.close()
+
+
+class AppBaseUrlDefaultTests(unittest.TestCase):
+    def _settings(self, env_name):
+        import re as _re
+        from cloud_saas.config import Settings
+        src = open(os.path.join(os.path.dirname(__file__), "..", "cloud_saas", "config.py"), encoding="utf-8").read()
+        required = set(_re.findall(r'_req_or_dev\("([A-Z_0-9]+)"', src))
+        keep = {k: os.environ.get(k) for k in required | {"MW_ENV", "MW_APP_BASE_URL"}}
+        try:
+            os.environ.pop("MW_APP_BASE_URL", None)
+            os.environ["MW_ENV"] = env_name
+            for k in required:
+                os.environ[k] = "x" * 40
+            return Settings.from_env()
+        finally:
+            for k, v in keep.items():
+                os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+
+    def test_production_default_is_the_public_site_and_dev_stays_local(self):
+        self.assertEqual(self._settings("production").app_base_url, "https://www.magicwalls.com.br")
+        self.assertEqual(self._settings("development").app_base_url, "http://127.0.0.1:8101")

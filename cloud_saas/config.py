@@ -5,6 +5,8 @@ from dataclasses import dataclass
 import os
 import secrets
 
+PRODUCTION_APP_URL = "https://www.magicwalls.com.br"  # padrão do endereço do site em produção (o painel Pagamentos > Asaas sobrepõe)
+
 
 def _env_int(name: str, default: int) -> int:
     raw = os.environ.get(name, "").strip()
@@ -119,5 +121,5 @@ class Settings:
             asaas_webhook_token=os.environ.get("MW_ASAAS_WEBHOOK_TOKEN", "").strip(),
             settings_key=os.environ.get("MW_SETTINGS_KEY", "").strip(),
             plans_json=os.environ.get("MW_PLANS_JSON", "").strip(),
-            app_base_url=(os.environ.get("MW_APP_BASE_URL", "").strip().rstrip("/") or "http://127.0.0.1:8101"),
+            app_base_url=(os.environ.get("MW_APP_BASE_URL", "").strip().rstrip("/") or (PRODUCTION_APP_URL if is_prod else "http://127.0.0.1:8101")),
         )
