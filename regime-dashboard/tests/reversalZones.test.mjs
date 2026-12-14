@@ -59,3 +59,21 @@ test("faixa de preço do card e etiqueta pública sem compra/venda", () => {
     assert.doesNotMatch(label, /COMPRA|VENDA/);
     assert.match(reversalLabel({ side: "resistance", tier: "W1", isLocalFallback: true, botP: 1, topP: 2 }), /ZONA LOCAL · RESISTÊNCIA · W1/);
 });
+
+import { findFreeLabelSpot } from "../src/utils/reversalZones.js";
+
+test("etiqueta da zona desvia de marcador e de pílula em vez de ficar por cima", () => {
+    const base = { xFrom: 10, xTo: 410, labelW: 150, labelH: 22, top: 0, bottom: 300, step: 56 };
+    // livre: fica na primeira posição da primeira altura
+    assert.deepEqual(findFreeLabelSpot({ ...base, ys: [100], obstacles: [] }), { x: 10, y: 100, w: 150, h: 22 });
+    // pílula "C1 +520" em cima da posição da esquerda: anda para a direita, na mesma altura
+    const blocked = findFreeLabelSpot({ ...base, ys: [100], obstacles: [{ x: 0, y: 95, w: 130, h: 26 }] });
+    assert.ok(blocked.x >= 130 && blocked.y === 100, JSON.stringify(blocked));
+    // faixa inteira ocupada na primeira altura: usa a segunda
+    const second = findFreeLabelSpot({ ...base, ys: [100, 200], obstacles: [{ x: 0, y: 90, w: 420, h: 40 }] });
+    assert.equal(second.y, 200);
+    // altura fora da área do preço é descartada
+    assert.equal(findFreeLabelSpot({ ...base, ys: [-30, 290], obstacles: [] }), null);
+    // sem lugar nenhum: some a etiqueta (null)
+    assert.equal(findFreeLabelSpot({ ...base, ys: [100], obstacles: [{ x: 0, y: 0, w: 420, h: 300 }] }), null);
+});

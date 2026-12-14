@@ -135,3 +135,21 @@ export function reversalLabel(box, dec = 0) {
     const kind = box.isLocalFallback ? "ZONA LOCAL" : box.isExtended ? "ZONA ESTENDIDA" : "ZONA DE REVERSÃO";
     return `${kind} · ${side} · ${box.tier} · ${fmt(box.botP)}–${fmt(box.topP)}`;
 }
+
+const overlaps = (a, b, gap = 4) => a.x < b.x + b.w + gap && a.x + a.w + gap > b.x && a.y < b.y + b.h + gap && a.y + a.h + gap > b.y;
+
+/**
+ * Primeiro lugar livre para uma etiqueta: varre as alturas candidatas (na ordem) e, em cada uma, as posições à esquerda
+ * e ao longo da faixa. Ignora o que sai da área do preço ou encosta em um obstáculo (marcador, pílula de pontos, outra
+ * etiqueta). Devolve o retângulo, ou null quando não há lugar (a etiqueta some; a faixa colorida continua).
+ */
+export function findFreeLabelSpot({ ys, xFrom, xTo, labelW, labelH, top, bottom, obstacles = [], step = 56 }) {
+    for (const y of ys) {
+        if (y < top || y + labelH > bottom) continue;
+        for (let x = xFrom; x + labelW <= xTo; x += step) {
+            const cand = { x, y, w: labelW, h: labelH };
+            if (!obstacles.some((o) => overlaps(cand, o))) return cand;
+        }
+    }
+    return null;
+}

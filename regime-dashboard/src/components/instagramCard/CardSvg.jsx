@@ -6,7 +6,7 @@ import {
 } from "../../utils/instagramSignalMetrics";
 import { FONT_MONO, FONT_SANS, INK, getCardDimensions } from "./theme";
 import { formatDuration, getNweValues } from "./cardHelpers";
-import { reversalLabel } from "../../utils/reversalZones";
+import { findFreeLabelSpot, reversalLabel } from "../../utils/reversalZones";
 
 /* ══════════════════════════════════════════════════════════════════════════════
    SUB-COMPONENTE SVG: GRÁFICO LIMPO INK AZUL (PREÇO + WALLS + GAUSS + SINAIS + FLUXO)
@@ -148,6 +148,60 @@ export function CleanChartSection({
             ? activeSignals.filter((s) => !s.isStopped && s.mfePts >= (isWdo ? 4 : 150))
             : activeSignals.filter((s) => !s.isStopped && s.isBest && s.mfePts > 0);
 
+    // Pílula "C1 +520 pts" de cada operação com régua: posição calculada uma vez, para o desenho e para as zonas de reversão
+    // desviarem dela.
+    const layoutRulerPill = (sig) => {
+        const xEntry = toX(sig.entryIdx);
+        const xPeak = toX(sig.bestIdx);
+        const yEntry = toYPrice(sig.entryPrice);
+        const yPeak = toYPrice(sig.bestPx);
+        const bandX = Math.min(xEntry, xPeak);
+        const bandW = Math.max(12, Math.abs(xPeak - xEntry));
+        const bandTop = Math.min(yEntry, yPeak);
+        const pillTxt = `${sig.label} ${formatPtsLabel(sig.mfePts, isWdo)}`;
+        const pillW = Math.max(132, pillTxt.length * 8.8 + 24);
+        const pillH = 26;
+        const pillX = Math.max(plotLeft + 8, Math.min(plotRight - pillW - 8, bandX + bandW / 2 - pillW / 2));
+        let pillY = Math.max(priceTop + 8, bandTop - pillH - 6);
+        // Se a pílula cair em cima do marcador de outra operação (ex.: V1 atrás de "C1 +835"), sobe acima dele.
+        markers.forEach((mk) => {
+            const overX = Math.abs(mk.badgeX - (pillX + pillW / 2)) < pillW / 2 + pillHalfW;
+            const overY = Math.abs(mk.badgeY - (pillY + pillH / 2)) < pillH / 2 + markerRadius + 2;
+            if (overX && overY && mk.sig.id !== sig.id) {
+                pillY = Math.max(priceTop + 8, mk.badgeY - markerRadius - pillH - 6);
+            }
+        });
+        return { pillTxt, pillW, pillH, pillX, pillY };
+    };
+
+    // Etiquetas das zonas de reversão: cada uma procura um lugar livre (esquerda, depois ao longo da faixa, do lado de
+    // fora e de dentro da caixa) que não cubra marcadores, pílulas de pontos nem outra etiqueta. Sem lugar, some a
+    // etiqueta e fica só a faixa colorida.
+    const zoneLabels = [];
+    if (showReversal) {
+        const rects = [];
+        markers.forEach((mk) => rects.push({ x: mk.badgeX - pillHalfW, y: mk.badgeY - markerRadius, w: pillHalfW * 2, h: markerRadius * 2 }));
+        rulerSignals.forEach((sig) => {
+            const r = layoutRulerPill(sig);
+            rects.push({ x: r.pillX, y: r.pillY, w: r.pillW, h: r.pillH });
+        });
+        const charW = h >= 700 ? 8.6 : 7.4;
+        const labelH = 22;
+        (reversalBoxes || []).filter((b) => b.topP >= domMinP && b.botP <= domMaxP).forEach((b, i) => {
+            const sup = b.side === "support";
+            const yTop = Math.max(priceTop, toYPrice(Math.min(domMaxP, b.topP)));
+            const yBot = Math.min(priceBot, toYPrice(Math.max(domMinP, b.botP)));
+            const text = reversalLabel(b, dec);
+            const labelW = Math.min(plotW - 16, Math.round(text.length * charW + 16));
+            const ys = sup ? [yBot + 4, yTop - labelH - 4, yBot - labelH - 3] : [yTop - labelH - 4, yBot + 4, yTop + 3];
+            const spot = findFreeLabelSpot({
+                ys, xFrom: plotLeft + 8, xTo: plotRight - 8, labelW, labelH, top: priceTop + 2, bottom: priceBot - 2, obstacles: rects,
+            });
+            if (spot) rects.push(spot);
+            zoneLabels.push({ i, b, yTop, yBot, text, spot });
+        });
+    }
+
     // Eixo X de tempo
     const timeTicks = [];
     if (bars.length > 0) {
@@ -280,20 +334,19 @@ export function CleanChartSection({
             {/* PANE DE PREÇO CLIPPADA */}
             <g clipPath={`url(#${clipPrefix}-price)`}>
                 {/* Zonas de interesse de reversão (caixas em volta das Walls W2/W3, W1 de reserva): verde = suporte, vermelho = resistência */}
-                {showReversal && (reversalBoxes || []).filter((b) => b.topP >= domMinP && b.botP <= domMaxP).map((b, i) => {
+                {zoneLabels.map(({ i, b, yTop, yBot, text, spot }) => {
                     const sup = b.side === "support";
-                    const yTop = Math.max(priceTop, toYPrice(Math.min(domMaxP, b.topP)));
-                    const yBot = Math.min(priceBot, toYPrice(Math.max(domMinP, b.botP)));
                     const boxH = Math.max(6, yBot - yTop);
                     const base = sup ? "76, 195, 138" : "229, 72, 77";
-                    const text = reversalLabel(b, dec);
-                    const pillW = Math.min(plotW - 16, Math.round(text.length * (h >= 700 ? 8.6 : 7.4) + 16));
-                    const pillY = sup ? Math.min(priceBot - 24, yBot + 4) : Math.max(priceTop + 4, yTop - 24);
                     return (
                         <g key={`rev-${i}`} data-testid="card-reversal-zone">
                             <rect x={plotLeft} y={yTop} width={plotW} height={boxH} rx="3" fill={`rgba(${base}, ${b.isLocalFallback ? 0.08 : 0.13})`} stroke={`rgba(${base}, ${b.isLocalFallback ? 0.42 : 0.6})`} strokeWidth="1.2" strokeDasharray={b.isLocalFallback ? "4,4" : "7,4"} />
-                            <rect x={plotLeft + 8} y={pillY} width={pillW} height={22} rx="5" fill="rgba(10, 14, 24, 0.9)" stroke={`rgba(${base}, 0.6)`} strokeWidth="1" />
-                            <text x={plotLeft + 16} y={pillY + 15} fill={`rgb(${base})`} fontSize={h >= 700 ? 13 : 11.5} fontWeight="600" fontFamily={FONT_MONO}>{text}</text>
+                            {spot && (
+                                <g data-testid="card-reversal-label">
+                                    <rect x={spot.x} y={spot.y} width={spot.w} height={spot.h} rx="5" fill="rgba(10, 14, 24, 0.9)" stroke={`rgba(${base}, 0.6)`} strokeWidth="1" />
+                                    <text x={spot.x + 8} y={spot.y + 15} fill={`rgb(${base})`} fontSize={h >= 700 ? 13 : 11.5} fontWeight="600" fontFamily={FONT_MONO}>{text}</text>
+                                </g>
+                            )}
                         </g>
                     );
                 })}
@@ -536,26 +589,7 @@ export function CleanChartSection({
 
                 {/* Pílula da régua no topo do movimento */}
                 {rulerSignals.map((sig) => {
-                    const xEntry = toX(sig.entryIdx);
-                    const xPeak = toX(sig.bestIdx);
-                    const yEntry = toYPrice(sig.entryPrice);
-                    const yPeak = toYPrice(sig.bestPx);
-                    const bandX = Math.min(xEntry, xPeak);
-                    const bandW = Math.max(12, Math.abs(xPeak - xEntry));
-                    const bandTop = Math.min(yEntry, yPeak);
-                    const pillTxt = `${sig.label} ${formatPtsLabel(sig.mfePts, isWdo)}`;
-                    const pillW = Math.max(132, pillTxt.length * 8.8 + 24);
-                    const pillH = 26;
-                    const pillX = Math.max(plotLeft + 8, Math.min(plotRight - pillW - 8, bandX + bandW / 2 - pillW / 2));
-                    let pillY = Math.max(priceTop + 8, bandTop - pillH - 6);
-                    // Se a pílula cair em cima do marcador de outra operação (ex.: V1 atrás de "C1 +835"), sobe acima dele.
-                    markers.forEach((mk) => {
-                        const overX = Math.abs(mk.badgeX - (pillX + pillW / 2)) < pillW / 2 + pillHalfW;
-                        const overY = Math.abs(mk.badgeY - (pillY + pillH / 2)) < pillH / 2 + markerRadius + 2;
-                        if (overX && overY && mk.sig.id !== sig.id) {
-                            pillY = Math.max(priceTop + 8, mk.badgeY - markerRadius - pillH - 6);
-                        }
-                    });
+                    const { pillTxt, pillW, pillH, pillX, pillY } = layoutRulerPill(sig);
 
                     return (
                         <g key={`ruler-fg-${sig.id}`}>
