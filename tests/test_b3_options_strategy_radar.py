@@ -2,12 +2,18 @@
 """Testes do Radar de Estratégias de Opções B3 e endpoints FastAPI."""
 
 import math
+import os
+import tempfile
 import unittest
+from datetime import datetime
 from fastapi.testclient import TestClient
 
+from core.b3_options_journal import B3OptionsJournal, compute_position_mtm
 from core.b3_options_strategy_radar import (
+    BRT,
     B3OptionsStrategyRadar,
     DEFAULT_SYMBOLS,
+    _compute_book_audit,
     bs_greeks,
     implied_vol_bs,
 )
@@ -131,6 +137,175 @@ class TestB3OptionsStrategyRadar(unittest.TestCase):
         self.assertIn(j_wc["range_regime"], ("ALTA", "NORMAL", "COMPRIMIDA"))
         self.assertIn(j_wc["vrp_regime"], ("NEGATIVO", "POSITIVO"))
         self.assertIn("skew_pct60", j_wc)
+
+        r_jn = client.get("/api/options-strategy-radar/journal", params={"refresh": 0})
+        self.assertEqual(r_jn.status_code, 200)
+        j_jn = r_jn.json()
+        self.assertTrue(j_jn["ok"])
+        self.assertIn("open", j_jn)
+        self.assertIn("closed", j_jn)
+        self.assertIn("summary", j_jn)
+
+    def test_zero_instant_phantom_profit_debit_and_credit(self):
+        # 1) DEBIT spread: BUY leg1 at ask=1.65 (bid=1.55), SELL leg2 at bid=0.60 (ask=0.68)
+        # Entry net debit = 1.65 - 0.60 = 1.05
+        # Immediate t=0 liquidation: close BUY at bid=1.55, close SELL at ask=0.68 -> 1.55 - 0.68 = 0.87
+        # Spread cost = (1.65 - 1.55) + (0.68 - 0.60) = 0.18 -> pnl at t=0 MUST be -0.18 * 100 = -18.00 (NEVER +200%!)
+        debit_pos = {
+            "unit": "DEBIT",
+            "lot": 100,
+            "entry_net_exec": 1.05,
+            "tp_target_debit": 1.50,
+            "sl_target_debit": 0.52,
+            "legs": [
+                {"action": "BUY", "type": "CE", "strike": 38.0, "ticker": "PETRA38"},
+                {"action": "SELL", "type": "CE", "strike": 40.0, "ticker": "PETRA40"},
+            ],
+        }
+        q_t0 = {
+            "PETRA38": {"bid": 1.55, "ask": 1.65, "mid": 1.60, "spread_pct": 6.2, "quote_status": "LIVE_BOOK"},
+            "PETRA40": {"bid": 0.60, "ask": 0.68, "mid": 0.64, "spread_pct": 12.5, "quote_status": "LIVE_BOOK"},
+        }
+        mtm_t0 = compute_position_mtm(debit_pos, q_t0, now_brt=datetime(2026, 12, 14, 14, 0, tzinfo=BRT))
+        self.assertEqual(mtm_t0["mtm_book_status"], "BOOK_OK")
+        self.assertAlmostEqual(mtm_t0["mtm_liq_unit"], 0.87, places=2)
+        self.assertAlmostEqual(mtm_t0["pnl_liq_brl"], -18.0, places=2)
+        self.assertLessEqual(mtm_t0["pnl_liq_brl"], 0.0)
+
+        # Price moves favorably: leg1 bid=2.10, leg2 ask=0.70 -> liq=1.40 -> pnl=(1.40-1.05)*100=+35.0
+        q_up = {
+            "PETRA38": {"bid": 2.10, "ask": 2.16, "mid": 2.13, "spread_pct": 2.8, "quote_status": "LIVE_BOOK"},
+            "PETRA40": {"bid": 0.64, "ask": 0.70, "mid": 0.67, "spread_pct": 9.0, "quote_status": "LIVE_BOOK"},
+        }
+        mtm_up = compute_position_mtm(debit_pos, q_up, now_brt=datetime(2026, 12, 14, 15, 0, tzinfo=BRT))
+        self.assertAlmostEqual(mtm_up["pnl_liq_brl"], 35.0, places=2)
+
+        # 2) CREDIT spread: SELL leg1 at bid=1.20 (ask=1.26), BUY leg2 at ask=0.45 (bid=0.40) -> entry credit = 0.75
+        # Immediate t=0 liquidation cost: buy back leg1 at ask=1.26, sell leg2 at bid=0.40 -> close cost = 0.86
+        # pnl = (0.75 - 0.86) * 100 = -11.00 (NEVER +200% or -200%!)
+        credit_pos = {
+            "unit": "CREDIT",
+            "lot": 100,
+            "entry_net_exec": 0.75,
+            "legs": [
+                {"action": "SELL", "type": "CE", "strike": 42.0, "ticker": "PETRA42"},
+                {"action": "BUY", "type": "CE", "strike": 44.0, "ticker": "PETRA44"},
+            ],
+        }
+        q_cr_t0 = {
+            "PETRA42": {"bid": 1.20, "ask": 1.26, "mid": 1.23, "spread_pct": 4.9, "quote_status": "LIVE_BOOK"},
+            "PETRA44": {"bid": 0.40, "ask": 0.45, "mid": 0.425, "spread_pct": 11.8, "quote_status": "LIVE_BOOK"},
+        }
+        mtm_cr_t0 = compute_position_mtm(credit_pos, q_cr_t0, now_brt=datetime(2026, 12, 14, 14, 0, tzinfo=BRT))
+        self.assertAlmostEqual(mtm_cr_t0["mtm_liq_unit"], 0.86, places=2)
+        self.assertAlmostEqual(mtm_cr_t0["pnl_liq_brl"], -11.0, places=2)
+        self.assertLessEqual(mtm_cr_t0["pnl_liq_brl"], 0.0)
+
+    def test_book_audit_rejects_bs_and_empty_book(self):
+        bs_legs = [
+            {"action": "BUY", "ticker": "VALEA558W3", "price": 3.20, "bid": 0.0, "ask": 0.0, "mid": 3.20, "spread_pct": None, "quote_status": "BS_THEORETICAL"},
+            {"action": "BUY", "ticker": "VALEM558W3", "price": 1.90, "bid": 0.0, "ask": 0.0, "mid": 1.90, "spread_pct": None, "quote_status": "BS_THEORETICAL"},
+        ]
+        audit_bs = _compute_book_audit(bs_legs, "MT5_LIVE", unit="DEBIT")
+        self.assertFalse(audit_bs["book_executable"])
+        self.assertEqual(audit_bs["book_status"], "SEM_BOOK")
+
+        wide_legs = [
+            {"action": "BUY", "ticker": "ITUBA10", "price": 1.20, "bid": 0.90, "ask": 1.20, "mid": 1.05, "spread_pct": 28.6, "quote_status": "LIVE_BOOK"},
+        ]
+        audit_wide = _compute_book_audit(wide_legs, "MT5_LIVE", unit="DEBIT", max_spread_pct=15.0)
+        self.assertFalse(audit_wide["book_executable"])
+        self.assertEqual(audit_wide["book_status"], "SPREAD_LARGO")
+
+        ok_legs = [
+            {"action": "BUY", "ticker": "PETRL42", "price": 0.67, "bid": 0.66, "ask": 0.67, "mid": 0.665, "spread_pct": 1.5, "quote_status": "LIVE_BOOK"},
+            {"action": "SELL", "ticker": "PETRL44", "price": 0.25, "bid": 0.25, "ask": 0.27, "mid": 0.26, "spread_pct": 7.7, "quote_status": "LIVE_BOOK"},
+        ]
+        audit_ok = _compute_book_audit(ok_legs, "MT5_LIVE", unit="DEBIT")
+        self.assertTrue(audit_ok["book_executable"])
+        self.assertEqual(audit_ok["book_status"], "BOOK_OK")
+        self.assertAlmostEqual(audit_ok["spread_cost_unit"], 0.03, places=4)
+
+    def test_journal_zero_repaint_immutability(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            jpath = os.path.join(tmpdir, "journal.json")
+            journal = B3OptionsJournal(journal_path=jpath)
+            t_now = datetime(2026, 12, 14, 14, 30, tzinfo=BRT)
+
+            # Caso 1: ACTIVE porém book_executable=False (opção sem book) NÃO deve ser gravada
+            screener_dirty = {
+                "validated_opportunities": [
+                    {
+                        "id": "BT_LONG_STRADDLE_35DU",
+                        "name": "Long Straddle 35du",
+                        "status": "ACTIVE",
+                        "symbol": "VALE3",
+                        "expiry": "2027-01-15",
+                        "bdays": 23,
+                        "spot": 80.0,
+                        "atm_iv": 32.0,
+                        "data_source": "MT5_LIVE",
+                        "book_status": "SEM_BOOK",
+                        "book_executable": False,
+                        "debit": 5.10,
+                        "legs": [{"action": "BUY", "type": "CE", "strike": 80.0, "ticker": "VALEA80", "price": 3.0}],
+                    }
+                ]
+            }
+            res_dirty = journal.sync_auto_recommendations(screener_dirty, now_brt=t_now)
+            self.assertEqual(res_dirty["added"], 0)
+            self.assertEqual(res_dirty["skipped_no_book"], 1)
+
+            # Caso 2: ACTIVE com book_executable=True é gravado uma única vez com entrada imutável
+            screener_clean = {
+                "validated_opportunities": [
+                    {
+                        "id": "BT_BULL_CALL_ITM_15DU",
+                        "name": "Trava Alta ITM 15du",
+                        "status": "ACTIVE",
+                        "symbol": "PETR4",
+                        "expiry": "2027-01-08",
+                        "bdays": 16,
+                        "spot": 38.50,
+                        "atm_iv": 28.0,
+                        "data_source": "MT5_LIVE",
+                        "book_status": "BOOK_OK",
+                        "book_executable": True,
+                        "debit": 1.15,
+                        "net_mid": 1.12,
+                        "spread_cost_unit": 0.06,
+                        "tp_target_debit": 1.57,
+                        "exit_deadline_date": "2027-01-07",
+                        "legs": [
+                            {"action": "BUY", "type": "CE", "strike": 37.5, "ticker": "PETRA375", "price": 1.85, "bid": 1.82, "ask": 1.85, "bid_qty": 5000, "ask_qty": 3000, "spread_pct": 1.6, "quote_status": "LIVE_BOOK"},
+                            {"action": "SELL", "type": "CE", "strike": 39.5, "ticker": "PETRA395", "price": 0.70, "bid": 0.70, "ask": 0.73, "bid_qty": 4000, "ask_qty": 6000, "spread_pct": 4.2, "quote_status": "LIVE_BOOK"},
+                        ],
+                    }
+                ]
+            }
+            res1 = journal.sync_auto_recommendations(screener_clean, now_brt=t_now)
+            self.assertEqual(res1["added"], 1)
+
+            # Caso 3: nova rodada no mesmo dia com preço diferente NÃO repinta a entrada original!
+            screener_changed = {
+                "validated_opportunities": [
+                    {
+                        **screener_clean["validated_opportunities"][0],
+                        "debit": 1.49,
+                        "spot": 39.20,
+                        "legs": [
+                            {**screener_clean["validated_opportunities"][0]["legs"][0], "price": 2.40, "bid": 2.38, "ask": 2.40},
+                            {**screener_clean["validated_opportunities"][0]["legs"][1], "price": 0.91, "bid": 0.91, "ask": 0.93},
+                        ],
+                    }
+                ]
+            }
+            res2 = journal.sync_auto_recommendations(screener_changed, now_brt=t_now)
+            self.assertEqual(res2["added"], 0)
+            st = journal.get_state(now_brt=t_now)
+            self.assertEqual(len(st["open"]), 1)
+            self.assertAlmostEqual(st["open"][0]["entry_net_exec"], 1.15, places=2)
+            self.assertAlmostEqual(st["open"][0]["legs"][0]["entry_exec_px"], 1.85, places=2)
 
 
 if __name__ == "__main__":

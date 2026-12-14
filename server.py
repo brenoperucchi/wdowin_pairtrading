@@ -2739,10 +2739,18 @@ def get_options_strategy_radar_screener(force: int = 0):
     """Executa screener dos 10 ativos mais líquidos de opções na B3."""
     try:
         from core.b3_options_strategy_radar import b3_options_strategy_radar_singleton
-        return b3_options_strategy_radar_singleton.run_screener(
+        res = b3_options_strategy_radar_singleton.run_screener(
             force=bool(force),
             mt5_lock=_mt5_lock,
         )
+        try:
+            from core.b3_options_journal import b3_options_journal_singleton
+            sync_info = b3_options_journal_singleton.sync_auto_recommendations(res)
+            if isinstance(res, dict):
+                res["journal_synced"] = sync_info
+        except Exception:
+            pass
+        return res
     except Exception as e:
         import traceback
         traceback.print_exc()
@@ -2751,11 +2759,11 @@ def get_options_strategy_radar_screener(force: int = 0):
 
 @app.get("/api/options-strategy-radar/quotes")
 def get_options_strategy_radar_quotes(tickers: str = ""):
-    """Busca cotações leves (MT5 / cache EOD) para mark-to-market de posições abertas."""
+    """Busca cotações leves + topo do book (MT5 / cache EOD) para MTM de posições abertas."""
     try:
         from core.b3_options_strategy_radar import b3_options_strategy_radar_singleton
         tks = [t.strip() for t in (tickers or "").split(",") if t.strip()]
-        return b3_options_strategy_radar_singleton.fetch_ticker_quotes(tks, mt5_lock=_mt5_lock)
+        return b3_options_strategy_radar_singleton.fetch_ticker_quotes(tks, mt5_lock=_mt5_lock, include_book=True)
     except Exception as e:
         import traceback
         traceback.print_exc()
@@ -2775,6 +2783,78 @@ def get_options_strategy_radar_win_context(force: int = 0):
         import traceback
         traceback.print_exc()
         return {"ok": False, "error": str(e)}
+
+
+@app.get("/api/options-strategy-radar/journal")
+def get_options_strategy_radar_journal(refresh: int = 1):
+    """Retorna diário persistente zero-repintura (AUTO_RADAR, REAL, PAPER) com MTM real de liquidação."""
+    try:
+        from core.b3_options_journal import b3_options_journal_singleton
+        if refresh:
+            from core.b3_options_strategy_radar import b3_options_strategy_radar_singleton
+            return b3_options_journal_singleton.refresh_open_positions(
+                b3_options_strategy_radar_singleton,
+                mt5_lock=_mt5_lock,
+            )
+        return b3_options_journal_singleton.get_state()
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return {"ok": False, "open": [], "closed": [], "summary": {}, "error": str(e)}
+
+
+@app.post("/api/options-strategy-radar/journal/register")
+async def post_options_strategy_radar_journal_register(request: Request):
+    """Registra operação REAL ou PAPER com snapshot imutável do book no servidor."""
+    try:
+        from core.b3_options_journal import b3_options_journal_singleton
+        payload = await request.json()
+        rec = b3_options_journal_singleton.register_position(payload if isinstance(payload, dict) else {})
+        state = b3_options_journal_singleton.get_state()
+        return {"ok": True, "entry": rec, **state}
+    except ValueError as ve:
+        return JSONResponse(status_code=400, content={"ok": False, "error": str(ve)})
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return JSONResponse(status_code=500, content={"ok": False, "error": str(e)})
+
+
+@app.post("/api/options-strategy-radar/journal/close")
+async def post_options_strategy_radar_journal_close(request: Request):
+    """Encerra posição do diário gravando saída e P&L realizado."""
+    try:
+        from core.b3_options_journal import b3_options_journal_singleton
+        payload = await request.json()
+        pos_id = str((payload or {}).get("id") or "")
+        exit_unit = float((payload or {}).get("exit_unit"))
+        reason = str((payload or {}).get("reason") or "Manual")
+        rec = b3_options_journal_singleton.close_position(pos_id=pos_id, exit_unit=exit_unit, reason=reason)
+        state = b3_options_journal_singleton.get_state()
+        return {"ok": True, "entry": rec, **state}
+    except KeyError as ke:
+        return JSONResponse(status_code=404, content={"ok": False, "error": str(ke)})
+    except (TypeError, ValueError) as ve:
+        return JSONResponse(status_code=400, content={"ok": False, "error": str(ve)})
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return JSONResponse(status_code=500, content={"ok": False, "error": str(e)})
+
+
+@app.delete("/api/options-strategy-radar/journal/{pos_id}")
+def delete_options_strategy_radar_journal_entry(pos_id: str):
+    """Remove posição manual REAL/PAPER do diário (preserva trilha AUTO_RADAR)."""
+    try:
+        from core.b3_options_journal import b3_options_journal_singleton
+        b3_options_journal_singleton.delete_position(pos_id)
+        return {"ok": True, **b3_options_journal_singleton.get_state()}
+    except PermissionError as pe:
+        return JSONResponse(status_code=403, content={"ok": False, "error": str(pe)})
+    except KeyError as ke:
+        return JSONResponse(status_code=404, content={"ok": False, "error": str(ke)})
+    except Exception as e:
+        return JSONResponse(status_code=500, content={"ok": False, "error": str(e)})
 
 if __name__ == "__main__":
     import uvicorn

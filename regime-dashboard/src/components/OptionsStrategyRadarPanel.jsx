@@ -114,6 +114,167 @@ function sourceBadge(src) {
     return { label: "Fallback EOD B3", color: "#d4a259", bg: "#211d17", border: "rgba(212, 162, 89, 0.35)" };
 }
 
+function bookBadgeMeta(status) {
+    if (status === "BOOK_OK") {
+        return { label: "BOOK OK", color: "#4cc38a", bg: "#10231b", border: "rgba(76, 195, 138, 0.35)" };
+    }
+    if (status === "SPREAD_LARGO") {
+        return { label: "SPREAD LARGO", color: "#d4a259", bg: "#211d17", border: "rgba(212, 162, 89, 0.35)" };
+    }
+    if (status === "EOD_REF") {
+        return { label: "REF. EOD", color: "#38bdf8", bg: "rgba(56, 189, 248, 0.12)", border: "rgba(56, 189, 248, 0.34)" };
+    }
+    return { label: "SEM BOOK 2P", color: "#e5484d", bg: "#261316", border: "rgba(229, 72, 77, 0.35)" };
+}
+
+function legStatusShort(qs) {
+    if (qs === "LIVE_BOOK") return "Book";
+    if (qs === "LAST_ONLY") return "Só último";
+    if (qs === "BS_THEORETICAL") return "Teór. BS";
+    if (qs === "EOD_STALE") return "EOD";
+    return "Sem cot.";
+}
+
+function normalizeJournalRow(row) {
+    if (!row || typeof row !== "object") return row;
+    const netExec = Number(row.entry_net_exec ?? row.netEntry ?? 0);
+    return {
+        ...row,
+        createdAt: row.created_at_brt || row.createdAt || "—",
+        closedAt: row.closed_at_brt || row.closedAt || "—",
+        spotEntry: row.spot_entry ?? row.spotEntry ?? null,
+        setupId: row.setup_id || row.setupId || row.strategy_id,
+        netEntry: netExec,
+        entryNetMid: Number(row.entry_net_mid ?? row.entryNetMid ?? netExec),
+        entrySpreadCostUnit: Number(row.entry_spread_cost_unit ?? row.entrySpreadCostUnit ?? 0),
+        bookStatusEntry: row.book_status_entry || row.bookStatusEntry || "MANUAL",
+        tpTargetDebit: row.tp_target_debit ?? row.tpTargetDebit ?? null,
+        slTargetDebit: row.sl_target_debit ?? row.slTargetDebit ?? null,
+        exitDeadlineDate: row.exit_deadline_date ?? row.exitDeadlineDate ?? null,
+        exitRule: row.exit_rule || row.exitRule || "",
+        exitDebit: row.exit_unit ?? row.exitDebit ?? null,
+        realizedPnl: row.realized_pnl_brl ?? row.realizedPnl ?? null,
+        exitReason: row.exit_reason || row.exitReason || "",
+    };
+}
+
+function computeConservativeMtm(pt, liveQuotes, priceLookup, loadedData) {
+    const legs = pt.legs || [];
+    const lot = Number(pt.lot || 100);
+    const unit = String(pt.unit || "DEBIT").toUpperCase();
+    const netEntry = Number(pt.entry_net_exec ?? pt.netEntry ?? 0);
+    const isLoaded = loadedData && loadedData.symbol === pt.symbol && loadedData.expiry === pt.expiry;
+
+    const mtmLegs = [];
+    let allLiveBook = legs.length > 0;
+    let allMidOk = legs.length > 0;
+    let maxSpread = 0;
+
+    for (const leg of legs) {
+        const tk = String(leg.ticker || "").toUpperCase();
+        const q = liveQuotes[tk];
+        const qStatus = q?.quote_status || (q?.source === "MT5_LIVE" ? "LIVE_BOOK" : "NONE");
+        const bid = Number(q?.bid || 0);
+        const ask = Number(q?.ask || 0);
+        const last = Number(q?.last || 0);
+        let mid = Number(q?.mid || 0);
+        if (mid <= 0 && bid > 0 && ask >= bid) mid = (bid + ask) / 2;
+        if (mid <= 0 && last > 0) mid = last;
+        if (mid <= 0 && isLoaded) {
+            const localPx = priceLookup.get(`${Number(leg.strike).toFixed(2)}|${leg.type}`);
+            if (localPx > 0) mid = Number(localPx);
+        }
+
+        const sp = q?.spread_pct !== null && q?.spread_pct !== undefined ? Number(q.spread_pct) : null;
+        if (sp !== null && sp > maxSpread) maxSpread = sp;
+
+        const liqPx =
+            qStatus === "LIVE_BOOK"
+                ? leg.action === "BUY"
+                    ? bid > 0
+                        ? bid
+                        : null
+                    : ask > 0
+                    ? ask
+                    : null
+                : null;
+
+        if (liqPx === null) allLiveBook = false;
+        if (mid <= 0) allMidOk = false;
+
+        mtmLegs.push({
+            ticker: tk,
+            action: leg.action,
+            strike: leg.strike,
+            type: leg.type,
+            bid,
+            ask,
+            mid,
+            bid_qty: Number(q?.bid_qty || 0),
+            ask_qty: Number(q?.ask_qty || 0),
+            spread_pct: sp,
+            quote_status: qStatus,
+            liq_px: liqPx,
+        });
+    }
+
+    let liqUnit = null;
+    let pnlLiqBrl = null;
+    if (allLiveBook) {
+        if (unit === "CREDIT") {
+            liqUnit = mtmLegs.reduce((acc, l) => acc + (l.action === "SELL" ? l.liq_px : -l.liq_px), 0);
+            pnlLiqBrl = (netEntry - liqUnit) * lot;
+        } else {
+            liqUnit = mtmLegs.reduce((acc, l) => acc + (l.action === "BUY" ? l.liq_px : -l.liq_px), 0);
+            pnlLiqBrl = (liqUnit - netEntry) * lot;
+        }
+    }
+
+    let midUnit = null;
+    let pnlMidBrl = null;
+    if (allMidOk) {
+        if (unit === "CREDIT") {
+            midUnit = mtmLegs.reduce((acc, l) => acc + (l.action === "SELL" ? l.mid : -l.mid), 0);
+            pnlMidBrl = (netEntry - midUnit) * lot;
+        } else {
+            midUnit = mtmLegs.reduce((acc, l) => acc + (l.action === "BUY" ? l.mid : -l.mid), 0);
+            pnlMidBrl = (midUnit - netEntry) * lot;
+        }
+    }
+
+    const serverHasLiq = pt._fromServer && pt.pnl_liq_brl !== null && pt.pnl_liq_brl !== undefined;
+    if (!allLiveBook && serverHasLiq) {
+        return {
+            mtmLegs: pt.mtm_legs?.length ? pt.mtm_legs : mtmLegs,
+            bookStatus: pt.mtm_book_status || "BOOK_OK",
+            liqUnit: pt.mtm_liq_unit ?? null,
+            pnlLiqBrl: Number(pt.pnl_liq_brl),
+            midUnit: pt.mtm_mid_unit ?? midUnit,
+            pnlMidBrl: pt.pnl_mid_brl !== null && pt.pnl_mid_brl !== undefined ? Number(pt.pnl_mid_brl) : pnlMidBrl,
+            maxSpread,
+        };
+    }
+
+    let bookStatus = "SEM_BOOK";
+    if (allLiveBook) {
+        bookStatus = maxSpread > 15 ? "SPREAD_LARGO" : "BOOK_OK";
+    } else if (pt._fromServer && pt.mtm_book_status) {
+        bookStatus = pt.mtm_book_status;
+    } else if (allMidOk) {
+        bookStatus = "EOD_REF";
+    }
+
+    return {
+        mtmLegs: mtmLegs.length ? mtmLegs : pt.mtm_legs || [],
+        bookStatus,
+        liqUnit,
+        pnlLiqBrl,
+        midUnit: midUnit ?? (pt.mtm_mid_unit ?? null),
+        pnlMidBrl: pnlMidBrl ?? (pt.pnl_mid_brl ?? null),
+        maxSpread,
+    };
+}
+
 function calcCurrentEquity(cfg, closedTrades, mode) {
     const realized = (closedTrades || [])
         .filter((t) => (t.mode || "PAPER") === mode)
@@ -355,7 +516,11 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
 
     const [liveQuotes, setLiveQuotes] = useState({});
     const [quotesTimestamp, setQuotesTimestamp] = useState("");
-    const [journalFilter, setJournalFilter] = useState("ALL"); // ALL | REAL | PAPER
+    const [serverJournal, setServerJournal] = useState({ ok: false, open: [], closed: [], summary: {}, updated_at_brt: "" });
+    const [journalLoading, setJournalLoading] = useState(false);
+    const [journalNotice, setJournalNotice] = useState("");
+    const [registerDraft, setRegisterDraft] = useState(null);
+    const [journalFilter, setJournalFilter] = useState("ALL"); // ALL | AUTO_RADAR | REAL | PAPER
     const [journalTab, setJournalTab] = useState("OPEN"); // OPEN | CLOSED
     const [closingId, setClosingId] = useState(null);
     const [closeForm, setCloseForm] = useState({ exitDebit: "", reason: "TP 50%" });
@@ -385,15 +550,52 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
         }
     }, [closedTrades]);
 
+    const mergedOpenTrades = useMemo(() => {
+        const srv = (serverJournal.open || []).map((r) => ({ ...normalizeJournalRow(r), _fromServer: true }));
+        const srvIds = new Set(srv.map((r) => r.id));
+        const loc = (paperTrades || []).filter((p) => !srvIds.has(p.id)).map((p) => ({ ...normalizeJournalRow(p), _fromServer: false }));
+        return [...srv, ...loc];
+    }, [serverJournal.open, paperTrades]);
+
+    const mergedClosedTrades = useMemo(() => {
+        const srv = (serverJournal.closed || []).map((r) => ({ ...normalizeJournalRow(r), _fromServer: true }));
+        const srvIds = new Set(srv.map((r) => r.id));
+        const loc = (closedTrades || []).filter((c) => !srvIds.has(c.id)).map((c) => ({ ...normalizeJournalRow(c), _fromServer: false }));
+        return [...srv, ...loc];
+    }, [serverJournal.closed, closedTrades]);
+
     const openTickersKey = useMemo(() => {
         const set = new Set();
-        paperTrades.forEach((pt) => {
+        mergedOpenTrades.forEach((pt) => {
             (pt.legs || []).forEach((l) => {
                 if (l?.ticker) set.add(String(l.ticker).toUpperCase());
             });
         });
         return Array.from(set).sort().join(",");
-    }, [paperTrades]);
+    }, [mergedOpenTrades]);
+
+    const loadJournal = useCallback(
+        async (refresh = true) => {
+            setJournalLoading(true);
+            try {
+                const qs = refresh ? "?refresh=1" : "?refresh=0";
+                const res = await fetcher(`${apiBase}/api/options-strategy-radar/journal${qs}`);
+                if (!res.ok) return;
+                const json = await res.json();
+                if (json && json.ok) {
+                    setServerJournal(json);
+                    if (json.updated_at_brt) {
+                        setQuotesTimestamp((prev) => prev || json.updated_at_brt);
+                    }
+                }
+            } catch {
+                // journal route optional fallback
+            } finally {
+                setJournalLoading(false);
+            }
+        },
+        [apiBase, fetcher]
+    );
 
     const loadOpenQuotes = useCallback(
         async (tickersStr) => {
@@ -445,6 +647,7 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
                 const json = await res.json();
                 if (json && json.ok) {
                     setScreener(json);
+                    loadJournal(true);
                 }
             } catch {
                 // screener errors are non-fatal
@@ -452,13 +655,14 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
                 setScreenerLoading(false);
             }
         },
-        [apiBase, fetcher]
+        [apiBase, fetcher, loadJournal]
     );
 
     useEffect(() => {
         loadAnalyze("PETR4", "", false);
         loadScreener(false);
-    }, [loadAnalyze, loadScreener]);
+        loadJournal(true);
+    }, [loadAnalyze, loadScreener, loadJournal]);
 
     useEffect(() => {
         if (openTickersKey) {
@@ -470,10 +674,11 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
         if (!autoRefresh) return undefined;
         const timer = setInterval(() => {
             loadAnalyze(symbol, expiry, true);
+            loadJournal(true);
             if (openTickersKey) loadOpenQuotes(openTickersKey);
         }, 60000);
         return () => clearInterval(timer);
-    }, [autoRefresh, symbol, expiry, openTickersKey, loadAnalyze, loadOpenQuotes]);
+    }, [autoRefresh, symbol, expiry, openTickersKey, loadAnalyze, loadJournal, loadOpenQuotes]);
 
     const handleSelectSymbol = (sym, targetExp = "") => {
         const clean = sym.toUpperCase().trim();
@@ -502,32 +707,106 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
 
     const handleRegisterPosition = (payload, overrideLot = null) => {
         const chosenLot = Math.max(1, Number(overrideLot || lot) || 100);
-        const mode = cockpitCfg.trackMode || "REAL";
-        const entry = {
-            id: `${payload.symbol}_${payload.expiry}_${payload.key}_${Date.now()}`,
-            mode,
-            createdAt: new Date().toLocaleString("pt-BR"),
-            symbol: payload.symbol,
-            expiry: payload.expiry,
-            spotEntry: payload.spotEntry,
-            setupId: payload.setupId || payload.key,
-            name: payload.name,
-            unit: payload.unit || "DEBIT",
-            netEntry: Number(payload.net || 0),
+        const defaultExec = Number(payload.net || 0);
+        setRegisterDraft({
+            ...payload,
             lot: chosenLot,
-            tpTargetDebit: payload.tpTargetDebit ?? null,
-            slTargetDebit: payload.slTargetDebit ?? null,
-            exitDeadlineDate: payload.exitDeadlineDate ?? null,
-            exitRule: payload.exitRule || "",
-            legs: (payload.legs || []).map((l) => ({
-                action: l.action,
-                type: l.type,
-                strike: l.strike,
-                ticker: l.ticker,
-                entryPrice: l.price,
-            })),
+            mode: cockpitCfg.trackMode || "REAL",
+            execPriceStr: defaultExec > 0 ? defaultExec.toFixed(2) : "",
+            notes: "",
+        });
+        setJournalNotice("");
+    };
+
+    const handleConfirmRegister = async () => {
+        if (!registerDraft) return;
+        const chosenLot = Math.max(1, Number(registerDraft.lot || lot) || 100);
+        const mode = registerDraft.mode || cockpitCfg.trackMode || "REAL";
+        const parsedExec = Number(String(registerDraft.execPriceStr || "").replace(",", "."));
+        const baseNet = Number(registerDraft.net || 0);
+        const finalExec = parsedExec > 0 ? Number(parsedExec.toFixed(2)) : baseNet;
+        const overridden = parsedExec > 0 && Math.abs(finalExec - baseNet) >= 0.005;
+
+        const serverBody = {
+            mode,
+            symbol: registerDraft.symbol,
+            expiry: registerDraft.expiry,
+            bdays: registerDraft.bdays || 0,
+            setup_id: registerDraft.setupId || registerDraft.key,
+            strategy_id: registerDraft.key || registerDraft.setupId,
+            name: registerDraft.name,
+            unit: registerDraft.unit || "DEBIT",
+            lot: chosenLot,
+            spot_entry: registerDraft.spotEntry,
+            iv_entry: registerDraft.ivEntry ?? null,
+            vrp_entry: registerDraft.vrpEntry ?? null,
+            iv_rank_entry: registerDraft.ivRankEntry ?? null,
+            data_source_entry: registerDraft.dataSource || data?.data_source || "MANUAL",
+            book_status_entry: registerDraft.bookStatus || "MANUAL",
+            entry_net_exec: baseNet,
+            entry_net_exec_override: overridden ? finalExec : null,
+            entry_net_mid: Number(registerDraft.netMid || baseNet),
+            entry_spread_cost_unit: Number(registerDraft.spreadCostUnit || 0),
+            tp_target_debit: registerDraft.tpTargetDebit ?? null,
+            sl_target_debit: registerDraft.slTargetDebit ?? null,
+            exit_deadline_date: registerDraft.exitDeadlineDate ?? null,
+            exit_rule: registerDraft.exitRule || "",
+            notes: registerDraft.notes || "",
+            legs: registerDraft.legs || [],
         };
-        setPaperTrades((prev) => [entry, ...prev]);
+
+        let savedToServer = false;
+        try {
+            const res = await fetcher(`${apiBase}/api/options-strategy-radar/journal/register`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(serverBody),
+            });
+            if (res.ok) {
+                const json = await res.json();
+                if (json?.ok) {
+                    setServerJournal(json);
+                    savedToServer = true;
+                    setJournalNotice(`Registrada no servidor (${mode}) em R$ ${fmtBrl(finalExec)}/op.`);
+                }
+            }
+        } catch {
+            // fallback para localStorage abaixo se acesso público read-only
+        }
+
+        if (!savedToServer) {
+            const entry = {
+                id: `${registerDraft.symbol}_${registerDraft.expiry}_${registerDraft.key}_${Date.now()}`,
+                mode,
+                createdAt: new Date().toLocaleString("pt-BR"),
+                symbol: registerDraft.symbol,
+                expiry: registerDraft.expiry,
+                spotEntry: registerDraft.spotEntry,
+                setupId: registerDraft.setupId || registerDraft.key,
+                name: registerDraft.name,
+                unit: registerDraft.unit || "DEBIT",
+                netEntry: finalExec,
+                entry_net_exec: finalExec,
+                entry_net_mid: Number(registerDraft.netMid || baseNet),
+                entry_spread_cost_unit: Number(registerDraft.spreadCostUnit || 0),
+                book_status_entry: registerDraft.bookStatus || "MANUAL",
+                lot: chosenLot,
+                tpTargetDebit: registerDraft.tpTargetDebit ?? null,
+                slTargetDebit: registerDraft.slTargetDebit ?? null,
+                exitDeadlineDate: registerDraft.exitDeadlineDate ?? null,
+                exitRule: registerDraft.exitRule || "",
+                legs: (registerDraft.legs || []).map((l) => ({
+                    ...l,
+                    entry_exec_px: l.price,
+                    entry_bid: l.bid,
+                    entry_ask: l.ask,
+                })),
+            };
+            setPaperTrades((prev) => [entry, ...prev]);
+            setJournalNotice("Acesso somente-leitura: posição salva no navegador local (localStorage).");
+        }
+
+        setRegisterDraft(null);
         setJournalTab("OPEN");
     };
 
@@ -539,7 +818,17 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
                 setupId: strat.key,
                 symbol: data.symbol,
                 expiry: data.expiry,
+                bdays: data.bdays,
                 spotEntry: data.spot,
+                ivEntry: data.atm_iv,
+                vrpEntry: data.vrp,
+                ivRankEntry: data.iv_rank60,
+                dataSource: data.data_source,
+                bookStatus: strat.book_status,
+                bookExecutable: strat.book_executable,
+                bookReason: strat.book_reason,
+                netMid: strat.net_mid,
+                spreadCostUnit: strat.spread_cost_unit,
                 name: strat.name,
                 unit: strat.unit,
                 net: strat.net,
@@ -549,22 +838,67 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
         );
     };
 
-    const handleRemovePaper = (id) => {
+    const handleRemovePaper = async (pt) => {
+        const id = typeof pt === "string" ? pt : pt.id;
+        if (typeof pt === "object" && pt?._fromServer) {
+            try {
+                const res = await fetcher(`${apiBase}/api/options-strategy-radar/journal/${encodeURIComponent(id)}`, {
+                    method: "DELETE",
+                });
+                const json = await res.json();
+                if (res.ok && json?.ok) {
+                    setServerJournal(json);
+                    return;
+                }
+                if (json?.error) {
+                    setJournalNotice(json.error);
+                    return;
+                }
+            } catch {
+                setJournalNotice("Não foi possível excluir no servidor pelo endereço público.");
+                return;
+            }
+        }
         setPaperTrades((prev) => prev.filter((p) => p.id !== id));
     };
 
     const handleStartClose = (pt, curVal) => {
-        const defaultExit = curVal !== null && curVal !== undefined ? Number(curVal).toFixed(2) : Number(pt.netEntry || 0).toFixed(2);
+        const refFallback = pt.netEntry ?? pt.entry_net_exec ?? 0;
+        const defaultExit = curVal !== null && curVal !== undefined ? Number(curVal).toFixed(2) : Number(refFallback).toFixed(2);
         let defaultReason = "Manual";
-        if (pt.tpTargetDebit && curVal >= pt.tpTargetDebit) defaultReason = "TP 50%";
-        else if (pt.slTargetDebit && curVal <= pt.slTargetDebit) defaultReason = "SL -50%";
-        else if (pt.exitDeadlineDate && getTodayBrtIso() >= pt.exitDeadlineDate) defaultReason = "Prazo D-1 / 5du";
+        if (curVal !== null && curVal !== undefined) {
+            if (pt.tpTargetDebit && curVal >= pt.tpTargetDebit) defaultReason = "TP 50%";
+            else if (pt.slTargetDebit && curVal <= pt.slTargetDebit) defaultReason = "SL -50%";
+            else if (pt.exitDeadlineDate && getTodayBrtIso() >= pt.exitDeadlineDate) defaultReason = "Prazo D-1 / 5du";
+        }
         setClosingId(pt.id);
         setCloseForm({ exitDebit: defaultExit, reason: defaultReason });
     };
 
-    const handleConfirmClose = (pt) => {
+    const handleConfirmClose = async (pt) => {
         const exitPx = Math.max(0, Number(String(closeForm.exitDebit).replace(",", ".")) || 0);
+        const reason = closeForm.reason || "Manual";
+
+        if (pt._fromServer) {
+            try {
+                const res = await fetcher(`${apiBase}/api/options-strategy-radar/journal/close`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ id: pt.id, exit_unit: exitPx, reason }),
+                });
+                const json = await res.json();
+                if (res.ok && json?.ok) {
+                    setServerJournal(json);
+                    setClosingId(null);
+                    setJournalNotice(`Posição ${pt.symbol} encerrada no servidor.`);
+                    return;
+                }
+            } catch {
+                setJournalNotice("Falha ao encerrar no servidor (verifique se está no painel local).");
+                return;
+            }
+        }
+
         const realizedPnl =
             pt.unit === "CREDIT"
                 ? (Number(pt.netEntry) - exitPx) * pt.lot
@@ -575,7 +909,7 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
             closedAt: new Date().toLocaleString("pt-BR"),
             exitDebit: Number(exitPx.toFixed(2)),
             realizedPnl: Number(realizedPnl.toFixed(2)),
-            exitReason: closeForm.reason || "Manual",
+            exitReason: reason,
         };
         setClosedTrades((prev) => [closedRec, ...prev]);
         setPaperTrades((prev) => prev.filter((p) => p.id !== pt.id));
@@ -583,9 +917,10 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
     };
 
     const handleExportClosedCsv = () => {
-        if (!closedTrades.length) return;
-        const header = "Modo;DataEntrada;DataSaida;Ativo;Vencimento;Setup;Lote;EntradaUnit;SaidaUnit;PnL_BRL;Motivo\n";
-        const rows = closedTrades
+        const list = mergedClosedTrades;
+        if (!list.length) return;
+        const header = "Modo;DataEntrada;DataSaida;Ativo;Vencimento;Setup;BookEntrada;Lote;EntradaUnit;SaidaUnit;MFE_BRL;MAE_BRL;PnL_BRL;Motivo\n";
+        const rows = list
             .map((t) =>
                 [
                     t.mode || "PAPER",
@@ -594,9 +929,12 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
                     t.symbol,
                     t.expiry,
                     `"${String(t.name || "").replace(/"/g, "'")}"`,
+                    t.bookStatusEntry || "MANUAL",
                     t.lot,
                     Number(t.netEntry || 0).toFixed(2),
                     Number(t.exitDebit || 0).toFixed(2),
+                    t.mfe_liq_brl !== null && t.mfe_liq_brl !== undefined ? Number(t.mfe_liq_brl).toFixed(2) : "",
+                    t.mae_liq_brl !== null && t.mae_liq_brl !== undefined ? Number(t.mae_liq_brl).toFixed(2) : "",
                     Number(t.realizedPnl || 0).toFixed(2),
                     `"${String(t.exitReason || "").replace(/"/g, "'")}"`,
                 ].join(";")
@@ -606,15 +944,15 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
         a.href = url;
-        a.download = `cockpit_opcoes_b3_${getTodayBrtIso()}.csv`;
+        a.download = `diario_opcoes_b3_${getTodayBrtIso()}.csv`;
         a.click();
         URL.revokeObjectURL(url);
     };
 
     const activeMode = cockpitCfg.trackMode || "REAL";
     const currentEquity = useMemo(
-        () => calcCurrentEquity(cockpitCfg, closedTrades, activeMode),
-        [cockpitCfg, closedTrades, activeMode]
+        () => calcCurrentEquity(cockpitCfg, mergedClosedTrades, activeMode),
+        [cockpitCfg, mergedClosedTrades, activeMode]
     );
     const currentRiskBudget = useMemo(
         () => calcRiskBudget(cockpitCfg, currentEquity),
@@ -622,14 +960,14 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
     );
     const realizedModePnl = useMemo(
         () =>
-            closedTrades
+            mergedClosedTrades
                 .filter((t) => (t.mode || "PAPER") === activeMode)
                 .reduce((acc, t) => acc + Number(t.realizedPnl || 0), 0),
-        [closedTrades, activeMode]
+        [mergedClosedTrades, activeMode]
     );
     const openInActiveMode = useMemo(
-        () => paperTrades.filter((p) => (p.mode || "PAPER") === activeMode),
-        [paperTrades, activeMode]
+        () => mergedOpenTrades.filter((p) => (p.mode || "PAPER") === activeMode),
+        [mergedOpenTrades, activeMode]
     );
     const openRiskActiveMode = useMemo(
         () => openInActiveMode.reduce((acc, p) => acc + Number(p.netEntry || 0) * Number(p.lot || 0), 0),
@@ -677,14 +1015,14 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
     }, [data]);
 
     const visibleJournalOpen = useMemo(() => {
-        if (journalFilter === "ALL") return paperTrades;
-        return paperTrades.filter((p) => (p.mode || "PAPER") === journalFilter);
-    }, [paperTrades, journalFilter]);
+        if (journalFilter === "ALL") return mergedOpenTrades;
+        return mergedOpenTrades.filter((p) => (p.mode || "PAPER") === journalFilter);
+    }, [mergedOpenTrades, journalFilter]);
 
     const visibleJournalClosed = useMemo(() => {
-        if (journalFilter === "ALL") return closedTrades;
-        return closedTrades.filter((p) => (p.mode || "PAPER") === journalFilter);
-    }, [closedTrades, journalFilter]);
+        if (journalFilter === "ALL") return mergedClosedTrades;
+        return mergedClosedTrades.filter((p) => (p.mode || "PAPER") === journalFilter);
+    }, [mergedClosedTrades, journalFilter]);
 
     const viewStyle = VIEW_META[data?.view] || VIEW_META.neutral;
     const srcStyle = sourceBadge(data?.data_source);
@@ -860,6 +1198,7 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
                             onClick={() => {
                                 loadAnalyze(symbol, expiry, true);
                                 loadScreener(true);
+                                loadJournal(true);
                                 if (openTickersKey) loadOpenQuotes(openTickersKey);
                             }}
                             disabled={loading}
@@ -1076,9 +1415,9 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
                             <tbody>
                                 {visibleOpportunities.map((op, idx) => {
                                     const sizing = calcSuggestedLot(op.debit, currentRiskBudget);
-                                    const cap = checkCapGuardrail(paperTrades, activeMode, op.symbol, cockpitCfg);
+                                    const cap = checkCapGuardrail(mergedOpenTrades, activeMode, op.symbol, cockpitCfg);
                                     const copyId = `opp_${op.symbol}_${op.id}_${op.expiry}`;
-                                    const wideSpread = Number(op.max_leg_spread_pct || 0) > 4.0;
+                                    const bMeta = bookBadgeMeta(op.book_status || (op.book_executable ? "BOOK_OK" : "SEM_BOOK"));
                                     return (
                                         <tr key={copyId} style={{ borderBottom: "1px solid var(--mw-hairline)" }}>
                                             <td className="mw-mono" style={{ padding: "8px", fontWeight: 600, color: "var(--mw-accent-ink)" }}>
@@ -1100,21 +1439,36 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
                                                 {fmtDateBr(op.expiry).slice(0, 5)} · {op.bdays} du
                                             </td>
                                             <td className="mw-mono" style={{ padding: "8px", fontSize: 11, color: "var(--mw-text-2)" }}>
-                                                {(op.legs || [])
-                                                    .map((l) => `${l.action === "BUY" ? "+" : "-"}${l.ticker} (${fmtBrl(l.strike)})`)
-                                                    .join(" / ")}
+                                                {(op.legs || []).map((l) => (
+                                                    <div key={`${l.ticker}_${l.action}`} style={{ whiteSpace: "nowrap" }}>
+                                                        {l.action === "BUY" ? "+" : "-"}{l.ticker} ({fmtBrl(l.strike)}) ·{" "}
+                                                        <span style={{ color: "var(--mw-text-3)" }}>
+                                                            {l.bid > 0 || l.ask > 0 ? `${fmtBrl(l.bid)}x${fmtBrl(l.ask)}` : legStatusShort(l.quote_status)}
+                                                        </span>
+                                                    </div>
+                                                ))}
                                             </td>
                                             <td className="mw-mono" style={{ padding: "8px" }}>
                                                 <div style={{ color: "var(--mw-accent-ink)", fontWeight: 600 }}>
-                                                    R$ {fmtBrl(op.debit)}/op
+                                                    Book R$ {fmtBrl(op.debit)}/op
+                                                </div>
+                                                <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>
+                                                    Mid R$ {fmtBrl(op.net_mid ?? op.debit)} · Custo spread R$ {fmtBrl(op.spread_cost_unit ?? 0)}
                                                 </div>
                                                 <span
                                                     style={{
+                                                        display: "inline-block",
+                                                        marginTop: 2,
                                                         fontSize: 10,
-                                                        color: wideSpread ? "#d4a259" : "#4cc38a",
+                                                        fontWeight: 500,
+                                                        color: bMeta.color,
+                                                        background: bMeta.bg,
+                                                        border: `1px solid ${bMeta.border}`,
+                                                        padding: "1px 6px",
+                                                        borderRadius: 4,
                                                     }}
                                                 >
-                                                    {wideSpread ? `Book ${op.max_leg_spread_pct}% (usar mid)` : `Spread ${op.max_leg_spread_pct || 0}% OK`}
+                                                    {bMeta.label}{op.max_leg_spread_pct !== null && op.max_leg_spread_pct !== undefined ? ` (${op.max_leg_spread_pct}%)` : ""}
                                                 </span>
                                             </td>
                                             <td className="mw-mono" style={{ padding: "8px" }}>
@@ -1181,7 +1535,17 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
                                                                     setupId: op.id,
                                                                     symbol: op.symbol,
                                                                     expiry: op.expiry,
+                                                                    bdays: op.bdays,
                                                                     spotEntry: op.spot,
+                                                                    ivEntry: op.atm_iv,
+                                                                    vrpEntry: op.vrp,
+                                                                    ivRankEntry: op.iv_rank60,
+                                                                    dataSource: op.data_source,
+                                                                    bookStatus: op.book_status,
+                                                                    bookExecutable: op.book_executable,
+                                                                    bookReason: op.book_reason,
+                                                                    netMid: op.net_mid,
+                                                                    spreadCostUnit: op.spread_cost_unit,
                                                                     name: op.name,
                                                                     unit: "DEBIT",
                                                                     net: op.debit,
@@ -1677,9 +2041,9 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
                                         : { label: "Outro vencimento", color: "var(--mw-text-3)", bg: "var(--mw-chrome)", border: "var(--mw-hairline)" };
 
                                 const sizing = calcSuggestedLot(vs.debit, currentRiskBudget);
-                                const cap = checkCapGuardrail(paperTrades, activeMode, data.symbol, cockpitCfg);
+                                const cap = checkCapGuardrail(mergedOpenTrades, activeMode, data.symbol, cockpitCfg);
                                 const copyKey = `vs_${data.symbol}_${vs.id}_${data.expiry}`;
-                                const wideBook = Number(vs.max_leg_spread_pct || 0) > 4.0;
+                                const bMeta = bookBadgeMeta(vs.book_status || (vs.book_executable ? "BOOK_OK" : "SEM_BOOK"));
 
                                 return (
                                     <article
@@ -1703,20 +2067,40 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
                                                     {vs.name}
                                                 </h3>
                                             </div>
-                                            <span
-                                                style={{
-                                                    fontSize: 11,
-                                                    fontWeight: 500,
-                                                    color: stMeta.color,
-                                                    background: stMeta.bg,
-                                                    border: `1px solid ${stMeta.border}`,
-                                                    padding: "2px 8px",
-                                                    borderRadius: 5,
-                                                    whiteSpace: "nowrap",
-                                                }}
-                                            >
-                                                {stMeta.label}
-                                            </span>
+                                            <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
+                                                {vs.legs?.length > 0 && (
+                                                    <span
+                                                        className="mw-mono"
+                                                        title={vs.book_reason || ""}
+                                                        style={{
+                                                            fontSize: 10,
+                                                            fontWeight: 500,
+                                                            color: bMeta.color,
+                                                            background: bMeta.bg,
+                                                            border: `1px solid ${bMeta.border}`,
+                                                            padding: "2px 6px",
+                                                            borderRadius: 5,
+                                                            whiteSpace: "nowrap",
+                                                        }}
+                                                    >
+                                                        {bMeta.label}
+                                                    </span>
+                                                )}
+                                                <span
+                                                    style={{
+                                                        fontSize: 11,
+                                                        fontWeight: 500,
+                                                        color: stMeta.color,
+                                                        background: stMeta.bg,
+                                                        border: `1px solid ${stMeta.border}`,
+                                                        padding: "2px 8px",
+                                                        borderRadius: 5,
+                                                        whiteSpace: "nowrap",
+                                                    }}
+                                                >
+                                                    {stMeta.label}
+                                                </span>
+                                            </div>
                                         </div>
 
                                         {/* Checklist de critérios */}
@@ -1769,20 +2153,33 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
                                             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                                                 <div style={{ overflowX: "auto" }}>
                                                     <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11 }}>
+                                                        <thead>
+                                                            <tr style={{ borderBottom: "1px solid var(--mw-hairline)", color: "var(--mw-text-3)", textAlign: "left" }}>
+                                                                <th style={{ padding: "3px 2px", fontWeight: 500 }}>Perna</th>
+                                                                <th style={{ padding: "3px 2px", fontWeight: 500 }}>Código</th>
+                                                                <th style={{ padding: "3px 2px", fontWeight: 500 }}>Bid × Ask (Qtd)</th>
+                                                                <th style={{ padding: "3px 2px", fontWeight: 500, textAlign: "right" }}>Exec.</th>
+                                                            </tr>
+                                                        </thead>
                                                         <tbody>
                                                             {vs.legs.map((leg, lIdx) => (
                                                                 <tr key={lIdx} style={{ borderBottom: "1px solid var(--mw-hairline)" }}>
                                                                     <td className="mw-mono" style={{ padding: "4px 2px", fontWeight: 600, color: leg.action === "BUY" ? "var(--mw-pos)" : "var(--mw-neg)" }}>
-                                                                        {leg.action === "BUY" ? "COMPRA" : "VENDA"} {leg.type === "CE" ? "C" : "P"}
+                                                                        {leg.action === "BUY" ? "COMPRA" : "VENDA"} {leg.type === "CE" ? "C" : "P"} {fmtBrl(leg.strike)}
                                                                     </td>
                                                                     <td className="mw-mono" style={{ padding: "4px 2px", color: "var(--mw-text-1)" }}>
                                                                         {leg.ticker}
                                                                     </td>
                                                                     <td className="mw-mono" style={{ padding: "4px 2px", color: "var(--mw-text-2)" }}>
-                                                                        K {fmtBrl(leg.strike)}
+                                                                        {leg.bid > 0 || leg.ask > 0
+                                                                            ? `${fmtBrl(leg.bid)}×${fmtBrl(leg.ask)}${leg.bid_qty || leg.ask_qty ? ` (${fmtInt(leg.bid_qty)}×${fmtInt(leg.ask_qty)})` : ""}`
+                                                                            : legStatusShort(leg.quote_status)}
                                                                     </td>
                                                                     <td className="mw-mono" style={{ padding: "4px 2px", color: "var(--mw-accent-ink)", textAlign: "right" }}>
                                                                         R$ {fmtBrl(leg.price)}
+                                                                        {leg.spread_pct !== null && leg.spread_pct !== undefined && (
+                                                                            <span style={{ color: "var(--mw-text-3)", marginLeft: 4 }}>({leg.spread_pct}%)</span>
+                                                                        )}
                                                                     </td>
                                                                 </tr>
                                                             ))}
@@ -1804,9 +2201,12 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
                                                         </div>
                                                     </div>
                                                     <div style={{ padding: "5px 7px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)" }}>
-                                                        <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>Book · R/R</div>
-                                                        <div className="mw-mono" style={{ fontSize: 11.5, fontWeight: 600, color: wideBook ? "#d4a259" : "var(--mw-text-1)" }}>
-                                                            {vs.max_leg_spread_pct || 0}% · {vs.rr_ratio !== null ? `${fmtBrl(vs.rr_ratio)}x` : "Vol"}
+                                                        <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>Book · Mid · Custo</div>
+                                                        <div className="mw-mono" style={{ fontSize: 11.5, fontWeight: 600, color: bMeta.color }}>
+                                                            R$ {fmtBrl(vs.debit)} · Mid {fmtBrl(vs.net_mid ?? vs.debit)}
+                                                        </div>
+                                                        <div className="mw-mono" style={{ fontSize: 10, color: "var(--mw-text-3)" }}>
+                                                            Spread {vs.spread_cost_unit !== undefined ? `R$ ${fmtBrl(vs.spread_cost_unit)}` : "—"} · R/R {vs.rr_ratio !== null ? `${fmtBrl(vs.rr_ratio)}x` : "Vol"}
                                                         </div>
                                                     </div>
                                                 </div>
@@ -1843,7 +2243,17 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
                                                                     setupId: vs.id,
                                                                     symbol: data.symbol,
                                                                     expiry: data.expiry,
+                                                                    bdays: data.bdays,
                                                                     spotEntry: data.spot,
+                                                                    ivEntry: data.atm_iv,
+                                                                    vrpEntry: data.vrp,
+                                                                    ivRankEntry: data.iv_rank60,
+                                                                    dataSource: data.data_source,
+                                                                    bookStatus: vs.book_status,
+                                                                    bookExecutable: vs.book_executable,
+                                                                    bookReason: vs.book_reason,
+                                                                    netMid: vs.net_mid,
+                                                                    spreadCostUnit: vs.spread_cost_unit,
                                                                     name: vs.name,
                                                                     unit: "DEBIT",
                                                                     net: vs.debit,
@@ -1869,15 +2279,15 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
                 </section>
             )}
 
-            {/* Seção E: Posições Abertas & Diário Realizado (Sempre Visível c/ Mark-to-Market Ao Vivo) */}
+            {/* Seção E: Diário Persistente Zero-Repintura & Posições Abertas */}
             <section className="mw-card" style={{ padding: "14px 16px", display: "flex", flexDirection: "column", gap: 10 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
-                    <div>
+                    <div style={{ borderLeft: "2px solid #38bdf8", paddingLeft: 10 }}>
                         <h2 style={{ fontSize: 14, fontWeight: 600, color: "var(--mw-text-1)" }}>
-                            Posições Abertas &amp; Diário Realizado ({paperTrades.length} abertas · {closedTrades.length} encerradas)
+                            Diário Zero-Repintura &amp; Posições Abertas ({mergedOpenTrades.length} abertas · {mergedClosedTrades.length} encerradas)
                         </h2>
                         <span style={{ fontSize: 12, color: "var(--mw-text-3)" }}>
-                            Mark-to-market automático para todas as posições abertas via /quotes {quotesTimestamp ? `· ${quotesTimestamp}` : ""}
+                            Entrada congelada pelo book no servidor · MTM conservador na liquidação (BUY zera no Bid, SELL zera no Ask){quotesTimestamp ? ` · ${quotesTimestamp}` : ""}
                         </span>
                     </div>
 
@@ -1889,7 +2299,7 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
                                 data-active={journalTab === "OPEN" ? "true" : "false"}
                                 onClick={() => setJournalTab("OPEN")}
                             >
-                                Abertas ({paperTrades.length})
+                                Abertas ({mergedOpenTrades.length})
                             </button>
                             <button
                                 type="button"
@@ -1897,12 +2307,12 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
                                 data-active={journalTab === "CLOSED" ? "true" : "false"}
                                 onClick={() => setJournalTab("CLOSED")}
                             >
-                                Histórico ({closedTrades.length})
+                                Histórico ({mergedClosedTrades.length})
                             </button>
                         </div>
 
                         <div className="mw-track">
-                            {["ALL", "REAL", "PAPER"].map((flt) => (
+                            {["ALL", "AUTO_RADAR", "REAL", "PAPER"].map((flt) => (
                                 <button
                                     key={flt}
                                     type="button"
@@ -1910,12 +2320,24 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
                                     data-active={journalFilter === flt ? "true" : "false"}
                                     onClick={() => setJournalFilter(flt)}
                                 >
-                                    {flt === "ALL" ? "Todas" : flt}
+                                    {flt === "ALL" ? "Todas" : flt === "AUTO_RADAR" ? "AUTO" : flt}
                                 </button>
                             ))}
                         </div>
 
-                        {closedTrades.length > 0 && (
+                        <button
+                            type="button"
+                            className="mw-btn mw-btn-secondary"
+                            onClick={() => {
+                                loadJournal(true);
+                                if (openTickersKey) loadOpenQuotes(openTickersKey);
+                            }}
+                            disabled={journalLoading}
+                        >
+                            {journalLoading ? "Atualizando MTM..." : "Atualizar MTM"}
+                        </button>
+
+                        {mergedClosedTrades.length > 0 && (
                             <button type="button" className="mw-btn mw-btn-secondary" onClick={handleExportClosedCsv}>
                                 Exportar CSV
                             </button>
@@ -1923,74 +2345,97 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
                     </div>
                 </div>
 
+                {journalNotice && (
+                    <div
+                        className="mw-mono"
+                        style={{
+                            padding: "7px 10px",
+                            borderRadius: 6,
+                            background: "var(--mw-chrome)",
+                            border: "1px solid var(--mw-hairline)",
+                            color: "var(--mw-accent-ink)",
+                            fontSize: 11.5,
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                            gap: 8,
+                        }}
+                    >
+                        <span>{journalNotice}</span>
+                        <button type="button" className="mw-btn mw-btn-secondary" onClick={() => setJournalNotice("")}>
+                            Fechar
+                        </button>
+                    </div>
+                )}
+
+                {serverJournal?.summary?.[journalFilter] && (
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(120px, 1fr))", gap: 8 }}>
+                        {(() => {
+                            const sm = serverJournal.summary[journalFilter];
+                            return [
+                                ["Abertas (Servidor)", `${sm.open_count} (${sm.open_with_book_count} c/ book)`, "var(--mw-text-1)"],
+                                ["MTM Liquidação Real", `${Number(sm.open_pnl_liq_brl || 0) >= 0 ? "+" : ""}R$ ${fmtBrl(sm.open_pnl_liq_brl || 0)}`, Number(sm.open_pnl_liq_brl || 0) >= 0 ? "var(--mw-pos)" : "var(--mw-neg)"],
+                                ["PnL Realizado", `${Number(sm.realized_pnl_brl || 0) >= 0 ? "+" : ""}R$ ${fmtBrl(sm.realized_pnl_brl || 0)}`, Number(sm.realized_pnl_brl || 0) >= 0 ? "var(--mw-pos)" : "var(--mw-neg)"],
+                                ["Win Rate", sm.win_rate_pct !== null && sm.win_rate_pct !== undefined ? `${sm.win_rate_pct}% (${sm.wins_count}/${sm.closed_count})` : "—", "var(--mw-accent-ink)"],
+                            ].map(([lbl, val, col]) => (
+                                <div key={lbl} style={{ padding: "6px 10px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)" }}>
+                                    <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>{lbl}</div>
+                                    <div className="mw-mono" style={{ fontSize: 12.5, fontWeight: 600, color: col, marginTop: 2 }}>
+                                        {val}
+                                    </div>
+                                </div>
+                            ));
+                        })()}
+                    </div>
+                )}
+
                 {journalTab === "OPEN" ? (
                     visibleJournalOpen.length === 0 ? (
                         <div style={{ padding: "12px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)", fontSize: 12, color: "var(--mw-text-3)" }}>
-                            Nenhuma posição aberta neste filtro. Clique em <strong style={{ color: "var(--mw-text-1)", fontWeight: 500 }}>+ REAL</strong> ou <strong style={{ color: "var(--mw-text-1)", fontWeight: 500 }}>+ PAPER</strong> em qualquer oportunidade ou card para acompanhar o alvo TP 50%, stop e prazo ao vivo.
+                            Nenhuma posição aberta neste filtro. Sinais validados <strong style={{ color: "var(--mw-text-1)", fontWeight: 500 }}>ACTIVE com BOOK OK</strong> entram automaticamente em <strong style={{ color: "var(--mw-text-1)", fontWeight: 500 }}>AUTO</strong>, ou clique em <strong style={{ color: "var(--mw-text-1)", fontWeight: 500 }}>+ {activeMode}</strong> em qualquer card confirmando seu preço executado.
                         </div>
                     ) : (
                         <div style={{ overflowX: "auto" }}>
                             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
                                 <thead>
                                     <tr style={{ borderBottom: "1px solid var(--mw-hairline)", color: "var(--mw-text-3)", textAlign: "left" }}>
-                                        <th style={{ padding: "6px 8px", fontWeight: 500 }}>Carteira</th>
+                                        <th style={{ padding: "6px 8px", fontWeight: 500 }}>Carteira / Entrada</th>
                                         <th style={{ padding: "6px 8px", fontWeight: 500 }}>Ativo / Venc.</th>
                                         <th style={{ padding: "6px 8px", fontWeight: 500 }}>Estratégia</th>
-                                        <th style={{ padding: "6px 8px", fontWeight: 500 }}>Pernas B3</th>
+                                        <th style={{ padding: "6px 8px", fontWeight: 500 }}>Pernas &amp; Book Atual</th>
                                         <th style={{ padding: "6px 8px", fontWeight: 500 }}>Lote</th>
-                                        <th style={{ padding: "6px 8px", fontWeight: 500 }}>Entrada</th>
-                                        <th style={{ padding: "6px 8px", fontWeight: 500 }}>P&amp;L Atual</th>
+                                        <th style={{ padding: "6px 8px", fontWeight: 500 }}>Entrada Congelada</th>
+                                        <th style={{ padding: "6px 8px", fontWeight: 500 }}>P&amp;L Liquidação (Real)</th>
                                         <th style={{ padding: "6px 8px", fontWeight: 500 }}>Status Saída</th>
                                         <th style={{ padding: "6px 8px", fontWeight: 500, textAlign: "right" }}>Ações</th>
                                     </tr>
                                 </thead>
                                 <tbody>
                                     {visibleJournalOpen.map((pt) => {
-                                        const isLoaded = data && data.symbol === pt.symbol && data.expiry === pt.expiry;
-                                        let curVal = 0;
-                                        let allFound = true;
-                                        let wideLiveSpread = false;
+                                        const mtm = computeConservativeMtm(pt, liveQuotes, priceLookup, data);
+                                        const ptMode = pt.mode || "PAPER";
+                                        const bMeta = bookBadgeMeta(mtm.bookStatus);
+                                        const modeStyle =
+                                            ptMode === "AUTO_RADAR"
+                                                ? { label: "AUTO RADAR", color: "#d4a259", bg: "#211d17" }
+                                                : ptMode === "REAL"
+                                                ? { label: "REAL", color: "#4cc38a", bg: "#10231b" }
+                                                : { label: "PAPER", color: "#38bdf8", bg: "rgba(56, 189, 248, 0.12)" };
 
-                                        for (const leg of pt.legs || []) {
-                                            const q = liveQuotes[String(leg.ticker || "").toUpperCase()];
-                                            let px = q ? Number(q.mid || q.last || 0) : null;
-                                            if (q && Number(q.spread_pct || 0) > 5.0) {
-                                                wideLiveSpread = true;
-                                            }
-                                            if ((px === null || px <= 0) && isLoaded) {
-                                                const localPx = priceLookup.get(`${Number(leg.strike).toFixed(2)}|${leg.type}`);
-                                                if (localPx !== undefined && localPx !== null && localPx > 0) {
-                                                    px = Number(localPx);
-                                                }
-                                            }
-                                            if (px === null || px === undefined || px <= 0) {
-                                                allFound = false;
-                                                break;
-                                            }
-                                            curVal += leg.action === "BUY" ? px : -px;
-                                        }
-
-                                        let pnlTotal = null;
-                                        if (allFound) {
-                                            const entryVal = pt.unit === "CREDIT" ? pt.netEntry : -pt.netEntry;
-                                            pnlTotal = (curVal - entryVal) * pt.lot;
-                                        }
-
+                                        const refUnit = mtm.liqUnit ?? mtm.midUnit;
                                         let tpPct = null;
-                                        if (allFound && pt.tpTargetDebit && pt.tpTargetDebit > pt.netEntry) {
-                                            tpPct = Math.round(((curVal - pt.netEntry) / (pt.tpTargetDebit - pt.netEntry)) * 100);
+                                        if (refUnit !== null && pt.tpTargetDebit && pt.tpTargetDebit > pt.netEntry) {
+                                            tpPct = Math.round(((refUnit - pt.netEntry) / (pt.tpTargetDebit - pt.netEntry)) * 100);
                                         }
 
                                         let alertBadge = { label: "Em aberto", color: "var(--mw-text-2)", bg: "var(--mw-chrome)", border: "var(--mw-hairline)" };
-                                        if (allFound && pt.tpTargetDebit && curVal >= pt.tpTargetDebit) {
+                                        if (mtm.liqUnit !== null && pt.tpTargetDebit && mtm.liqUnit >= pt.tpTargetDebit) {
                                             alertBadge = { label: "BATEU TP 50%", color: "#4cc38a", bg: "#10231b", border: "rgba(76, 195, 138, 0.45)" };
-                                        } else if (allFound && pt.slTargetDebit && curVal <= pt.slTargetDebit) {
+                                        } else if (mtm.liqUnit !== null && pt.slTargetDebit && mtm.liqUnit <= pt.slTargetDebit) {
                                             alertBadge = { label: "BATEU STOP -50%", color: "#e5484d", bg: "#261316", border: "rgba(229, 72, 77, 0.45)" };
                                         } else if (pt.exitDeadlineDate && todayIso >= pt.exitDeadlineDate) {
                                             alertBadge = { label: "SAIR HOJE (Prazo)", color: "#d4a259", bg: "#211d17", border: "rgba(212, 162, 89, 0.45)" };
                                         }
-
-                                        const ptMode = pt.mode || "PAPER";
 
                                         return (
                                             <tr key={pt.id} style={{ borderBottom: "1px solid var(--mw-hairline)" }}>
@@ -2000,17 +2445,24 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
                                                         style={{
                                                             fontSize: 10.5,
                                                             fontWeight: 500,
-                                                            color: ptMode === "REAL" ? "#4cc38a" : "#38bdf8",
-                                                            background: ptMode === "REAL" ? "#10231b" : "rgba(56, 189, 248, 0.12)",
+                                                            color: modeStyle.color,
+                                                            background: modeStyle.bg,
                                                             padding: "2px 6px",
                                                             borderRadius: 4,
+                                                            display: "inline-block",
                                                         }}
                                                     >
-                                                        {ptMode}
+                                                        {modeStyle.label}
                                                     </span>
+                                                    <div className="mw-mono" style={{ fontSize: 10, color: "var(--mw-text-3)", marginTop: 2 }}>
+                                                        {pt.createdAt}
+                                                    </div>
                                                 </td>
                                                 <td className="mw-mono" style={{ padding: "6px 8px", color: "var(--mw-text-1)" }}>
                                                     {pt.symbol} · {fmtDateBr(pt.expiry).slice(0, 5)}
+                                                    {pt.spotEntry && (
+                                                        <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>Spot R$ {fmtBrl(pt.spotEntry)}</div>
+                                                    )}
                                                 </td>
                                                 <td style={{ padding: "6px 8px", color: "var(--mw-text-1)", fontWeight: 500 }}>
                                                     {pt.name}
@@ -2020,29 +2472,75 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
                                                         </div>
                                                     )}
                                                 </td>
-                                                <td className="mw-mono" style={{ padding: "6px 8px", color: "var(--mw-text-2)", fontSize: 11 }}>
-                                                    {(pt.legs || []).map((l) => `${l.action === "BUY" ? "+" : "-"}${l.ticker}`).join(" / ")}
+                                                <td className="mw-mono" style={{ padding: "6px 8px", color: "var(--mw-text-2)", fontSize: 10.5 }}>
+                                                    {(mtm.mtmLegs || pt.legs || []).map((l, idx) => (
+                                                        <div key={`${l.ticker}_${idx}`} style={{ whiteSpace: "nowrap" }}>
+                                                            {l.action === "BUY" ? "+" : "-"}{l.ticker}:{" "}
+                                                            <span style={{ color: l.quote_status === "LIVE_BOOK" ? "var(--mw-text-1)" : "var(--mw-text-3)" }}>
+                                                                {l.bid > 0 || l.ask > 0
+                                                                    ? `${fmtBrl(l.bid)}×${fmtBrl(l.ask)}${l.bid_qty || l.ask_qty ? ` (${fmtInt(l.bid_qty)}×${fmtInt(l.ask_qty)})` : ""}`
+                                                                    : legStatusShort(l.quote_status)}
+                                                            </span>
+                                                        </div>
+                                                    ))}
+                                                    <span
+                                                        style={{
+                                                            display: "inline-block",
+                                                            marginTop: 2,
+                                                            fontSize: 9.5,
+                                                            color: bMeta.color,
+                                                            background: bMeta.bg,
+                                                            border: `1px solid ${bMeta.border}`,
+                                                            padding: "1px 5px",
+                                                            borderRadius: 4,
+                                                        }}
+                                                    >
+                                                        {bMeta.label}
+                                                    </span>
                                                 </td>
                                                 <td className="mw-mono" style={{ padding: "6px 8px", color: "var(--mw-text-2)" }}>
                                                     {fmtInt(pt.lot)}
                                                 </td>
                                                 <td className="mw-mono" style={{ padding: "6px 8px", color: "var(--mw-text-2)" }}>
                                                     {pt.unit === "CREDIT" ? "Créd." : "Déb."} R$ {fmtBrl(pt.netEntry * pt.lot)}
-                                                    <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>R$ {fmtBrl(pt.netEntry)}/op</div>
+                                                    <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>
+                                                        R$ {fmtBrl(pt.netEntry)}/op · {pt.bookStatusEntry}
+                                                    </div>
+                                                    {pt.entrySpreadCostUnit > 0 && (
+                                                        <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>
+                                                            Spread ent. R$ {fmtBrl(pt.entrySpreadCostUnit)}/op
+                                                        </div>
+                                                    )}
                                                 </td>
                                                 <td
                                                     className="mw-mono"
                                                     style={{
                                                         padding: "6px 8px",
                                                         fontWeight: 600,
-                                                        color: pnlTotal === null ? "var(--mw-text-3)" : pnlTotal >= 0 ? "var(--mw-pos)" : "var(--mw-neg)",
+                                                        color:
+                                                            mtm.pnlLiqBrl === null
+                                                                ? "var(--mw-text-3)"
+                                                                : mtm.pnlLiqBrl >= 0
+                                                                ? "var(--mw-pos)"
+                                                                : "var(--mw-neg)",
                                                     }}
                                                 >
-                                                    {pnlTotal === null ? "Sem cotação" : `${pnlTotal >= 0 ? "+" : ""}R$ ${fmtBrl(pnlTotal)}`}
-                                                    {allFound && (
+                                                    {mtm.pnlLiqBrl === null
+                                                        ? "Sem book 2p"
+                                                        : `${mtm.pnlLiqBrl >= 0 ? "+" : ""}R$ ${fmtBrl(mtm.pnlLiqBrl)}`}
+                                                    {mtm.liqUnit !== null && (
                                                         <div style={{ fontSize: 10, fontWeight: 400, color: "var(--mw-text-3)" }}>
-                                                            Atual R$ {fmtBrl(curVal)}/op {tpPct !== null ? `(${tpPct}% TP)` : ""}
-                                                            {wideLiveSpread ? " · Spread largo" : ""}
+                                                            Liq. R$ {fmtBrl(mtm.liqUnit)}/op {tpPct !== null ? `(${tpPct}% TP)` : ""}
+                                                        </div>
+                                                    )}
+                                                    {mtm.pnlMidBrl !== null && (
+                                                        <div style={{ fontSize: 10, fontWeight: 400, color: "var(--mw-text-3)" }}>
+                                                            Ref. Mid {mtm.pnlMidBrl >= 0 ? "+" : ""}R$ {fmtBrl(mtm.pnlMidBrl)}
+                                                        </div>
+                                                    )}
+                                                    {(pt.mfe_liq_brl !== null && pt.mfe_liq_brl !== undefined) && (
+                                                        <div style={{ fontSize: 10, fontWeight: 400, color: "var(--mw-text-3)" }}>
+                                                            MFE {fmtBrl(pt.mfe_liq_brl, 0)} · MAE {fmtBrl(pt.mae_liq_brl, 0)}
                                                         </div>
                                                     )}
                                                 </td>
@@ -2105,17 +2603,19 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
                                                             <button
                                                                 type="button"
                                                                 className="mw-btn mw-btn-secondary"
-                                                                onClick={() => handleStartClose(pt, allFound ? curVal : pt.netEntry)}
+                                                                onClick={() => handleStartClose(pt, mtm.liqUnit ?? mtm.midUnit ?? pt.netEntry)}
                                                             >
                                                                 Encerrar
                                                             </button>
-                                                            <button
-                                                                type="button"
-                                                                className="mw-btn mw-btn-secondary"
-                                                                onClick={() => handleRemovePaper(pt.id)}
-                                                            >
-                                                                Excluir
-                                                            </button>
+                                                            {ptMode !== "AUTO_RADAR" && (
+                                                                <button
+                                                                    type="button"
+                                                                    className="mw-btn mw-btn-secondary"
+                                                                    onClick={() => handleRemovePaper(pt)}
+                                                                >
+                                                                    Excluir
+                                                                </button>
+                                                            )}
                                                         </div>
                                                     )}
                                                 </td>
@@ -2128,7 +2628,7 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
                     )
                 ) : visibleJournalClosed.length === 0 ? (
                     <div style={{ padding: "12px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)", fontSize: 12, color: "var(--mw-text-3)" }}>
-                        Nenhuma operação encerrada registrada ainda. Ao clicar em <strong style={{ color: "var(--mw-text-1)", fontWeight: 500 }}>Encerrar</strong> numa posição aberta, o resultado realizado atualiza automaticamente sua banca e fica salvo aqui.
+                        Nenhuma operação encerrada registrada ainda. Ao clicar em <strong style={{ color: "var(--mw-text-1)", fontWeight: 500 }}>Encerrar</strong> numa posição aberta (ou quando o <strong style={{ color: "var(--mw-text-1)", fontWeight: 500 }}>AUTO RADAR</strong> atinge TP/SL/Prazo), o resultado realizado fica congelado aqui.
                     </div>
                 ) : (
                     <div style={{ overflowX: "auto" }}>
@@ -2136,11 +2636,12 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
                             <thead>
                                 <tr style={{ borderBottom: "1px solid var(--mw-hairline)", color: "var(--mw-text-3)", textAlign: "left" }}>
                                     <th style={{ padding: "6px 8px", fontWeight: 500 }}>Carteira</th>
-                                    <th style={{ padding: "6px 8px", fontWeight: 500 }}>Encerramento</th>
+                                    <th style={{ padding: "6px 8px", fontWeight: 500 }}>Entrada → Saída</th>
                                     <th style={{ padding: "6px 8px", fontWeight: 500 }}>Ativo / Venc.</th>
                                     <th style={{ padding: "6px 8px", fontWeight: 500 }}>Estratégia</th>
                                     <th style={{ padding: "6px 8px", fontWeight: 500 }}>Lote</th>
-                                    <th style={{ padding: "6px 8px", fontWeight: 500 }}>Ent. → Saída</th>
+                                    <th style={{ padding: "6px 8px", fontWeight: 500 }}>Preço Ent. → Saída</th>
+                                    <th style={{ padding: "6px 8px", fontWeight: 500 }}>MFE / MAE</th>
                                     <th style={{ padding: "6px 8px", fontWeight: 500 }}>PnL Realizado</th>
                                     <th style={{ padding: "6px 8px", fontWeight: 500 }}>Motivo</th>
                                 </tr>
@@ -2148,6 +2649,12 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
                             <tbody>
                                 {visibleJournalClosed.map((ct) => {
                                     const cMode = ct.mode || "PAPER";
+                                    const modeStyle =
+                                        cMode === "AUTO_RADAR"
+                                            ? { label: "AUTO RADAR", color: "#d4a259", bg: "#211d17" }
+                                            : cMode === "REAL"
+                                            ? { label: "REAL", color: "#4cc38a", bg: "#10231b" }
+                                            : { label: "PAPER", color: "#38bdf8", bg: "rgba(56, 189, 248, 0.12)" };
                                     return (
                                         <tr key={ct.id} style={{ borderBottom: "1px solid var(--mw-hairline)" }}>
                                             <td style={{ padding: "6px 8px" }}>
@@ -2156,17 +2663,18 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
                                                     style={{
                                                         fontSize: 10.5,
                                                         fontWeight: 500,
-                                                        color: cMode === "REAL" ? "#4cc38a" : "#38bdf8",
-                                                        background: cMode === "REAL" ? "#10231b" : "rgba(56, 189, 248, 0.12)",
+                                                        color: modeStyle.color,
+                                                        background: modeStyle.bg,
                                                         padding: "2px 6px",
                                                         borderRadius: 4,
                                                     }}
                                                 >
-                                                    {cMode}
+                                                    {modeStyle.label}
                                                 </span>
                                             </td>
-                                            <td className="mw-mono" style={{ padding: "6px 8px", color: "var(--mw-text-3)", fontSize: 11 }}>
-                                                {ct.closedAt}
+                                            <td className="mw-mono" style={{ padding: "6px 8px", color: "var(--mw-text-3)", fontSize: 10.5 }}>
+                                                <div>{ct.createdAt}</div>
+                                                <div>→ {ct.closedAt}</div>
                                             </td>
                                             <td className="mw-mono" style={{ padding: "6px 8px", color: "var(--mw-text-1)" }}>
                                                 {ct.symbol} · {fmtDateBr(ct.expiry).slice(0, 5)}
@@ -2175,6 +2683,11 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
                                             <td className="mw-mono" style={{ padding: "6px 8px", color: "var(--mw-text-2)" }}>{fmtInt(ct.lot)}</td>
                                             <td className="mw-mono" style={{ padding: "6px 8px", color: "var(--mw-text-2)" }}>
                                                 R$ {fmtBrl(ct.netEntry)} → R$ {fmtBrl(ct.exitDebit)}
+                                            </td>
+                                            <td className="mw-mono" style={{ padding: "6px 8px", color: "var(--mw-text-3)", fontSize: 11 }}>
+                                                {ct.mfe_liq_brl !== null && ct.mfe_liq_brl !== undefined
+                                                    ? `${fmtBrl(ct.mfe_liq_brl, 0)} / ${fmtBrl(ct.mae_liq_brl, 0)}`
+                                                    : "—"}
                                             </td>
                                             <td
                                                 className="mw-mono"
@@ -2238,6 +2751,7 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
                     >
                         {visibleStrategies.map((st) => {
                             const fm = FIT_META[st.fit] || FIT_META.viable;
+                            const bMeta = bookBadgeMeta(st.book_status || (st.book_executable ? "BOOK_OK" : "SEM_BOOK"));
                             const netTotal = st.net * safeLot;
                             const maxProfitTotal = st.maxProfit !== null && st.maxProfit !== undefined ? st.maxProfit * safeLot : null;
                             const maxLossTotal = st.maxLoss !== null && st.maxLoss !== undefined ? st.maxLoss * safeLot : null;
@@ -2265,7 +2779,22 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
                                                 {st.name}
                                             </h3>
                                         </div>
-                                        <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+                                        <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0, flexWrap: "wrap", justifyContent: "flex-end" }}>
+                                            <span
+                                                className="mw-mono"
+                                                title={st.book_reason || ""}
+                                                style={{
+                                                    fontSize: 10,
+                                                    fontWeight: 500,
+                                                    color: bMeta.color,
+                                                    background: bMeta.bg,
+                                                    border: `1px solid ${bMeta.border}`,
+                                                    padding: "2px 6px",
+                                                    borderRadius: 5,
+                                                }}
+                                            >
+                                                {bMeta.label}
+                                            </span>
                                             {!st.defined_risk && (
                                                 <span
                                                     style={{
@@ -2309,7 +2838,8 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
                                                     <th style={{ padding: "5px 4px", fontWeight: 500 }}>Ação</th>
                                                     <th style={{ padding: "5px 4px", fontWeight: 500 }}>Código B3</th>
                                                     <th style={{ padding: "5px 4px", fontWeight: 500 }}>Strike</th>
-                                                    <th style={{ padding: "5px 4px", fontWeight: 500 }}>Prêmio</th>
+                                                    <th style={{ padding: "5px 4px", fontWeight: 500 }}>Book (Bid×Ask)</th>
+                                                    <th style={{ padding: "5px 4px", fontWeight: 500 }}>Exec.</th>
                                                     <th style={{ padding: "5px 4px", fontWeight: 500 }}>IV</th>
                                                     <th style={{ padding: "5px 4px", fontWeight: 500, textAlign: "right" }}>OI</th>
                                                 </tr>
@@ -2333,8 +2863,23 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
                                                         <td className="mw-mono" style={{ padding: "5px 4px", color: "var(--mw-text-1)" }}>
                                                             R$ {fmtBrl(leg.strike)}
                                                         </td>
+                                                        <td className="mw-mono" style={{ padding: "5px 4px", color: "var(--mw-text-2)", fontSize: 10.5 }}>
+                                                            {leg.bid > 0 || leg.ask > 0 ? (
+                                                                <div>
+                                                                    {fmtBrl(leg.bid)}×{fmtBrl(leg.ask)}
+                                                                    {(leg.bid_qty > 0 || leg.ask_qty > 0) && (
+                                                                        <span style={{ color: "var(--mw-text-3)" }}> ({fmtInt(leg.bid_qty)}×{fmtInt(leg.ask_qty)})</span>
+                                                                    )}
+                                                                </div>
+                                                            ) : (
+                                                                <span style={{ color: "#d4a259" }}>{legStatusShort(leg.quote_status)}</span>
+                                                            )}
+                                                        </td>
                                                         <td className="mw-mono" style={{ padding: "5px 4px", color: "var(--mw-accent-ink)" }}>
                                                             R$ {fmtBrl(leg.price)}
+                                                            {leg.spread_pct !== null && leg.spread_pct !== undefined && (
+                                                                <span style={{ color: "var(--mw-text-3)", fontSize: 10, marginLeft: 3 }}>({leg.spread_pct}%)</span>
+                                                            )}
                                                         </td>
                                                         <td className="mw-mono" style={{ padding: "5px 4px", color: "var(--mw-text-2)" }}>
                                                             {fmtBrl(leg.iv, 1)}%
@@ -2352,14 +2897,19 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
                                     <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 6 }}>
                                         <div style={{ padding: "6px 8px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)" }}>
                                             <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>
-                                                {st.unit === "CREDIT" ? "Crédito líq." : "Débito líq."}
+                                                {st.unit === "CREDIT" ? "Crédito líq. (Book)" : "Débito líq. (Book)"}
                                             </div>
                                             <div className="mw-mono" style={{ fontSize: 11.5, fontWeight: 600, color: st.unit === "CREDIT" ? "var(--mw-pos)" : "var(--mw-accent-ink)" }}>
                                                 R$ {fmtBrl(netTotal)}
                                             </div>
                                             <div className="mw-mono" style={{ fontSize: 10, color: "var(--mw-text-3)" }}>
-                                                R$ {fmtBrl(st.net)}/op
+                                                R$ {fmtBrl(st.net)}/op · Mid {fmtBrl(st.net_mid ?? st.net)}
                                             </div>
+                                            {st.spread_cost_unit > 0 && (
+                                                <div className="mw-mono" style={{ fontSize: 9.5, color: "var(--mw-text-3)" }}>
+                                                    Spread R$ {fmtBrl(st.spread_cost_unit)}/op
+                                                </div>
+                                            )}
                                         </div>
 
                                         <div style={{ padding: "6px 8px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)" }}>
@@ -2548,6 +3098,197 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
                     );
                 })}
             </section>
+            {/* Modal de Confirmação & Preço Real de Execução no Book */}
+            {registerDraft && (
+                <div
+                    role="dialog"
+                    aria-modal="true"
+                    style={{
+                        position: "fixed",
+                        inset: 0,
+                        zIndex: 60,
+                        background: "rgba(10, 12, 18, 0.86)",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        padding: 16,
+                    }}
+                >
+                    <div
+                        className="mw-card"
+                        style={{
+                            width: "100%",
+                            maxWidth: 560,
+                            padding: 18,
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: 12,
+                            border: "1px solid var(--mw-hairline-strong)",
+                            borderLeft: "2px solid #38bdf8",
+                        }}
+                    >
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10 }}>
+                            <div>
+                                <div className="mw-mono" style={{ fontSize: 11, color: "var(--mw-text-3)" }}>
+                                    CONFERÊNCIA DE BOOK · {registerDraft.symbol} · Venc. {fmtDateBr(registerDraft.expiry)}
+                                </div>
+                                <h3 style={{ margin: "2px 0 0", fontSize: 15, fontWeight: 600, color: "var(--mw-text-1)" }}>
+                                    {registerDraft.name}
+                                </h3>
+                            </div>
+                            <span
+                                className="mw-mono"
+                                style={{
+                                    fontSize: 10.5,
+                                    fontWeight: 500,
+                                    color: bookBadgeMeta(registerDraft.bookStatus).color,
+                                    background: bookBadgeMeta(registerDraft.bookStatus).bg,
+                                    border: `1px solid ${bookBadgeMeta(registerDraft.bookStatus).border}`,
+                                    padding: "2px 8px",
+                                    borderRadius: 5,
+                                }}
+                            >
+                                {bookBadgeMeta(registerDraft.bookStatus).label}
+                            </span>
+                        </div>
+
+                        {registerDraft.bookStatus !== "BOOK_OK" && (
+                            <div
+                                style={{
+                                    padding: "8px 10px",
+                                    borderRadius: 6,
+                                    background: "#211d17",
+                                    border: "1px solid rgba(212, 162, 89, 0.35)",
+                                    color: "#d4a259",
+                                    fontSize: 11.5,
+                                    lineHeight: 1.45,
+                                }}
+                            >
+                                Atenção: {registerDraft.bookReason || "nem todas as pernas têm book 2 pontas ativo neste instante"}. Confira o book da corretora e informe o preço líquido real executado abaixo.
+                            </div>
+                        )}
+
+                        <div style={{ overflowX: "auto" }}>
+                            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11.5 }}>
+                                <thead>
+                                    <tr style={{ borderBottom: "1px solid var(--mw-hairline)", color: "var(--mw-text-3)", textAlign: "left" }}>
+                                        <th style={{ padding: "4px 6px", fontWeight: 500 }}>Perna</th>
+                                        <th style={{ padding: "4px 6px", fontWeight: 500 }}>Ticker</th>
+                                        <th style={{ padding: "4px 6px", fontWeight: 500 }}>Bid × Ask (Book)</th>
+                                        <th style={{ padding: "4px 6px", fontWeight: 500, textAlign: "right" }}>Preço Ref.</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {(registerDraft.legs || []).map((l, idx) => (
+                                        <tr key={idx} style={{ borderBottom: "1px solid var(--mw-hairline)" }}>
+                                            <td className="mw-mono" style={{ padding: "4px 6px", fontWeight: 600, color: l.action === "BUY" ? "var(--mw-pos)" : "var(--mw-neg)" }}>
+                                                {l.action === "BUY" ? "COMPRA" : "VENDA"} {l.type} {fmtBrl(l.strike)}
+                                            </td>
+                                            <td className="mw-mono" style={{ padding: "4px 6px", color: "var(--mw-text-1)" }}>{l.ticker}</td>
+                                            <td className="mw-mono" style={{ padding: "4px 6px", color: "var(--mw-text-2)" }}>
+                                                {l.bid > 0 || l.ask > 0 ? `${fmtBrl(l.bid)} × ${fmtBrl(l.ask)}` : legStatusShort(l.quote_status)}
+                                            </td>
+                                            <td className="mw-mono" style={{ padding: "4px 6px", textAlign: "right", color: "var(--mw-accent-ink)" }}>
+                                                R$ {fmtBrl(l.price)}
+                                            </td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 10 }}>
+                            <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11.5, color: "var(--mw-text-2)" }}>
+                                <span>Carteira</span>
+                                <select
+                                    className="mw-select"
+                                    value={registerDraft.mode}
+                                    onChange={(e) => setRegisterDraft((d) => ({ ...d, mode: e.target.value }))}
+                                >
+                                    <option value="REAL">REAL</option>
+                                    <option value="PAPER">PAPER</option>
+                                </select>
+                            </label>
+                            <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11.5, color: "var(--mw-text-2)" }}>
+                                <span>Lote (opções)</span>
+                                <input
+                                    type="number"
+                                    min={1}
+                                    step={100}
+                                    className="mw-mono"
+                                    value={registerDraft.lot}
+                                    onChange={(e) => setRegisterDraft((d) => ({ ...d, lot: Math.max(1, Number(e.target.value) || 100) }))}
+                                    style={{
+                                        height: 30,
+                                        padding: "0 8px",
+                                        borderRadius: 6,
+                                        border: "1px solid var(--mw-hairline)",
+                                        background: "var(--mw-chrome)",
+                                        color: "var(--mw-text-1)",
+                                        fontSize: 12,
+                                    }}
+                                />
+                            </label>
+                            <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11.5, color: "var(--mw-text-2)" }}>
+                                <span>{registerDraft.unit === "CREDIT" ? "Crédito exec. (R$/op)" : "Débito exec. (R$/op)"}</span>
+                                <input
+                                    type="text"
+                                    className="mw-mono"
+                                    value={registerDraft.execPriceStr}
+                                    onChange={(e) => setRegisterDraft((d) => ({ ...d, execPriceStr: e.target.value }))}
+                                    style={{
+                                        height: 30,
+                                        padding: "0 8px",
+                                        borderRadius: 6,
+                                        border: "1px solid var(--mw-hairline)",
+                                        background: "var(--mw-chrome)",
+                                        color: "var(--mw-text-1)",
+                                        fontSize: 12,
+                                    }}
+                                />
+                            </label>
+                        </div>
+
+                        <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11.5, color: "var(--mw-text-2)" }}>
+                            <span>Observação (opcional)</span>
+                            <input
+                                type="text"
+                                placeholder="Ex.: executado no book XP via robô / trava manual"
+                                value={registerDraft.notes}
+                                onChange={(e) => setRegisterDraft((d) => ({ ...d, notes: e.target.value }))}
+                                style={{
+                                    height: 30,
+                                    padding: "0 8px",
+                                    borderRadius: 6,
+                                    border: "1px solid var(--mw-hairline)",
+                                    background: "var(--mw-chrome)",
+                                    color: "var(--mw-text-1)",
+                                    fontSize: 12,
+                                }}
+                            />
+                        </label>
+
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", paddingTop: 4 }}>
+                            <span className="mw-mono" style={{ fontSize: 11, color: "var(--mw-text-3)" }}>
+                                Book ref. R$ {fmtBrl(registerDraft.net)}/op · Mid R$ {fmtBrl(registerDraft.netMid ?? registerDraft.net)}/op
+                            </span>
+                            <div style={{ display: "inline-flex", gap: 8 }}>
+                                <button type="button" className="mw-btn mw-btn-secondary" onClick={() => setRegisterDraft(null)}>
+                                    Cancelar
+                                </button>
+                                <button
+                                    type="button"
+                                    className="mw-btn mw-btn-secondary"
+                                    style={{ color: "#4cc38a", borderColor: "rgba(76, 195, 138, 0.45)" }}
+                                    onClick={handleConfirmRegister}
+                                >
+                                    Congelar no Diário ({registerDraft.mode})
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
         </div>
     );
 }

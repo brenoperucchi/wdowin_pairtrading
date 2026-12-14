@@ -41,6 +41,7 @@ GET_OK_5178 = {
     "/api/options-strategy-radar/screener",
     "/api/options-strategy-radar/quotes",
     "/api/options-strategy-radar/win-context",
+    "/api/options-strategy-radar/journal",
 }
 GET_OK_5176 = GET_OK_5178 | {
     "/api/v2/regime",
@@ -54,12 +55,21 @@ MAX_BODY = 2 * 1024 * 1024
 TTL = {
     "/api/compass/m1_series": 20.0,
     "/api/history": 30.0,
+    "/api/eod-walls-audit": 300.0,
     "/api/options-strategy-radar/analyze": 45.0,
-    "/api/options-strategy-radar/screener": 180.0,
+    "/api/options-strategy-radar/screener": 300.0,
     "/api/options-strategy-radar/quotes": 15.0,
-    "/api/options-strategy-radar/win-context": 60.0,
+    "/api/options-strategy-radar/win-context": 120.0,
+    "/api/options-strategy-radar/journal": 15.0,
 }   # demais: 3 s (etapa1 full no modo 5176: 15 s)
-_cache, _locks, _glock = {}, {}, threading.Lock()
+MAX_STALE = {
+    "/api/eod-walls-audit": 3600.0,
+    "/api/options-strategy-radar/analyze": 3600.0,
+    "/api/options-strategy-radar/screener": 3600.0,
+    "/api/options-strategy-radar/win-context": 3600.0,
+}
+DEFAULT_MAX_STALE = 600.0
+_cache, _locks, _refreshing, _glock = {}, {}, set(), threading.Lock()
 MODE = "5178"
 DIST = os.path.join(ROOT, "regime-dashboard", "dist-publico")
 GET_OK = set(GET_OK_5178)
@@ -137,7 +147,11 @@ def _safe_query(path: str, query: str) -> str:
         if len(raw_exp) == 10 and all(c.isdigit() or c == "-" for c in raw_exp):
             clean["expiry"] = raw_exp
         return urlencode(clean)
-    if path in ("/api/options-strategy-radar/screener", "/api/options-strategy-radar/win-context"):
+    if path in (
+        "/api/options-strategy-radar/screener",
+        "/api/options-strategy-radar/win-context",
+        "/api/options-strategy-radar/journal",
+    ):
         return ""
     if path == "/api/options-strategy-radar/quotes":
         raw_tks = qs.get("tickers", [""])[0] or ""
@@ -161,21 +175,13 @@ def _fetch(url, data=None, timeout=90):
         return r.status, r.headers.get("Content-Type", "application/json"), r.read()
 
 
-def cached_get(path, query):
-    safe_q = _safe_query(path, query)
-    key = path + ("?" + safe_q if safe_q else "")
-    ttl = TTL.get(path, 3.0)
-    if MODE == "5176" and path == "/api/compass/etapa1" and "lite=1" not in safe_q:
-        ttl = 15.0
-    with _glock:
-        lock = _locks.setdefault(key, threading.Lock())
-        hit = _cache.get(key)
-    if hit and time.time() - hit[0] < ttl:
-        return hit[1]
+def _fetch_and_store(path, key, lock, ttl=None):
     with lock:                                   # um único pedido ao backend por chave
-        hit = _cache.get(key)
-        if hit and time.time() - hit[0] < ttl:
-            return hit[1]
+        if ttl is not None:
+            with _glock:
+                hit = _cache.get(key)
+            if hit and (time.time() - hit[0] < ttl):
+                return hit[1]
         status, ctype, body = _fetch(BACKEND + key)
         if path == "/api/compass/etapa1" and status == 200:
             body = _sanitize_etapa1_5176(body) if MODE == "5176" else _sanitize_etapa1(body)
@@ -186,6 +192,38 @@ def cached_get(path, query):
                 for k in sorted(_cache, key=lambda k: _cache[k][0])[:250]:
                     _cache.pop(k, None)
         return res
+
+
+def _bg_refresh(path, key, lock):
+    try:
+        _fetch_and_store(path, key, lock)
+    except Exception:
+        pass
+    finally:
+        with _glock:
+            _refreshing.discard(key)
+
+
+def cached_get(path, query):
+    safe_q = _safe_query(path, query)
+    key = path + ("?" + safe_q if safe_q else "")
+    ttl = TTL.get(path, 3.0)
+    if MODE == "5176" and path == "/api/compass/etapa1" and "lite=1" not in safe_q:
+        ttl = 15.0
+    max_stale = MAX_STALE.get(path, DEFAULT_MAX_STALE)
+    now = time.time()
+    with _glock:
+        lock = _locks.setdefault(key, threading.Lock())
+        hit = _cache.get(key)
+    if hit and (now - hit[0] < ttl):
+        return hit[1]
+    if hit and hit[1][0] == 200 and (now - hit[0] < max_stale):
+        with _glock:
+            if key not in _refreshing:
+                _refreshing.add(key)
+                threading.Thread(target=_bg_refresh, args=(path, key, lock), daemon=True).start()
+        return hit[1]
+    return _fetch_and_store(path, key, lock, ttl=ttl)
 
 
 class H(BaseHTTPRequestHandler):
