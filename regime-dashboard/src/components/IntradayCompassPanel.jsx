@@ -6,6 +6,7 @@ import ConfluenceNarratorPanel from "./ConfluenceNarratorPanel";
 import { buildInstagramSignals, formatPtsLabel } from "../utils/instagramSignalMetrics";
 import { parseEnum, useUrlParam } from "../utils/urlState";
 import { MT5_TOP6_SET, WALLS_FLOW_6_IDS, filterSignalsForHost } from "../utils/signalFilters";
+import FlashNumber from "./FlashNumber";
 
 // Cor única das LINHAS de divergência (compra e venda, preço e fluxo). O NÚMERO da operação mantém a cor da direção
 // (verde compra, vermelho venda). Violeta não é usado em candles, paredes, fluxo nem AVWAP.
@@ -8543,9 +8544,9 @@ function SingleAssetCockpitView({ symKey, payload, manualMode = false, sessionDa
                         )}
                     </div>
                     <div style={{ display: "flex", alignItems: "baseline", flexWrap: "wrap", gap: 12 }}>
-                        <span className="mw-mono" style={{ fontSize: 28, fontWeight: 500, lineHeight: 1, letterSpacing: "-0.02em", color: "var(--mw-text-1)" }}>
+                        <FlashNumber value={lastPriceNum > 0 ? lastPriceNum : null} className="mw-mono" style={{ fontSize: 28, fontWeight: 500, lineHeight: 1, letterSpacing: "-0.02em", color: "var(--mw-text-1)" }}>
                             {lastPriceNum > 0 ? fmtNum(lastPriceNum, dec) : "—"}
-                        </span>
+                        </FlashNumber>
                         {vwapNum > 0 && (
                             <span className="mw-mono" style={{ fontSize: 13, color: "var(--mw-text-2)" }}>
                                 VWAP {fmtNum(vwapNum, dec)}
@@ -9279,9 +9280,9 @@ function IntradayCompassPanel({
                         {symKey === "WIN" ? "Índice" : "Dólar"} · {p.active_contract}
                     </span>
                     <div>
-                        <div className="mw-mono" style={{ fontSize: 20, fontWeight: 500, color: "var(--mw-text-1)", lineHeight: 1.15 }}>
+                        <FlashNumber as="div" value={Number(p.last_price) || null} className="mw-mono" style={{ fontSize: 20, fontWeight: 500, color: "var(--mw-text-1)", lineHeight: 1.15 }}>
                             {fmtNum(p.last_price, dec)}
-                        </div>
+                        </FlashNumber>
                         <div className="mw-mono" style={{ fontSize: 12, color: "var(--mw-text-3)", marginTop: 2 }}>
                             VWAP {fmtNum(p.vwap, dec)}
                         </div>

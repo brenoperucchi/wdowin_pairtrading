@@ -11,11 +11,13 @@ import LiveTradingCalendar from "./components/LiveTradingCalendar";
 import StatArbBacktest2026Panel from "./components/StatArbBacktest2026Panel";
 import StatArbLiveTradePanel from "./components/StatArbLiveTradePanel";
 import MagicWallsMark from "./components/MagicWallsMark";
+import LiveDot from "./components/LiveDot";
 import OptionsStrategyRadarPanel from "./components/OptionsStrategyRadarPanel";
 import BovaOptionsContextBar from "./components/BovaOptionsContextBar";
 import { API_BASE, COMPASS_BASE, isManualChartMode, isWallsFlowMode } from "./apiBase";
 import { authFetch, isSaasAuthEnabled } from "./utils/saasAuth";
 import { decideDay } from "./utils/storedDays";
+import { ageSeconds, SHOW_AGE_AFTER_SEC } from "./utils/flash";
 import { parseEnum, parseIsoDate, useUrlParam } from "./utils/urlState";
 import { simulateDayStatArbTradesJs, normalizeStatArbTrade } from "./utils/statArbDayTrades";
 
@@ -140,6 +142,9 @@ export default function App() {
     const [perf, setPerf] = useState(null);
     const [lastUpdate, setLastUpdate] = useState(null);
     const [flash, setFlash] = useState(false);
+    // chegada real de dado ao vivo: o contador faz a bolinha pulsar; o instante alimenta o "há N s"
+    const [compassTick, setCompassTick] = useState(0);
+    const compassAtRef = useRef(0);
     const [lastSignalId, setLastSignalId] = useState("neutro");
     const [diData, setDiData] = useState(null);
     const [realtimeIafData, setRealtimeIafData] = useState([]);
@@ -365,6 +370,8 @@ export default function App() {
                             }
                         }
                         setCompassData(json);
+                        compassAtRef.current = Date.now();
+                        setCompassTick((t) => t + 1);
                         setCompassError(null);
                     } else if (active) {
                         setCompassError("Dados do pregão indisponíveis no momento.");
@@ -844,6 +851,8 @@ export default function App() {
         ? String(compassData.updated_at).trim().slice(0, 5)
         : "";
 
+    const compassAgeSec = ageSeconds(compassAtRef.current, Date.now()); // o relógio de 1 s re-renderiza e atualiza isto
+
     const handleQuickDatePick = (dStr) => {
         setSelectedDate(dStr === todayDateStr ? "" : dStr);
     };
@@ -1127,8 +1136,8 @@ export default function App() {
                                 </>
                             ) : liveStatus === "live" ? (
                                 <>
-                                    <span style={{ display: "inline-block", width: 6, height: 6, borderRadius: "50%", background: "var(--mw-pos)" }} />
-                                    <span className="mw-mono">Ao vivo{updatedAtClock ? ` · ${updatedAtClock}` : ""}</span>
+                                    <LiveDot tick={compassTick} ageSec={compassAgeSec} />
+                                    <span className="mw-mono">Ao vivo{updatedAtClock ? ` · ${updatedAtClock}` : ""}{compassAgeSec !== null && compassAgeSec >= SHOW_AGE_AFTER_SEC ? ` · há ${compassAgeSec} s` : ""}</span>
                                 </>
                             ) : (
                                 <>

@@ -529,3 +529,18 @@ html, body, #root, .mw-app-shell {
 [data-mw-theme="light"] .mw-btn:hover:not(:disabled) {
   background-color: rgba(15, 23, 42, 0.05);
 }
+
+/* Atualização ao vivo: bolinha que pulsa a cada dado novo e número que pisca quando muda */
+.mw-livedot { position: relative; display: inline-block; width: 6px; height: 6px; flex: none; }
+.mw-livedot-core { position: absolute; inset: 0; border-radius: 50%; background: var(--mw-pos); transition: background-color 0.3s; }
+.mw-livedot[data-state="stale"] .mw-livedot-core { background: var(--mw-flip); }
+.mw-livedot-ping { position: absolute; inset: 0; border-radius: 50%; background: var(--mw-pos); animation: mw-livedot-ping 0.9s ease-out 1; }
+.mw-livedot[data-state="stale"] .mw-livedot-ping { background: var(--mw-flip); }
+@keyframes mw-livedot-ping { 0% { transform: scale(1); opacity: 0.7; } 100% { transform: scale(3.4); opacity: 0; } }
+@keyframes mw-flash-up { 0% { background-color: color-mix(in srgb, var(--mw-pos) 40%, transparent); } 100% { background-color: transparent; } }
+@keyframes mw-flash-down { 0% { background-color: color-mix(in srgb, var(--mw-neg) 40%, transparent); } 100% { background-color: transparent; } }
+.mw-flash-up { animation: mw-flash-up 0.8s ease-out 1; border-radius: 4px; }
+.mw-flash-down { animation: mw-flash-down 0.8s ease-out 1; border-radius: 4px; }
+@media (prefers-reduced-motion: reduce) {
+  .mw-livedot-ping, .mw-flash-up, .mw-flash-down { animation: none; }
+}
