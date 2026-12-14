@@ -26,6 +26,7 @@ _SENSITIVE_KEYS = {
     "access_token", "accesstoken", "asaas-access-token", "authtoken", "token", "apikey", "api_key", "authorization",
     "cpfcnpj", "cpf", "cnpj", "email", "phone", "mobilephone", "name", "customername", "address", "addressnumber",
     "postalcode", "birthdate", "holdername", "number", "ccv", "expirymonth", "expiryyear", "creditcardtoken",
+    "balance", "totalbalance",
 }
 _SAFE_HEADERS = ("content-type", "user-agent", "content-length", "x-forwarded-for", "cf-connecting-ip")
 _KEY_LIKE = re.compile(r"\$aact_[A-Za-z0-9_\-:=.$]+")

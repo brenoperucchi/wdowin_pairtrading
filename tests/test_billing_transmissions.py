@@ -144,6 +144,9 @@ class RedactTests(unittest.TestCase):
         self.assertEqual(out["a"][0], {"cpfCnpj": "***", "id": "x"})
         self.assertNotIn("aact_hmlg", out["msg"])
 
+    def test_account_balance_is_masked(self):
+        self.assertEqual(redact({"balance": 1234.5, "object": "x"}), {"balance": "***", "object": "x"})
+
     def test_safe_headers_whitelist(self):
         h = safe_headers({"content-type": "application/json", "authorization": "Bearer x", "asaas-access-token": "segredo"}, "válido")
         self.assertEqual(h, {"content-type": "application/json", "asaas-access-token": "válido"})
