@@ -49,7 +49,8 @@ export function signupBody(f, { plan, termsVersion, deviceFp, utm = {} }) {
 
 /** Mensagem do cadastro. ACCOUNT_EXISTS pede para usar "Já tenho conta" (a tela troca a aba). */
 export function signupError(code, detail) {
-    if (code === "ACCOUNT_EXISTS") return { message: "Já existe uma conta com este e-mail ou WhatsApp. Entre com a sua senha.", switchToLogin: true };
+    if (code === "ACCOUNT_EXISTS") return { message: "Já existe uma conta com este e-mail. Entre com a sua senha.", switchToLogin: true };
+    if (code === "PHONE_IN_USE") return { message: "Este WhatsApp já está vinculado a outra conta. Use outro número ou entre com o e-mail dessa conta.", switchToLogin: false };
     if (code === "RATE_LIMITED") return { message: "Muitas tentativas. Tente de novo em alguns minutos.", switchToLogin: false };
     return { message: detail || "Não foi possível criar a conta agora. Tente de novo.", switchToLogin: false };
 }

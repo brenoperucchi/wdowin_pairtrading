@@ -72,8 +72,8 @@ class SignupTests(unittest.TestCase):
         self.assertEqual(self._signup().status_code, 200)
         r = self._signup()
         self.assertEqual((r.status_code, r.json()["code"]), (409, "ACCOUNT_EXISTS"))
-        r = self._signup(email="novo@exemplo.com.br")  # mesmo WhatsApp
-        self.assertEqual((r.status_code, r.json()["code"]), (409, "ACCOUNT_EXISTS"))
+        r = self._signup(email="novo@exemplo.com.br")  # e-mail novo, mesmo WhatsApp
+        self.assertEqual((r.status_code, r.json()["code"]), (409, "PHONE_IN_USE"))
 
     def test_validations(self):
         self._app()

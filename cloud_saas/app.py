@@ -1035,14 +1035,16 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             raise ApiRuleError(400, "TERMS_REQUIRED", "É obrigatório aceitar os Termos de Uso para criar a conta.")
 
         canon_email = canonicalize_email(clean_email)
-        existing_user = (
+        email_user = (
             db.get_user_by_email(clean_email)
             or db.get_user_by_email(canon_email)
             or db.get_user_by_canonical_email(canon_email)
-            or db.get_user_by_phone(norm_phone)
         )
-        if existing_user is not None:
-            raise ApiRuleError(409, "ACCOUNT_EXISTS", "Já existe uma conta com este e-mail ou WhatsApp. Use a aba Entrar.")
+        if email_user is not None:
+            raise ApiRuleError(409, "ACCOUNT_EXISTS", "Já existe uma conta com este e-mail. Use a aba Entrar.")
+        if db.get_user_by_phone(norm_phone) is not None:
+            # Só o WhatsApp repete: o e-mail é novo, então não adianta mandar a pessoa entrar.
+            raise ApiRuleError(409, "PHONE_IN_USE", "Este WhatsApp já está vinculado a outra conta. Use outro número ou entre com o e-mail dessa conta.")
 
         ua = request.headers.get("user-agent", "")
         plan_intent = (req.plan or "").strip().lower()

@@ -39,6 +39,8 @@ test("corpo do cadastro leva plano, termos e campanha", () => {
 
 test("conta já existente manda para o login; erro desconhecido usa a mensagem do servidor", () => {
     assert.equal(signupError("ACCOUNT_EXISTS").switchToLogin, true);
+    assert.equal(signupError("PHONE_IN_USE").switchToLogin, false);
+    assert.match(signupError("PHONE_IN_USE").message, /WhatsApp/);
     assert.equal(signupError("INVALID_EMAIL", "E-mail ruim").message, "E-mail ruim");
     assert.match(signupError("X", "").message, /Não foi possível/);
 });
