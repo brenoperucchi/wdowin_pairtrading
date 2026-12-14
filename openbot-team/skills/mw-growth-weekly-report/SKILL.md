@@ -17,9 +17,9 @@ Entregar ao CEO e ao Fundador, toda sexta-feira (`17:45 BRT`), uma visão objeti
 
 ## Procedimento Passo a Passo
 1. **Consolidar Bloco 1 — Motor Orgânico (Instagram):** Nº de Reels 08h30 publicados, taxa média de salvamento, top 2 posts da semana (por salvamentos e por DMs geradas) e post de menor retenção.
-2. **Consolidar Bloco 2 — Aquisição Paga (Meta Ads):** Investimento, Hook Rate 3s, CTR, Custo por DM / Passe 7d, CPA e ROAS por funil (`TOF`, `MOF`, `BOF`).
+2. **Consolidar Bloco 2 — Aquisição Paga (Meta Ads):** Investimento, Hook Rate 3s, CTR, Custo por DM / teste 7d, CPA e ROAS por funil (`TOF`, `MOF`, `BOF`).
 3. **Consolidar Bloco 3 — Conversão DM & Recuperação:** Directs recebidos, taxa `DM → Checkout`, receita recuperada de Pix/Carrinho/Dunning, assinantes em risco (5d inativos) e Churn do período.
-4. **Consolidar Bloco 4 — Unit Economics SaaS:** MRR ativo, Net New MRR, distribuição de clientes (`Passe 7d` / `CORE` / `PRO` / `QUANT`) e `LTV / CAC`.
+4. **Consolidar Bloco 4 — Unit Economics SaaS:** MRR ativo, Net New MRR, distribuição de clientes (`teste 7d` / `Core` / `Pro` / `Quant`) e `LTV / CAC`.
 5. **Diagnosticar Top 3 Gargalos & 3 Ações da Próxima Semana:** Ex.: *"Reels de WDO tiveram 1,8× mais salvamentos que WIN → testar 2 variações no MOF"*.
 6. **Gravar em `Shared/magicwalls/analytics/YYYY-Www_growth-kpi_08-analytics.md`.**
 

@@ -21,7 +21,7 @@ Recuperar entre **25% e 35%** das vendas perdidas por atrito técnico, expiraç�
      - `T+20h`: Último toque educado antes do encerramento da sessão/condição vigente.
    - **Abandono de Checkout (Cartão / Dados preenchidos):**
      - `T+15 min`: Check-in técnico (*"Deu algum erro no cartão ou ficou alguma dúvida sobre compatibilidade com Profit/TradingView?"*).
-     - `T+2h`: Esclarecimento da principal objeção + opção de Passe 7 Dias (`R$ 29,90`) como degrau seguro.
+     - `T+2h`: Esclarecimento da principal objeção + opção do teste grátis de 7 dias como degrau seguro.
      - `T+24h` e `T+48h`: Prova real de fechamento `17h15` mostrando o que o assinante já teria enxergado naquele pregão.
 2. **Validar Compliance & Horário:** Submeter novos templates ao `02-brand-compliance`; respeitar janela `08:30–20:30 BRT`.
 3. **Registrar Fila & Conversões:** Gravar fila pronta em `Shared/magicwalls/recuperacao/YYYY-MM-DD_fila-recuperacao_07-recovery.md` aguardando aprovação de disparo.

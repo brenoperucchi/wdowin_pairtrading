@@ -41,7 +41,7 @@
 - **Quando um usuário clica em Cancelar (Save Offer inteligente):**
   1. **Diagnóstico de 1 clique:** Muito caro / Não consegui configurar / Falta de tempo para operar / Não vi valor ainda.
   2. **Oferta de Retenção por Motivo:**
-     - *Preço:* oferecer **Downgrade para MagicWalls CORE (`R$ 197/m`)** mantendo acesso às Walls e códigos Profit/TV.
+     - *Preço:* oferecer **Downgrade para o Core (R$ 99,99/mês)**, mantendo os níveis do dia e o Radar de opções. Atenção: quem era Fundador e muda de plano paga o preço da tabela do novo plano.
      - *Falta de tempo / Viagem:* oferecer **Pausa de 30 dias** sem perder histórico/condição Fundador.
      - *Configuração / Dúvida de leitura:* oferecer **15 min de call/ajuste rápido de Onboarding** + guia visual do painel `5176`.
 

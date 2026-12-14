@@ -46,15 +46,19 @@ Todos os criativos, vídeos 30s, cards de fechamento e anúncios devem replicar 
 
 ## 3. Escada de Valor & Arquitetura de Oferta
 
+> **Fonte da verdade da oferta:** a tela **Pagamentos > Planos** do admin e a página pública `/plans`. Preço, frase, itens, destaque, selo de promoção e dias de teste ficam no banco e mudam sem deploy. Este quadro é a foto de 14/12/2026: **antes de citar preço ou item em qualquer peça, confira em `/plans`**. Nunca prometa um recurso que não esteja na lista do plano.
+
 | Degrau | Nome Oficial | Preço de Referência | O que Entrega no Produto Real | Público-Alvo |
 | :--- | :--- | :--- | :--- | :--- |
 | **0 · Isca Gratuita** | **Canal Radar 08h30** | **R\$ 0** | Vídeo pré-pregão (30s) + resumo de Regime Gamma e 3 níveis principais antes da abertura + prova de fechamento 17h15. | Traders de WIN/WDO que buscam referência objetiva antes das 09h. |
-| **Tripwire (Ads)** | **Passe Degustação 7 Dias** | **R\$ 29,90** | Acesso completo ao Terminal Web por 7 dias corridos (abate no plano anual ou renova com transparência). | Leads frios vindos de Meta Ads / Reels que querem testar na prática. |
-| **1 · Entrada** | **MagicWalls CORE** | **R\$ 197/mês** (Anual R\$ 1.497) | Terminal Manual (`VITE_MANUAL_ONLY=1`): WIN + WDO tempo real com Walls, MidWalls, Canal Gauss e Fluxo Smart Money + Download diário ProfitChart (`jumba_neologica`) e TradingView (`jumba_tradingview.pine`). | Trader discricionário que opera no Profit ou TradingView. |
-| **2 · Carro-Chefe** | **MagicWalls PRO (Sniper)** | **R\$ 347–397/mês** (Anual R\$ 2.697) | Tudo do CORE + Painel Sniper `5176` (divergências `F1➔F2 / T1➔T2`, projeções `TP/SL/BE`, placar do dia) + Replay Histórico + GEX Global 14 Ativos + Alertas Telegram. | Trader ativo de WIN e WDO buscando precisão institucional. |
-| **3 · High-Ticket** | **MagicWalls QUANT / DESK** | **R\$ 797–997/mês** (Anual R\$ 5.997) | Tudo do PRO + Licenciamento dos EAs `.ex5` MT5 com trava de conta + Painel de Carteiras `5174` + Setup VPS + Call quinzenal. | Operadores capitalizados e entusiastas de execução sistemática. |
+| **Teste** | **Teste grátis de 7 dias** | **R\$ 0** (sem cartão) | Terminal com o nível do plano Core por 7 dias, ativado na página de frente (botão Testar). Os dias são configurados em Planos e podem mudar. | Quem quer ver o terminal no pregão antes de pagar. |
+| **1 · Entrada** | **Core** | **R\$ 99,99/mês** | Terminal web em tempo real para WIN e WDO (desktop e celular); níveis diários de GEX (Call Wall, Put Wall, MidWalls, FlipWall); Canal Gauss e subpainel Fluxo Smart Money com divergências em M1 e M5; Radar de opções. | Trader discricionário que quer o gráfico do dia com os níveis. |
+| **2 · Carro-Chefe** | **Pro** (destaque) | **R\$ 199,99/mês** | Tudo do Core + Cockpit, Raio-X e Stat-Arb + histórico dos dias e dos sinais. | Trader ativo de WIN e WDO que quer o terminal completo. |
+| **3 · Automação** | **Quant** | **R\$ 299,99/mês** | Tudo do Pro + licença do EA para MT5, vinculada a uma conta. | Quem quer levar os sinais ao MT5. |
 
-- **Campanha Turma Fundadores:** 50 primeiras vagas com condição vitalícia de lançamento enquanto a assinatura estiver ativa (ex.: PRO com 40% OFF).
+- **Lista de Fundadores:** os **100 primeiros assinantes** (plano pago pela Asaas; quem está só em teste não conta) **mantêm o preço de hoje enquanto a assinatura estiver ativa**. Quem cancela e volta depois paga o preço da tabela na época. É só isso: **não há desconto percentual, plano extra nem acesso extra**, então nenhuma peça pode prometer isso. O contador ao vivo está em `/plans`.
+- **Pagamento:** cartão, Pix ou boleto, pela Asaas. Teste grátis não pede cartão.
+- **Palavras de CTA para o link:** sempre com UTM (`utm_source`, `utm_medium`, `utm_campaign`) apontando para `/plans`, para medir o caminho post → cadastro → pagamento.
 
 ---
 
@@ -93,5 +97,5 @@ Todos os criativos, vídeos 30s, cards de fechamento e anúncios devem replicar 
 Nenhum agente pode, de forma autônoma sem aprovação explícita (`[APROVADO_FUNDADOR]`):
 1. Publicar diretamente no feed/Reels/Stories do Instagram oficial (o agente entrega o pacote pronto para revisão/agendamento).
 2. Alterar orçamento de campanha no Meta Ads, publicar anúncio novo ou alterar pixel/domínio.
-3. Enviar mensagens em massa por WhatsApp/E-mail ou conceder descontos acima do teto autorizado (`R$ 29,90` passe 7d ou cupom oficial da campanha vigente).
+3. Enviar mensagens em massa por WhatsApp/E-mail ou conceder descontos acima do teto autorizado (nenhum desconto fora do selo de promoção cadastrado em Planos).
 4. Alterar código de produção (`server.py`, `core/`, `gex/`, `regime-dashboard/`).

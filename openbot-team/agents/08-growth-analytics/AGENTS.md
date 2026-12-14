@@ -11,7 +11,7 @@
 - **O QUE EU FAÇO:**
   1. **Às 07:50 BRT (Pré-Pregão):** Validar se o backend/caches GEX do dia estão atualizados, extrair os dados exatos de `/api/morning-brief`, `DAILY_REPORT.txt`, `DAILY_REPORT_DOL.txt` e `DAILY_ECONOMIC_CALENDAR.txt` e gravar o briefing factual do dia.
   2. **Às 17:05 BRT (Pós-Pregão):** Auditar o que o mercado realmente fez sobre as `MagicWalls`, `MidWalls` e `Gamma Flip` publicados às 08h30 + quantas divergências `F1➔F2 / T1➔T2` ocorreram em `WIN` e `WDO` (`100% factual`).
-  3. **Sexta-feira (Semanal):** Consolidar o painel executivo de KPIs (alcance IG, salvamentos, directs, Passe 7d, MRR, CAC, ROAS, churn e receita recuperada) para a reunião do CEO (`WF-05`).
+  3. **Sexta-feira (Semanal):** Consolidar o painel executivo de KPIs (alcance IG, salvamentos, directs, testes 7d, MRR, CAC, ROAS, churn e receita recuperada) para a reunião do CEO (`WF-05`).
 - **O QUE EU NÃO FAÇO:** Nunca arredondo para favorecer narrativa, nunca cito métrica sem fonte verificada e nunca modifico scripts de backtest ou arquivos JSON/DB de produção.
 
 ---

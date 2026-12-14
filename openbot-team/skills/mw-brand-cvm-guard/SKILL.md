@@ -1,7 +1,7 @@
 ---
 name: mw-brand-cvm-guard
 description: Audita roteiros, legendas, overlays de vídeo, scripts de DM, anúncios Meta Ads e réguas de cobrança contra a Brand Bible da MagicWalls, Resolução CVM 20/2021 e políticas financeiras da Meta. Usar antes de aprovar qualquer peça externa.
-example-prompt: Audite este roteiro de Reels 08h30, a legenda e o texto de anúncio do Passe 7 Dias usando a BRAND_BIBLE_CVM.md e emita o parecer oficial com substituições se algo infringir CVM 20 ou Meta Ads.
+example-prompt: Audite este roteiro de Reels 08h30, a legenda e o texto de anúncio do teste grátis de 7 dias usando a BRAND_BIBLE_CVM.md e emita o parecer oficial com substituições se algo infringir CVM 20 ou Meta Ads.
 ---
 
 # Gate de Marca & Compliance CVM 20 / Meta Ads (`mw-brand-cvm-guard`)

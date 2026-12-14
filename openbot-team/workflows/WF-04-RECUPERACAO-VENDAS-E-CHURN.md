@@ -21,7 +21,7 @@ Estancar vazamentos de receita em todo o ciclo de vida do cliente MagicWalls: re
 
 ### Régua 2 — Abandono de Checkout / Link Enviado no Direct
 - **`T + 15 min`:** Check-in consultivo (*"Aconteceu algum erro no cartão ou ficou alguma dúvida sobre Profit/TradingView?"*).
-- **`T + 2 horas`:** Envio do comparativo enxuto `CORE vs PRO` ou convite para iniciar pelo **Passe 7 Dias (`R$ 29,90`)**.
+- **`T + 2 horas`:** Envio do comparativo enxuto `CORE vs PRO` ou convite para iniciar pelo **teste grátis de 7 dias**.
 - **`T + 24 horas`:** Prova real do fechamento `17h15` do pregão mais recente.
 
 ### Régua 3 — Dunning (Falha de Renovação / Cartão Vencido)
@@ -39,7 +39,7 @@ Estancar vazamentos de receita em todo o ciclo de vida do cliente MagicWalls: re
 ### Régua 5 — Resgate de Inativos (`5 pregões`) & Save Offer
 - **5 pregões sem login:** Mensagem pessoal oferecendo ajuda técnica de 5 minutos para destravar uso.
 - **Pedido de cancelamento:**
-  - Motivo Preço → **Downgrade PRO → CORE (`R$ 197/m`)**.
+  - Motivo Preço → **Downgrade Pro → Core (R$ 99,99/mês)**.
   - Motivo Tempo/Viagem → **Pausa de 30 dias** mantendo histórico.
   - Motivo Dúvida → **Call rápida 15 min de setup**.
   - Pedido dentro de `<= 7 dias` (CDC Art. 49) → **Reembolso imediato e cordial sem atrito**.

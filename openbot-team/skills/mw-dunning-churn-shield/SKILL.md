@@ -27,7 +27,7 @@ Manter o **churn mensal abaixo de 8%** atacando os dois maiores ralos do SaaS no
 3. **Resgate de Risco Silencioso (`5 pregões` sem login):**
    - Mensagem pessoal: *"Notei que você não abriu o terminal MagicWalls nos últimos pregões — travou em alguma configuração ou prefere ajustar o formato de leitura?"*.
 4. **Save Offer Inteligente (Ao pedir cancelamento):**
-   - Oferecer **Downgrade PRO → CORE (`R$ 197/m`)** por motivo financeiro, **Pausa de 30 dias** por falta de tempo, ou **Sessão de Setup 15 min** por dificuldade técnica. Se insistir em cancelar dentro dos 7 dias (CDC), reembolsar imediatamente sem atrito.
+   - Oferecer **Downgrade Pro → Core (R$ 99,99/mês)** por motivo financeiro, **Pausa de 30 dias** por falta de tempo, ou **Sessão de Setup 15 min** por dificuldade técnica. Se insistir em cancelar dentro dos 7 dias (CDC), reembolsar imediatamente sem atrito.
 
 ## Guardrails e Restrições
 - Nunca dificultar cancelamento nem cobrar após pedido de reembolso válido dentro de 7 dias.

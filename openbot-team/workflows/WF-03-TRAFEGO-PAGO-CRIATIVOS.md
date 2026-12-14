@@ -1,7 +1,7 @@
 # WF-03 — Tráfego Pago & Esteira de Criativos (Instagram / Meta Ads)
 
 ## 1. Objetivo
-Transformar os melhores conteúdos orgânicos do Instagram em máquinas pagas de aquisição de leads qualificados, **Passe 7 Dias (`R$ 29,90`)** e assinaturas **CORE / PRO**, mantendo `LTV/CAC >= 4x` e zero bloqueios de conta na Meta.
+Transformar os melhores conteúdos orgânicos do Instagram em máquinas pagas de aquisição de leads qualificados, **teste grátis de 7 dias** e assinaturas **CORE / PRO**, mantendo `LTV/CAC >= 4x` e zero bloqueios de conta na Meta.
 
 ## 2. Gatilho & Agenda
 - **Ciclo de Análise & Otimização:** **Segundas e Quintas às 10:00 BRT** (leitura de 72h).
@@ -16,7 +16,7 @@ Transformar os melhores conteúdos orgânicos do Instagram em máquinas pagas de
 flowchart LR
     ORG["Orgânico IG (WF-01/02)<br/>Posts com >= 2x Saves"] --> SEL["05-Traffic<br/>Promove a Dark Post / Ads"]
     SEL --> C1["TOF · Alcance & Perfil IG<br/>Vídeos Antes×Depois"]
-    C1 --> C2["MOF · Click-to-DM / Passe 7d<br/>Palavra 'MAPA' ou R$ 29,90"]
+    C1 --> C2["MOF · Click-to-DM / Teste 7d<br/>Palavra 'MAPA' ou botão Testar"]
     C2 --> C3["BOF · Remarketing 7d/30d<br/>Demo 5176 + Turma Fundadores"]
     C3 --> BUY["Checkout / Direct"]
 ```

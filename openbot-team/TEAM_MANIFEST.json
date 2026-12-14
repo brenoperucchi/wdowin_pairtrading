@@ -122,7 +122,7 @@
       "name": "Gestor de Tráfego MagicWalls",
       "role": "Gestor de Tráfego Pago (Meta Ads & YouTube Ads)",
       "reports_to": "01-ceo-magicwalls",
-      "description": "Gerencia o flywheel Orgânico -> Pago no Meta Ads (TOF, MOF Click-to-DM / Passe 7 Dias, BOF Remarketing), aplica regras rígidas de corte/escala e solicita variações de hooks ao Editor.",
+      "description": "Gerencia o flywheel Orgânico -> Pago no Meta Ads (TOF, MOF Click-to-DM / Teste 7 Dias, BOF Remarketing), aplica regras rígidas de corte/escala e solicita variações de hooks ao Editor.",
       "agents_md_path": "agents/05-traffic-manager/AGENTS.md",
       "skills": [
         "mw-meta-ads-manager",
@@ -145,7 +145,7 @@
       "name": "Social & DM Closer MagicWalls",
       "role": "Social Media, Engajamento Stories/Comentários & Closer de Direct IG",
       "reports_to": "03-instagram-content-head",
-      "description": "Opera fluxos Comment-to-DM, sequências interativas de Stories, qualificação consultiva em 4 perguntas (CORE vs PRO vs QUANT vs Passe 7d) e repasse de links não pagos para Recuperação.",
+      "description": "Opera fluxos Comment-to-DM, sequências interativas de Stories, qualificação consultiva em 4 perguntas (Core vs Pro vs Quant vs teste 7d) e repasse de links não pagos para Recuperação.",
       "agents_md_path": "agents/06-social-dm-closer/AGENTS.md",
       "skills": [
         "mw-ig-dm-conversion",

@@ -13,7 +13,7 @@ Fechar a semana com clareza absoluta de CEO digital: medir o que gerou seguidore
 
 1. **`17:40` — Coleta Departamental:**
    - `03-content` + `06-social`: Top 2 posts da semana, taxa média de salvamento, volume de DMs e Top 5 objeções.
-   - `05-traffic`: Gasto semanal, Hook Rate médio, CTR, CPA do Passe 7d / PRO e anúncios para pausar/escalar.
+   - `05-traffic`: Gasto semanal, Hook Rate médio, CTR, CPA do teste 7d / Pro e anúncios para pausar/escalar.
    - `07-recovery`: Total recuperado (Pix + Carrinho + Dunning), nº de inativos em 5d e taxa de Churn semanal.
 2. **`17:50` — Consolidação (`08-growth-analytics`):**
    - Gera `Shared/magicwalls/analytics/YYYY-Www_growth-kpi_08-analytics.md` separando rigorosamente dados verificados de campos pendentes do Fundador.

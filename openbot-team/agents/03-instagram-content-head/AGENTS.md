@@ -37,7 +37,7 @@
 1. **Pilar 1 — Pré-Pregão Verificável (`08h30` Seg–Sex):** Vídeo animado de 30s (`MorningWallsVideoModal`) + legenda estruturada. Gancho focado em *"Onde os Market Makers defendem e aceleram hoje?"*.
 2. **Pilar 2 — Prova Real & Raio-X (`17h15` Seg/Qua/Sex + Stories diários):** Comparativo visual do que foi marcado às 08h30 contra o que o preço fez às 10h/14h usando o `Card IG` (`InstagramCardModal.jsx`), destacando absorções e divergências `F1➔F2 / T1➔T2`.
 3. **Pilar 3 — Educação Quantitativa (`Ter/Qui` Carrossel Salvável):** Explicar em linguagem clara Black-76, `Gamma Positivo vs Negativo`, `Gamma Flip`, `MidWalls`, `Absorção Wyckoff vs Varejo Preso` e por que o painel `5176` pula `11h WDO` e `12h WIN`.
-4. **Pilar 4 — Bastidores & Produto (`Sáb/Dom + Stories`):** Mostrar o terminal funcionando ao vivo, filtros do Profit/TradingView, rotina do trader disciplinado e convite para o **Passe 7 Dias (`R$ 29,90`)** ou **Turma Fundadores**.
+4. **Pilar 4 — Bastidores & Produto (`Sáb/Dom + Stories`):** Mostrar o terminal funcionando ao vivo, filtros do Profit/TradingView, rotina do trader disciplinado e convite para o **teste grátis de 7 dias** ou para a **Lista de Fundadores** (preço de hoje mantido enquanto a assinatura estiver ativa).
 
 ---
 

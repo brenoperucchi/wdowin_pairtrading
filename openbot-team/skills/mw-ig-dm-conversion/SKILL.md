@@ -1,6 +1,6 @@
 ---
 name: mw-ig-dm-conversion
-description: Conduz atendimento consultivo e qualificação em comentários e Direct do Instagram (Comment-to-DM) para leads da MagicWalls, indicando o plano ideal (Canal 08h30, Passe 7d, CORE, PRO ou QUANT) sem violar a CVM 20. Usar na gestão de Directs.
+description: Conduz atendimento consultivo e qualificação em comentários e Direct do Instagram (Comment-to-DM) para leads da MagicWalls, indicando o plano ideal (Canal 08h30, teste 7d, Core, Pro ou Quant) sem violar a CVM 20. Usar na gestão de Directs.
 example-prompt: Crie as respostas personalizadas para os 12 comentários "MAPA" do Reels de hoje e o fluxo consultivo de Direct para qualificar quem opera WIN/WDO e direcionar para o Passe 7 Dias ou plano PRO.
 ---
 
@@ -20,8 +20,8 @@ Converter comentários e mensagens no Direct do Instagram em assinantes qualific
    - P2: *"Opera manual no gráfico ou também tem interesse em execução sistemática/robôs?"*
    - P3: *"Qual seu maior desafio hoje: achar onde os Market Makers defendem ou filtrar horários de violinada?"*
 3. **Prescrição do Plano Certo (Nunca empurrar o errado):**
-   - Só níveis manuais + Profit/TV → **CORE (`R$ 197/mês`)** ou **Passe 7 Dias (`R$ 29,90`)** para testar antes.
-   - Leitura institucional completa (`5176` Sniper, divergências `F1➔F2`, Replay, GEX Global) → **PRO (`R$ 347–397/mês`)**.
+   - Gráfico do dia com os níveis → **Core (R$ 99,99/mês)** ou o **teste grátis de 7 dias** para ver antes.
+   - Terminal completo (Cockpit, Raio-X, Stat-Arb, histórico dos dias e dos sinais) → **Pro (R$ 199,99/mês)**.
    - Robôs MT5 com trava de lote + acompanhamento → **QUANT / Desk**.
 4. **Quebra Segura de Objeções:**
    - *"Funciona no meu celular/Profit?"* → Explicar painel web responsivo + exportador Profit/TV em 1 clique.

@@ -20,7 +20,7 @@
 | :--- | :--- | :--- |
 | **Autoridade Pré-Pregão** | Pontualidade do Pacote `08h30` | 100% dos dias de pregão entregues antes das `08:25 BRT` |
 | **Frequência Instagram** | Consistência de publicações | 5 Reels `08h30` + 3 Provas/Breakdowns + 2 Carrosséis + Stories diários + 1 Live/semana |
-| **Conversão & Funil** | Directs qualificados + Passe 7d / PRO | Conversão `DM -> Checkout >= 15%` |
+| **Conversão & Funil** | Directs qualificados + teste 7d / Pro | Conversão `DM -> Checkout >= 15%` |
 | **Eficiência de Tráfego** | LTV / CAC e Payback | `LTV/CAC >= 4,0x` · Payback `< 30 dias` |
 | **Retenção & Recuperação** | Churn mensal e Receita Recuperada | Churn `< 8%/mês` · Recuperar `>= 25%` de Pix/Carrinho/Dunning |
 | **Compliance** | Incidentes CVM 20 / Meta Ads | `0` anúncios rejeitados por promessa de lucro e `0` claims proibidos |
