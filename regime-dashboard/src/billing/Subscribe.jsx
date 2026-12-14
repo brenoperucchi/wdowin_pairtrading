@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { API_BASE } from "../apiBase";
 import { appBasePath } from "../routes";
 import { clearStoredAuth, getDeviceFingerprint, getStoredAuth, setStoredAuth } from "../utils/saasAuth";
-import BillingShell from "./BillingShell";
+import PortalShell from "../portal/PortalShell";
 import { cardStyle } from "./billingStyles";
 import { TEXT } from "./billingText";
 import {
@@ -227,7 +227,8 @@ export default function Subscribe() {
     }, [plan, step]);
 
     return (
-        <BillingShell testId="wizard" title="Assinar o Magic Walls">
+        <PortalShell active="plans" maxWidth={560}>
+            <h1 data-testid="wizard" style={{ margin: "0 0 16px", fontSize: 24, fontWeight: 500 }}>Assinar o Magic Walls</h1>
             {!plans && <p style={{ color: "var(--mw-text-3)" }}>{TEXT.loading}</p>}
             {plans && !plan && (
                 <div data-testid="wizard-no-plan" style={{ ...cardStyle, display: "grid", gap: 10 }}>
@@ -252,6 +253,6 @@ export default function Subscribe() {
                     )}
                 </div>
             )}
-        </BillingShell>
+        </PortalShell>
     );
 }

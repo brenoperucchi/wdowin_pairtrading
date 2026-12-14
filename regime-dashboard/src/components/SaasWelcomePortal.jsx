@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import MagicWallsMark from "./MagicWallsMark";
 import PortalPlansCard from "./PortalPlansCard";
-import { appBasePath } from "../routes";
+import { appBasePath, routeKeyFromPathname } from "../routes";
+import { LearnCards, LearnIndex, LearnSidebar } from "../portal/LearnParts";
+import { learnView } from "../portal/learnTopics";
 import { SIGNAL_RULES } from "../utils/instagramSignalMetrics";
 
 const PROTECT_LABEL = `≥${SIGNAL_RULES.WIN.protectPts} / ≥${SIGNAL_RULES.WDO.protectPts} pts`;
@@ -498,14 +500,16 @@ export default function SaasWelcomePortal({
     );
     const urlMeta = useMemo(() => {
         if (typeof window === "undefined") {
-            return { openTrial: false, invite: "", utm_source: "", utm_medium: "", utm_campaign: "", ref: "" };
+            return { openTrial: false, openLogin: false, invite: "", utm_source: "", utm_medium: "", utm_campaign: "", ref: "" };
         }
         try {
             const p = new URLSearchParams(window.location.search || "");
             const invite = (p.get("invite") || "").trim().toUpperCase();
             const openTrial = p.get("trial") === "1" || Boolean(invite);
+            const openLogin = p.get("login") === "1";
             return {
                 openTrial,
+                openLogin,
                 invite,
                 utm_source: (p.get("utm_source") || "").trim(),
                 utm_medium: (p.get("utm_medium") || "").trim(),
@@ -513,7 +517,7 @@ export default function SaasWelcomePortal({
                 ref: (p.get("ref") || "").trim(),
             };
         } catch {
-            return { openTrial: false, invite: "", utm_source: "", utm_medium: "", utm_campaign: "", ref: "" };
+            return { openTrial: false, openLogin: false, invite: "", utm_source: "", utm_medium: "", utm_campaign: "", ref: "" };
         }
     }, []);
 
@@ -539,7 +543,9 @@ export default function SaasWelcomePortal({
     const [wlSuccess, setWlSuccess] = useState(false);
 
     const loginCardRef = useRef(null);
-    const [accessOpen, setAccessOpen] = useState(() => urlMeta.openTrial);
+    // "" = home; "index" = /learn; ou a chave do tópico (/learn/<tópico>): cada tópico é uma página com sidebar.
+    const view = learnView(routeKeyFromPathname(typeof window !== "undefined" ? window.location.pathname : "/"));
+    const [accessOpen, setAccessOpen] = useState(() => urlMeta.openTrial || urlMeta.openLogin);
     const trialNameRef = useRef(null);
 
     const [regimeMode, setRegimeMode] = useState("positive");
@@ -1596,6 +1602,17 @@ export default function SaasWelcomePortal({
                     min-width: 0;
                     max-width: 100%;
                 }
+                .mw-learn-grid { display: grid !important; grid-template-columns: 220px minmax(0, 1fr); gap: 32px !important; align-items: start; }
+                .mw-learn-side { position: sticky; top: 80px; display: flex; flex-direction: column; gap: 2px; }
+                .mw-learn-side-link { padding: 8px 12px; border-radius: 8px; font-size: 13.5px; color: #a3a9b8; text-decoration: none; border: 1px solid transparent; }
+                .mw-learn-side-link:hover { color: #eef0f5; background: rgba(238, 240, 245, 0.04); }
+                .mw-learn-side-link[aria-current="page"] { color: #eef0f5; background: #131720; border-color: rgba(238, 240, 245, 0.1); }
+                .mw-learn-side-cta { margin-top: 10px; color: #7dd3fc; }
+                @media (max-width: 960px) {
+                    .mw-learn-grid { grid-template-columns: minmax(0, 1fr); gap: 16px !important; }
+                    .mw-learn-side { position: static; flex-direction: row; overflow-x: auto; gap: 6px; padding-bottom: 4px; }
+                    .mw-learn-side-link { white-space: nowrap; }
+                }
                 .mw-nav-links {
                     display: flex;
                     align-items: center;
@@ -2015,13 +2032,8 @@ export default function SaasWelcomePortal({
                     </div>
 
                     <nav className="mw-nav-links" aria-label="Navegação técnica">
-                        <a href="#regimes-gex" className="mw-p-nav-link">Regimes GEX</a>
-                        <a href="#resultados-30d" className="mw-p-nav-link">30 pregões</a>
-                        <a href="#dias-reais" className="mw-p-nav-link">Dias reais</a>
-                        <a href="#como-funciona" className="mw-p-nav-link">Como funciona</a>
-                        <a href="#o-que-inclui" className="mw-p-nav-link">O que inclui</a>
+                        <a href={`${appBasePath()}/learn`} className="mw-p-nav-link" aria-current={view !== "" ? "page" : undefined} data-testid="portal-nav-learn">Conheça</a>
                         <a href={`${appBasePath()}/plans`} className="mw-p-nav-link" data-testid="portal-nav-plans">Planos</a>
-                        <a href="#faq" className="mw-p-nav-link">FAQ</a>
                     </nav>
 
                     <div style={{ display: "flex", alignItems: "center", gap: 12, flexShrink: 0 }}>
@@ -2078,7 +2090,7 @@ export default function SaasWelcomePortal({
 
             {/* Conteúdo Principal */}
             <main
-                className="mw-portal-main"
+                className={view !== "" ? "mw-portal-main mw-learn-grid" : "mw-portal-main"}
                 style={{
                     flex: 1,
                     maxWidth: 1200,
@@ -2091,6 +2103,7 @@ export default function SaasWelcomePortal({
                 }}
             >
                 {/* Faixa 1: Hero Editorial Aberto + Card de Autenticação */}
+                {view === "" && (
                 <section className="mw-portal-hero">
                     <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
                         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
@@ -2145,8 +2158,14 @@ export default function SaasWelcomePortal({
                         onLogin={openLogin}
                     />
                 </section>
+                )}
+
+                {view === "" && <LearnCards />}
+                {view !== "" && <LearnSidebar view={view} />}
+                {view === "index" && <LearnIndex />}
 
                 {/* Faixa 2: Momento #1 — Anatomia Interativa GEX + Fluxo e Divergências */}
+                {view === "gex-regimes" && (
                 <section
                     id="regimes-gex"
                     ref={anatomyRef}
@@ -2663,8 +2682,10 @@ export default function SaasWelcomePortal({
                         </div>
                     </div>
                 </section>
+                )}
 
                 {/* Faixa 2.5: Resumo Acumulado — Últimos 30 Pregões */}
+                {view === "recent-sessions" && (
                 <section
                     id="resultados-30d"
                     ref={statsRef}
@@ -2895,8 +2916,10 @@ export default function SaasWelcomePortal({
                         <span style={{ fontFamily: FONT_MONO }}>Resultados históricos não garantem retornos futuros (CVM 20).</span>
                     </div>
                 </section>
+                )}
 
                 {/* Faixa 3: Momento #2 — Prints de Dias Reais (Destaque Assimétrico + Par) */}
+                {view === "real-days" && (
                 <section id="dias-reais" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
                     <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
                         <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
@@ -3044,8 +3067,10 @@ export default function SaasWelcomePortal({
                         ))}
                     </div>
                 </section>
+                )}
 
                 {/* Faixa 4: Arquitetura Analítica em 3 Camadas (Layout Editorial sem Caixas Repetidas) */}
+                {view === "how-it-works" && (
                 <section id="como-funciona" style={{ display: "flex", flexDirection: "column", gap: 24 }}>
                     <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                         <h2 style={{ margin: 0, fontSize: 22, fontWeight: 500, color: "#eef0f5", letterSpacing: "-0.015em" }}>
@@ -3081,8 +3106,10 @@ export default function SaasWelcomePortal({
                         ))}
                     </div>
                 </section>
+                )}
 
                 {/* Faixa 5: Produto Único — O que está incluído */}
+                {view === "whats-included" && (
                 <section
                     id="o-que-inclui"
                     className="mw-section-card"
@@ -3165,8 +3192,10 @@ export default function SaasWelcomePortal({
                         </div>
                     </div>
                 </section>
+                )}
 
                 {/* Faixa 6: Perguntas Frequentes (Accordion Único Dividido por Hairlines) */}
+                {view === "faq" && (
                 <section id="faq" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
                     <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                         <h2 style={{ margin: 0, fontSize: 22, fontWeight: 500, color: "#eef0f5", letterSpacing: "-0.015em" }}>
@@ -3223,6 +3252,7 @@ export default function SaasWelcomePortal({
                         })}
                     </div>
                 </section>
+                )}
             </main>
 
             {/* Lightbox de Ampliação de Print Real */}

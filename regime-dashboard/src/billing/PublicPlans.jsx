@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { API_BASE } from "../apiBase";
 import { appBasePath } from "../routes";
+import PortalShell from "../portal/PortalShell";
 import { DISCLAIMER, buildPlanCards, founderState, subscribeHref } from "./publicPlansLogic";
 
 // Página pública de planos (/plans). Abre sem login. Preço e contador vêm de /api/v1/public/plans:
@@ -69,8 +70,8 @@ export default function PublicPlans() {
 
     const cards = data ? buildPlanCards(data.plans) : [];
     return (
-        <main style={{ minHeight: "100vh", background: "var(--mw-bg)", color: "var(--mw-text-1)", padding: "32px 16px" }}>
-            <div style={{ maxWidth: 1000, margin: "0 auto", display: "grid", gap: 20 }}>
+        <PortalShell active="plans">
+            <div style={{ display: "grid", gap: 20 }}>
                 <header style={{ display: "grid", gap: 6 }}>
                     <h1 style={{ margin: 0, fontSize: 30 }}>Planos Magic Walls</h1>
                     <p style={{ margin: 0, color: "var(--mw-text-2)", fontSize: 15 }}>
@@ -91,9 +92,9 @@ export default function PublicPlans() {
 
                 <footer style={{ display: "grid", gap: 8, fontSize: 12, color: "var(--mw-text-3)" }}>
                     <span>{DISCLAIMER}</span>
-                    <span>Já tem conta? <a href={`${appBasePath()}/`} style={{ color: "var(--mw-accent)" }}>Entrar</a></span>
+                    <span>Já tem conta? <a href={`${appBasePath()}/?login=1`} style={{ color: "var(--mw-accent)" }}>Entrar</a></span>
                 </footer>
             </div>
-        </main>
+        </PortalShell>
     );
 }
