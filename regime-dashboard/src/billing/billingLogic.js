@@ -71,13 +71,14 @@ export function errorMessage(code, detail) {
 export function canSubmitCheckout({ plan, method, document, submitting }) {
     if (submitting || !plan || !plan.available || !method) return false;
     if (methodNeedsDocument(method) && !isValidDocument(document)) return false;
+    if (method === "card" && onlyDigits(document) && !isValidDocument(document)) return false; // opcional, mas se vier tem de valer
     return true;
 }
 
-/** Corpo do POST /api/v1/billing/checkout. O documento só segue no Pix e no boleto. */
+/** Corpo do POST /api/v1/billing/checkout. Pix e boleto exigem o documento; no cartão ele é opcional e só pré-preenche a página da Asaas. */
 export function buildCheckoutBody({ plan, method, document }) {
     const body = { plan: plan.key, method };
-    if (methodNeedsDocument(method)) body.cpf_cnpj = onlyDigits(document);
+    if (methodNeedsDocument(method) || (method === "card" && isValidDocument(document))) body.cpf_cnpj = onlyDigits(document);
     return body;
 }
 

@@ -41,11 +41,13 @@ def _phone_digits(raw: str) -> str:
     return d[2:] if d.startswith("55") and len(d) > 11 else d
 
 
-def build_card_checkout_body(user: dict[str, Any], plan: Plan, app_base_url: str, today: date) -> dict[str, Any]:
+def build_card_checkout_body(
+    user: dict[str, Any], plan: Plan, app_base_url: str, today: date, document: str = ""
+) -> dict[str, Any]:
     base = app_base_url.rstrip("/")
-    # Sem `customerData` de propósito: no sandbox a Asaas recusa o pré-preenchimento parcial ("cpfCnpj deve ser
-    # informado") e não queremos o CPF/CNPJ do nosso lado. A página dela pede nome, e-mail, CPF/CNPJ e celular.
-    return {
+    # `customerData` só vai completo: no sandbox a Asaas recusa o pré-preenchimento parcial ("cpfCnpj deve ser
+    # informado"). Sem CPF/CNPJ informado, a página dela pede nome, e-mail, CPF/CNPJ e celular.
+    body = {
         "billingTypes": ["CREDIT_CARD"],
         "chargeTypes": ["RECURRENT"],
         "minutesToExpire": CARD_CHECKOUT_MINUTES,
@@ -58,6 +60,13 @@ def build_card_checkout_body(user: dict[str, Any], plan: Plan, app_base_url: str
         "items": [{"name": f"Magic Walls {plan.name}"[:30], "description": "Assinatura", "quantity": 1, "value": plan.value}],
         "subscription": {"cycle": plan.cycle, "nextDueDate": f"{today.isoformat()} 23:59:59"},
     }
+    if document:
+        data = {"name": user.get("full_name") or user["email"], "email": user["email"], "cpfCnpj": document}
+        phone = _phone_digits(user.get("phone") or "")
+        if phone:
+            data["phone"] = phone
+        body["customerData"] = data
+    return body
 
 
 def start_checkout(
@@ -76,7 +85,14 @@ def start_checkout(
     reference = make_external_reference(user["id"], plan.key)
     try:
         if method == "card":
-            checkout = client.create_checkout(build_card_checkout_body(user, plan, app_base_url, today))
+            document = normalize_cpf_cnpj(cpf_cnpj)  # opcional no cartão: só serve para pré-preencher a página da Asaas
+            try:
+                checkout = client.create_checkout(build_card_checkout_body(user, plan, app_base_url, today, document))
+            except AsaasValidationError:
+                if not document:
+                    raise
+                # A Asaas recusou o pré-preenchimento: segue sem ele, a página dela pede os dados.
+                checkout = client.create_checkout(build_card_checkout_body(user, plan, app_base_url, today))
             link = checkout.get("link") if isinstance(checkout, dict) else None
             if not link:
                 raise CheckoutError(502, "BILLING_PROVIDER_ERROR", "Resposta inesperada do provedor de pagamento. Tente de novo.")

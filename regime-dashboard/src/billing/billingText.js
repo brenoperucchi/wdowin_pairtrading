@@ -16,6 +16,7 @@ export const TEXT = {
     },
     documentLabel: "CPF ou CNPJ",
     documentHelp: "Exigido pela Asaas para Pix e boleto. Repassamos a ela e não guardamos.",
+    documentHelpCard: "Se informar, a página segura da Asaas já abre com seu nome, e-mail, CPF/CNPJ e celular preenchidos. Repassamos a ela e não guardamos.",
     documentInvalid: "CPF ou CNPJ inválido.",
     submit: "Continuar para o pagamento",
     submitting: "Abrindo o pagamento...",

@@ -175,10 +175,10 @@ function PaymentStep({ plan, onLogout }) {
                     </span>
                 </label>
             ))}
-            {methodNeedsDocument(method) && (
-                <Field label={TEXT.documentLabel}>
+            {method && (
+                <Field label={methodNeedsDocument(method) ? TEXT.documentLabel : `${TEXT.documentLabel} (opcional)`}>
                     <input style={inputStyle} inputMode="numeric" autoComplete="off" placeholder="000.000.000-00" data-testid="wizard-document" value={doc} onChange={(e) => setDoc(maskDocument(e.target.value))} />
-                    <span style={{ fontSize: 12, color: "var(--mw-text-3)" }}>{TEXT.documentHelp}</span>
+                    <span style={{ fontSize: 12, color: "var(--mw-text-3)" }}>{methodNeedsDocument(method) ? TEXT.documentHelp : TEXT.documentHelpCard}</span>
                 </Field>
             )}
             {error && <div role="alert" data-testid="wizard-pay-error" style={{ color: "var(--mw-neg)", fontSize: 13 }}>{error}</div>}

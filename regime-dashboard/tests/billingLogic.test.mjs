@@ -11,12 +11,17 @@ const quant = { key: "quant", name: "QUANT", cycle: "MONTHLY", price_cents: 0, a
 
 test("só Pix e boleto pedem CPF/CNPJ; cartão vai direto à página da Asaas", () => {
     assert.equal(methodNeedsDocument("card"), false);
+    assert.equal(canSubmitCheckout({ plan: { key: "core", available: true }, method: "card", document: "123", submitting: false }), false);
+    assert.equal(canSubmitCheckout({ plan: { key: "core", available: true }, method: "card", document: "", submitting: false }), true);
+    assert.equal(buildCheckoutBody({ plan: { key: "core" }, method: "card", document: "111.444.777-35" }).cpf_cnpj, "11144477735");
+    assert.equal(buildCheckoutBody({ plan: { key: "core" }, method: "card", document: "" }).cpf_cnpj, undefined);
     assert.equal(methodNeedsDocument("pix"), true);
     assert.equal(methodNeedsDocument("boleto"), true);
 });
 
-test("o documento nunca segue no corpo do cartão, mesmo preenchido", () => {
-    assert.deepEqual(buildCheckoutBody({ plan: core, method: "card", document: "111.444.777-35" }), { plan: "core", method: "card" });
+test("no cartão o documento é opcional: só segue se for válido", () => {
+    assert.deepEqual(buildCheckoutBody({ plan: core, method: "card", document: "111.444.777-35" }), { plan: "core", method: "card", cpf_cnpj: "11144477735" });
+    assert.deepEqual(buildCheckoutBody({ plan: core, method: "card", document: "123" }), { plan: "core", method: "card" });
     assert.deepEqual(buildCheckoutBody({ plan: core, method: "pix", document: "111.444.777-35" }), { plan: "core", method: "pix", cpf_cnpj: "11144477735" });
 });
 

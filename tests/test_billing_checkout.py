@@ -160,10 +160,17 @@ class CheckoutEndpointTests(unittest.TestCase):
         self.assertNotIn("customer", body)
         self.assertEqual(self.fake.calls("POST", "customers"), [])
 
-    def test_card_ignores_a_document_sent_by_the_client(self):
+    def test_card_with_document_prefills_the_asaas_page(self):
+        user, h = self._login(name="Ana Trader")
+        self.assertEqual(self._post(h, plan="core", method="card", cpf_cnpj=CPF_OK).status_code, 200)
+        data = self.fake.calls("POST", "checkouts")[0]["customerData"]
+        self.assertEqual((data["name"], data["email"], data["cpfCnpj"]), ("Ana Trader", user["email"], "11144477735"))
+        self.assertEqual(self.fake.calls("POST", "customers"), [])
+
+    def test_card_with_invalid_document_is_sent_without_prefill(self):
         _, h = self._login()
-        self._post(h, plan="core", method="card", cpf_cnpj=CPF_OK)
-        self.assertNotIn("11144477735", json.dumps(self.fake.requests))
+        self.assertEqual(self._post(h, plan="core", method="card", cpf_cnpj="123").status_code, 200)
+        self.assertNotIn("customerData", self.fake.calls("POST", "checkouts")[0])
 
     # ── Pix e boleto ──
     def test_pix_requires_a_valid_document_before_calling_asaas(self):
