@@ -6,6 +6,7 @@ import { buildInstagramSignals, formatSessionDateBr } from "../utils/instagramSi
 import { CARD_DIMENSIONS, DEFAULT_CARD_PREFS, InstagramCardSvg, loadPrefs, svgElementToPngBlob } from "../components/instagramCard";
 import MorningWallsVideoModal from "../components/MorningWallsVideoModal";
 import { loadCardInputs } from "../marketing/studio/cardInputs";
+import { useReversalBoxes } from "../marketing/studio/useReversalBoxes";
 import {
     PREVIEW_FORMATS, PREVIEW_TABS, previewAsset, previewFileName, readPreviewDate, readPreviewFormat, readPreviewTab,
 } from "./previewLogic";
@@ -27,7 +28,8 @@ const T = {
     engineError: "O motor de divergências não respondeu. O card sairia sem sinais.",
     noSignals: "Nenhum sinal neste dia.",
     signals: (n) => (n === 1 ? "1 sinal" : `${n} sinais`),
-    create: "Criar post com este card",
+    zones: (n) => (n === 1 ? "1 zona de reversão" : `${n} zonas de reversão`),
+    noAudit: "Auditoria do fim do dia indisponível: zonas com a largura padrão.",
 };
 
 const label = { display: "block", fontSize: 12, color: "var(--mw-text-3)", marginBottom: 4 };
@@ -73,6 +75,7 @@ function CardView({ asset, etapa1, format }) {
     const ready = inputs.key === wanted;
     const dateInfo = useMemo(() => formatSessionDateBr(ready ? inputs.sessionDate || etapa1.selected_date : etapa1.selected_date), [ready, inputs.sessionDate, etapa1.selected_date]);
     const built = useMemo(() => (ready ? buildInstagramSignals(inputs.bars, inputs.divergences, asset, new Set()) : { activeSignals: [], summary: {} }), [ready, inputs, asset]);
+    const rev = useReversalBoxes({ asset, bars: ready ? inputs.bars : null, walls: ready ? inputs.walls : null, sessionDate: ready ? inputs.sessionDate : "", enabled: prefs.showReversal !== false });
     const failed = ready && (inputs.status === "sem_barras" || inputs.status === "erro_motor");
     const problem = failed ? (inputs.status === "sem_barras" ? T.noBars : T.engineError) : ready && built.activeSignals.length === 0 ? T.noSignals : "";
 
@@ -110,11 +113,14 @@ function CardView({ asset, etapa1, format }) {
                     showMidWalls={prefs.showMidWalls}
                     showDivLines={prefs.showDivLines}
                     rulerMode={prefs.rulerMode}
+                    showReversal={prefs.showReversal !== false}
+                    reversalBoxes={rev.boxes}
                 />
             </div>
             <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
                 <button type="button" className="mw-btn mw-btn-primary" data-testid="preview-download" onClick={download} disabled={!ready || busy || failed}>{busy ? T.downloading : T.download}</button>
-                {ready && !failed && <span style={{ fontSize: 12, color: "var(--mw-text-3)" }}>{T.signals(built.activeSignals.length)}</span>}
+                {ready && !failed && <span style={{ fontSize: 12, color: "var(--mw-text-3)" }}>{T.signals(built.activeSignals.length)} · {T.zones(rev.boxes.length)}</span>}
+                {ready && !rev.loading && !rev.auditOk && <span role="status" data-testid="preview-audit-warn" style={{ fontSize: 12, color: "var(--mw-text-3)" }}>{T.noAudit}</span>}
                 {msg && <span role="alert" style={{ fontSize: 12, color: "var(--mw-neg)" }}>{msg}</span>}
             </div>
         </div>

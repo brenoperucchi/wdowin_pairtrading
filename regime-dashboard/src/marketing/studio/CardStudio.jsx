@@ -17,6 +17,7 @@ import {
     svgElementToPngBlob,
 } from "../../components/instagramCard";
 import { loadCardInputs } from "./cardInputs";
+import { useReversalBoxes } from "./useReversalBoxes";
 import { API, findPublishedPost, findStudioPost, isOpenPost, openPostBadgeText, stepOfPost } from "../marketingApi";
 import PostStages, { StatusPill } from "./PostStages";
 
@@ -86,6 +87,7 @@ const LAYERS = [
     { key: "showGauss", label: "Canal Gauss" },
     { key: "showWalls", label: "Walls" },
     { key: "showMidWalls", label: "MidWalls" },
+    { key: "showReversal", label: "Zonas de reversão" },
     { key: "showDivLines", label: "Linhas div." },
 ];
 const RULERS = [
@@ -398,7 +400,10 @@ function CardPanel({ asset, etapa1, prefs, onSave, disabled, posts, appState, ru
     const valid = ready && !failed && built.activeSignals.length > 0;
     const canCreate = valid && !busy && !disabled && !publishedToday;
 
+    const rev = useReversalBoxes({ asset, bars: ready ? inputs.bars : null, walls: ready ? inputs.walls : null, sessionDate: ready ? inputs.sessionDate : "", enabled: prefs.showReversal !== false });
     const cardProps = {
+        showReversal: prefs.showReversal !== false,
+        reversalBoxes: rev.boxes,
         bars: ready ? inputs.bars : [],
         walls: ready ? inputs.walls : [],
         activeSignals: built.activeSignals,

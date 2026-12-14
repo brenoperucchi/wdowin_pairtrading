@@ -6,6 +6,7 @@ import {
 } from "../../utils/instagramSignalMetrics";
 import { FONT_MONO, FONT_SANS, INK, getCardDimensions } from "./theme";
 import { formatDuration, getNweValues } from "./cardHelpers";
+import { reversalLabel } from "../../utils/reversalZones";
 
 /* ══════════════════════════════════════════════════════════════════════════════
    SUB-COMPONENTE SVG: GRÁFICO LIMPO INK AZUL (PREÇO + WALLS + GAUSS + SINAIS + FLUXO)
@@ -23,6 +24,8 @@ export function CleanChartSection({
     showGauss,
     showWalls,
     showMidWalls = true,
+    showReversal = false,
+    reversalBoxes = [],
     showDivLines,
     rulerMode,
     clipPrefix,
@@ -276,6 +279,24 @@ export function CleanChartSection({
 
             {/* PANE DE PREÇO CLIPPADA */}
             <g clipPath={`url(#${clipPrefix}-price)`}>
+                {/* Zonas de interesse de reversão (caixas em volta das Walls W2/W3, W1 de reserva): verde = suporte, vermelho = resistência */}
+                {showReversal && (reversalBoxes || []).filter((b) => b.topP >= domMinP && b.botP <= domMaxP).map((b, i) => {
+                    const sup = b.side === "support";
+                    const yTop = Math.max(priceTop, toYPrice(Math.min(domMaxP, b.topP)));
+                    const yBot = Math.min(priceBot, toYPrice(Math.max(domMinP, b.botP)));
+                    const boxH = Math.max(6, yBot - yTop);
+                    const base = sup ? "76, 195, 138" : "229, 72, 77";
+                    const text = reversalLabel(b, dec);
+                    const pillW = Math.min(plotW - 16, Math.round(text.length * (h >= 700 ? 8.6 : 7.4) + 16));
+                    const pillY = sup ? Math.min(priceBot - 24, yBot + 4) : Math.max(priceTop + 4, yTop - 24);
+                    return (
+                        <g key={`rev-${i}`} data-testid="card-reversal-zone">
+                            <rect x={plotLeft} y={yTop} width={plotW} height={boxH} rx="3" fill={`rgba(${base}, ${b.isLocalFallback ? 0.08 : 0.13})`} stroke={`rgba(${base}, ${b.isLocalFallback ? 0.42 : 0.6})`} strokeWidth="1.2" strokeDasharray={b.isLocalFallback ? "4,4" : "7,4"} />
+                            <rect x={plotLeft + 8} y={pillY} width={pillW} height={22} rx="5" fill="rgba(10, 14, 24, 0.9)" stroke={`rgba(${base}, 0.6)`} strokeWidth="1" />
+                            <text x={plotLeft + 16} y={pillY + 15} fill={`rgb(${base})`} fontSize={h >= 700 ? 13 : 11.5} fontWeight="600" fontFamily={FONT_MONO}>{text}</text>
+                        </g>
+                    );
+                })}
                 {/* Walls, MidWalls e FlipWall (âmbar #d4a259) */}
                 {[...visibleWalls]
                     .sort((a, b) => {
@@ -1445,6 +1466,8 @@ export function InstagramCardSvg({
     showGauss,
     showWalls,
     showMidWalls = true,
+    showReversal = false,
+    reversalBoxes = [],
     showDivLines,
     rulerMode,
 }) {
@@ -1497,6 +1520,8 @@ export function InstagramCardSvg({
                         showGauss={showGauss}
                         showWalls={showWalls}
                         showMidWalls={showMidWalls}
+                        showReversal={showReversal}
+                        reversalBoxes={reversalBoxes}
                         showDivLines={showDivLines}
                         rulerMode={rulerMode}
                         clipPrefix={clipPrefix}
@@ -1541,6 +1566,8 @@ export function InstagramCardSvg({
                         showGauss={showGauss}
                         showWalls={showWalls}
                         showMidWalls={showMidWalls}
+                        showReversal={showReversal}
+                        reversalBoxes={reversalBoxes}
                         showDivLines={showDivLines}
                         rulerMode={rulerMode}
                         clipPrefix={clipPrefix}
@@ -1586,6 +1613,8 @@ export function InstagramCardSvg({
                         showGauss={showGauss}
                         showWalls={showWalls}
                         showMidWalls={showMidWalls}
+                        showReversal={showReversal}
+                        reversalBoxes={reversalBoxes}
                         showDivLines={showDivLines}
                         rulerMode={rulerMode}
                         clipPrefix={clipPrefix}

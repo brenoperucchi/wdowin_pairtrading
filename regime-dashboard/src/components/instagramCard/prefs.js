@@ -8,6 +8,7 @@ export const DEFAULT_CARD_PREFS = {
     showGauss: false,
     showWalls: true,
     showMidWalls: true,
+    showReversal: true,
     showDivLines: false,
     rulerMode: "BEST",
     brandTitle: "Magic Walls",
