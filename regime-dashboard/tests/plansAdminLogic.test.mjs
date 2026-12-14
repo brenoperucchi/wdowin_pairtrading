@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildPlanPatch, draftError, featuresFromText, isPlanDirty, planStatus, planToDraft } from "../src/admin/plansAdminLogic.js";
+import { buildPlanPatch, draftError, featuresFromText, isPlanDirty, planStatus, planToDraft, toggleAccess } from "../src/admin/plansAdminLogic.js";
 
 const saved = { key: "core", name: "CORE", cycle: "MONTHLY", price_cents: 9999, enabled: true, tagline: "x", features: ["a", "b"], highlight: false, promo_label: "", sellable: true };
 
@@ -49,4 +49,19 @@ test("dias do teste grátis: inteiro de 1 a 30", async () => {
     for (const bad of ["", "0", "31", "-1", "7,5", "abc", "1000"]) assert.equal(parseTrialDays(bad), null, bad);
     assert.match(trialDaysError("0"), /1 a 30/);
     assert.equal(trialDaysError("7"), "");
+});
+
+test("recursos do plano entram no rascunho e no patch só quando o conjunto muda", () => {
+    const q = { ...saved, key: "quant", access: ["cockpit", "radar"] };
+    assert.deepEqual(planToDraft(q).access, ["cockpit", "radar"]);
+    assert.deepEqual(planToDraft(saved).access, []);
+    assert.deepEqual(buildPlanPatch({ ...planToDraft(q), access: ["radar", "cockpit"] }, q).patch, {}); // ordem não conta
+    assert.deepEqual(buildPlanPatch({ ...planToDraft(q), access: ["radar"] }, q).patch, { access: ["radar"] });
+    assert.deepEqual(buildPlanPatch({ ...planToDraft(q), access: [] }, q).patch, { access: [] }); // lista vazia é válida
+});
+
+test("toggleAccess liga e desliga sem repetir", () => {
+    assert.deepEqual(toggleAccess(["radar"], "xray", true), ["radar", "xray"]);
+    assert.deepEqual(toggleAccess(["radar", "xray"], "radar", false), ["xray"]);
+    assert.deepEqual(toggleAccess(["radar"], "radar", true), ["radar"]);
 });

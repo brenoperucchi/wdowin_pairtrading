@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useMemo, useCallback, memo } from "react";
-import { API_BASE, COMPASS_BASE, FORCE_WALLS_FLOW, isManualChartMode } from "../apiBase";
+import { API_BASE, COMPASS_BASE, forceWallsFlowActive, isManualChartMode } from "../apiBase";
 import { authFetch } from "../utils/saasAuth";
 import ConfluenceNarratorPanel from "./ConfluenceNarratorPanel";
 
@@ -200,7 +200,7 @@ function fmtDateFull(dStr) {
 }
 
 function isWallsFlowLocalhost() {
-    if (FORCE_WALLS_FLOW || isManualChartMode()) return true;
+    if (forceWallsFlowActive() || isManualChartMode()) return true;
     if (typeof window === "undefined") return false;
     const port = String(window.location.port || "");
     return port === "5176" || port === "5178";

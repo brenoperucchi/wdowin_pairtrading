@@ -29,9 +29,9 @@ from urllib.parse import urlparse
 from cryptography.fernet import Fernet, InvalidToken
 
 from cloud_saas.billing.asaas import is_sandbox_key
-from cloud_saas.billing.plans import CYCLE_DAYS, FEATURE_MAX, FEATURES_MAX, PAID_PLANS, PROMO_MAX, TAGLINE_MAX, Plan, load_catalog
+from cloud_saas.billing.plans import ACCESS_FEATURES, ACCESS_KEYS, CYCLE_DAYS, FEATURE_MAX, FEATURES_MAX, PAID_PLANS, PROMO_MAX, TAGLINE_MAX, Plan, load_catalog
 
-_PLAN_FIELDS = ("name", "cycle", "price_cents", "enabled", "tagline", "features", "highlight", "promo_label")
+_PLAN_FIELDS = ("name", "cycle", "price_cents", "enabled", "tagline", "features", "highlight", "promo_label", "access")
 SECRET_KEYS = ("asaas_api_key", "asaas_webhook_token")
 PUBLIC_KEYS = ("app_base_url", "plans_json", "trial_days")
 TRIAL_DAYS_MIN, TRIAL_DAYS_MAX = 1, 30
@@ -266,6 +266,11 @@ class BillingSettings:
                     entry["features"] = feats
             if spec.get("highlight") is True:
                 entry["highlight"] = True
+            acc = spec.get("access")
+            if acc is not None:
+                if not isinstance(acc, list) or any(a not in ACCESS_KEYS for a in acc):
+                    raise SettingsError(f"Plano {k}: recursos inválidos. Use {', '.join(ACCESS_KEYS)}.")
+                entry["access"] = [a for a in ACCESS_KEYS if a in acc]   # lista vazia é válida: o plano só tem o gráfico de Walls
             promo = str(spec.get("promo_label") or "").strip()
             if len(promo) > PROMO_MAX:
                 raise SettingsError(f"Plano {k}: o selo de promoção passa de {PROMO_MAX} caracteres.")
@@ -354,7 +359,7 @@ def plan_view(p: Plan) -> dict[str, Any]:
     return {
         "key": p.key, "name": p.name, "cycle": p.cycle, "price_cents": p.price_cents, "sellable": p.sellable,
         "enabled": p.enabled, "tagline": p.tagline, "features": list(p.features),
-        "highlight": p.highlight, "promo_label": p.promo_label,
+        "highlight": p.highlight, "promo_label": p.promo_label, "access": list(p.access),
     }
 
 

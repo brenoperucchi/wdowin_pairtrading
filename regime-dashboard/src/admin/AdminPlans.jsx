@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { adminCall } from "./adminApi";
 import { formatDateTime } from "./paymentsLogic";
 import { CYCLES, PLAN_LABEL } from "./asaasLogic";
-import { LIMITS, PLAN_ORDER, TRIAL_LIMITS, auditText, buildPlanPatch, isPlanDirty, parseTrialDays, planStatus, planToDraft, trialDaysError } from "./plansAdminLogic";
+import { LIMITS, PLAN_ORDER, toggleAccess, TRIAL_LIMITS, auditText, buildPlanPatch, isPlanDirty, parseTrialDays, planStatus, planToDraft, trialDaysError } from "./plansAdminLogic";
 
 // Pagamentos > Planos (somente plano admin). Caminho /admin/plans.
 // Preço, ciclo, textos da vitrine, destaque e selo de promoção de cada plano. Tudo fica no banco e vale na hora
@@ -18,7 +18,7 @@ function Badge({ tone, children }) {
     return <span style={{ color, border: `1px solid ${color}`, borderRadius: 999, padding: "1px 8px", fontSize: 12, whiteSpace: "nowrap" }}>{children}</span>;
 }
 
-function PlanEditor({ plan, onSaved, onError }) {
+function PlanEditor({ plan, accessOptions, onSaved, onError }) {
     const [draft, setDraft] = useState(() => planToDraft(plan));
     const [busy, setBusy] = useState("");
     const [localError, setLocalError] = useState("");
@@ -79,6 +79,17 @@ function PlanEditor({ plan, onSaved, onError }) {
                 <input type="checkbox" data-testid={`plan-${key}-highlight`} checked={draft.highlight} onChange={(e) => set("highlight", e.target.checked)} />
                 Plano em destaque (só um por vez)
             </label>
+            <fieldset data-testid={`plan-${key}-access`} style={{ border: "1px solid var(--mw-hairline)", borderRadius: 8, padding: "8px 12px", margin: 0, display: "grid", gap: 6 }}>
+                <legend style={{ fontSize: 12, color: "var(--mw-text-3)", fontWeight: 600, padding: "0 4px" }}>O que este plano vê no painel (o gráfico de Walls é de todos; o admin vê tudo)</legend>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "6px 18px" }}>
+                    {accessOptions.map((o) => (
+                        <label key={o.key} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13 }}>
+                            <input type="checkbox" data-testid={`plan-${key}-access-${o.key}`} checked={draft.access.includes(o.key)} onChange={(e) => set("access", toggleAccess(draft.access, o.key, e.target.checked))} />
+                            {o.label}
+                        </label>
+                    ))}
+                </div>
+            </fieldset>
             {localError && <div role="alert" data-testid={`plan-${key}-error`} style={{ color: "var(--mw-neg)", fontSize: 13 }}>{localError}</div>}
             <div style={{ display: "flex", gap: 10 }}>
                 <button type="button" className="mw-btn mw-btn-primary" data-testid={`plan-${key}-save`} onClick={save} disabled={!!busy || !dirty}>{busy === "save" ? "Salvando…" : "Salvar plano"}</button>
@@ -139,7 +150,7 @@ export default function AdminPlans() {
                 {f && <div style={{ ...card, fontSize: 13 }} data-testid="plans-founders">Lista de Fundadores: {f.taken} de {f.limit} vagas preenchidas.</div>}
                 {!data && !error && <div style={{ color: "var(--mw-text-2)" }}>Carregando…</div>}
                 {data && <TrialDays saved={data.trial_days} onSaved={onSaved} onError={(m) => { setNotice(""); setError(m); }} />}
-                {plans.map((p) => <PlanEditor key={p.key} plan={p} onSaved={onSaved} onError={(m) => { setNotice(""); setError(m); }} />)}
+                {plans.map((p) => <PlanEditor key={p.key} plan={p} accessOptions={data?.access_options || []} onSaved={onSaved} onError={(m) => { setNotice(""); setError(m); }} />)}
                 <section style={card} data-testid="plans-history">
                     <strong style={{ fontSize: 13 }}>Histórico</strong>
                     {(data?.audit || []).length === 0 && <p style={{ margin: "8px 0 0", fontSize: 13, color: "var(--mw-text-3)" }}>Nenhuma alteração ainda.</p>}

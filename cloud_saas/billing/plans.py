@@ -13,6 +13,19 @@ import json
 from typing import Optional
 
 PAID_PLANS = ("core", "pro", "quant")
+# Recursos do painel que cada plano liga ou desliga em Admin > Planos (uma permissão por item). O gráfico de Walls é a base
+# de todos e não entra aqui. O admin tem todos, sempre.
+ACCESS_FEATURES = (
+    ("cockpit", "Cockpit"),
+    ("xray", "Raio-X"),
+    ("stat_arb", "Stat-Arb"),
+    ("radar", "Radar Opções"),
+    ("matador", "Matador"),
+)
+ACCESS_KEYS = tuple(k for k, _ in ACCESS_FEATURES)
+# Padrão enquanto a tela Planos não escolheu: o Radar vale para todos (já era assim no modo manual) e o Quant tem tudo.
+ACCESS_DEFAULT = {"core": ("radar",), "pro": ("radar",), "quant": ACCESS_KEYS}
+ACCESS_DEFAULT_OTHER = ("radar",)  # trial e quem não está no catálogo
 CYCLE_DAYS = {"MONTHLY": 30, "YEARLY": 365}
 TAGLINE_MAX, FEATURE_MAX, FEATURES_MAX, PROMO_MAX = 120, 120, 8, 30
 
@@ -28,6 +41,7 @@ class Plan:
     features: tuple[str, ...] = ()  # itens da vitrine ("Walls de WIN e WDO no gráfico do dia")
     highlight: bool = False        # plano em destaque na vitrine
     promo_label: str = ""          # selo de promoção ("Black Friday"); só rótulo, o desconto vem depois
+    access: tuple[str, ...] = ()   # recursos do painel liberados para o plano (ACCESS_KEYS); ver Admin > Planos
 
     @property
     def days(self) -> int:
@@ -43,8 +57,25 @@ class Plan:
         return round(self.price_cents / 100, 2) if self.sellable else None
 
 
+def _clean_access(raw, default: tuple[str, ...]) -> tuple[str, ...]:
+    """Lista de recursos guardada, só com chaves conhecidas e na ordem do painel; sem lista guardada vale o padrão."""
+    if not isinstance(raw, list):
+        return tuple(default)
+    return tuple(k for k in ACCESS_KEYS if k in raw)
+
+
+def access_for_plan(plan: str, catalog) -> tuple[str, ...]:
+    """Recursos que um plano libera. Admin: todos. Plano fora do catálogo (trial etc.): o padrão."""
+    plan = str(plan or "").strip().lower()
+    if plan == "admin":
+        return ACCESS_KEYS
+    if plan in catalog:
+        return tuple(catalog[plan].access)
+    return ACCESS_DEFAULT_OTHER
+
+
 def load_catalog(plans_json: str = "") -> dict[str, Plan]:
-    catalog = {key: Plan(key=key, name=key.upper()) for key in PAID_PLANS}
+    catalog = {key: Plan(key=key, name=key.upper(), access=ACCESS_DEFAULT.get(key, ACCESS_DEFAULT_OTHER)) for key in PAID_PLANS}
     raw = (plans_json or "").strip()
     if not raw:
         return catalog
@@ -71,6 +102,7 @@ def load_catalog(plans_json: str = "") -> dict[str, Plan]:
             features=tuple(str(f)[:FEATURE_MAX] for f in feats[:FEATURES_MAX]) if isinstance(feats, list) else (),
             highlight=spec.get("highlight") is True,
             promo_label=str(spec.get("promo_label") or "")[:PROMO_MAX],
+            access=_clean_access(spec.get("access"), ACCESS_DEFAULT.get(key, ACCESS_DEFAULT_OTHER)),
         )
     return catalog
 

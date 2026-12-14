@@ -1,5 +1,6 @@
 import { getStoredAuth, isSaasAuthEnabled } from "./utils/saasAuth";
 import { routeKeyFromPathname } from "./routes";
+import { canUseFeature, terminalMode } from "./utils/terminalMode";
 
 // Endereço do backend (server.py). Local: http://localhost:8080 (padrão).
 // Versão pública (link do túnel): build com VITE_API_BASE="" → caminhos relativos (/api/... ou /magicwall/api/...),
@@ -36,20 +37,37 @@ export const FORCE_WALLS_FLOW = import.meta.env.VITE_FORCE_WALLS_FLOW === "1";
 // exibe apenas o gráfico diário WIN/WDO com Walls, Canal Gauss e Fluxo, sem marcações de trades ou históricos.
 export const MANUAL_ONLY = import.meta.env.VITE_MANUAL_ONLY === "1";
 
+function currentMode() {
+    const w = typeof window !== "undefined" ? window : null;
+    return terminalMode({
+        manualOnly: MANUAL_ONLY,
+        forceWallsFlow: FORCE_WALLS_FLOW,
+        saas: isSaasAuthEnabled(),
+        user: getStoredAuth()?.user || null,
+        route: w ? routeKeyFromPathname(w.location.pathname) : "",
+        port: w ? String(w.location.port || "") : "",
+    });
+}
+
+/** Recurso liberado para este login (cockpit, xray, stat_arb, radar, matador)? O servidor manda user.access. */
+export function userCan(feature) {
+    return canUseFeature({ saas: isSaasAuthEnabled(), user: getStoredAuth()?.user || null }, feature);
+}
+
+/** Tem ao menos um recurso do terminal (Cockpit, Raio-X ou Stat-Arb) liberado. */
+export function isFullTerminalUser() {
+    return currentMode().fullUser;
+}
+
+/** FORCE_WALLS_FLOW vale para todos, menos para quem tem o terminal completo. */
+export function forceWallsFlowActive() {
+    return FORCE_WALLS_FLOW && !isFullTerminalUser();
+}
+
 export function isManualChartMode() {
-    if (MANUAL_ONLY) return true;
-    if (isSaasAuthEnabled()) {
-        const plan = String(getStoredAuth()?.user?.plan || "").toLowerCase();
-        if (plan === "core" || plan === "trial") return true;
-    }
-    if (typeof window === "undefined") return false;
-    if (routeKeyFromPathname(window.location.pathname) === "manual") return true;
-    return String(window.location.port || "") === "5178";
+    return currentMode().manual;
 }
 
 export function isWallsFlowMode() {
-    if (FORCE_WALLS_FLOW) return true;
-    if (typeof window === "undefined") return false;
-    if (routeKeyFromPathname(window.location.pathname) === "manual") return false;
-    return String(window.location.port || "") === "5176";
+    return currentMode().wallsFlow;
 }

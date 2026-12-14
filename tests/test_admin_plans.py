@@ -46,6 +46,36 @@ class AdminPlansTests(unittest.TestCase):
         self.assertFalse(any(p["sellable"] for p in r.json()["plans"]))
         self.assertEqual(r.json()["founders"]["limit"], 100)
 
+    def _login_access(self, email, plan):
+        self.db.upsert_user(email=email, password="Senha!12345", plan=plan, status="active",
+                            expires_at="2099-01-01T00:00:00+00:00", terms_version="2026.11")
+        tok = self.client.post("/auth/login", json={"email": email, "password": "Senha!12345", "device_fp": "fp-" + email}).json()["access_token"]
+        r = self.client.get("/auth/me", headers={"Authorization": f"Bearer {tok}"})
+        self.assertEqual(r.status_code, 200, r.text)
+        return r.json()["user"]["access"]
+
+    ALL = ["cockpit", "xray", "stat_arb", "radar", "matador"]
+
+    def test_recursos_padrao_por_plano_e_admin_tem_todos(self):
+        body = self.client.get(URL, headers=ADMIN).json()
+        self.assertEqual([o["key"] for o in body["access_options"]], self.ALL)
+        self.assertEqual({p["key"]: p["access"] for p in body["plans"]}, {"core": ["radar"], "pro": ["radar"], "quant": self.ALL})
+        self.assertEqual(self._login_access("admin@mw.com", "admin"), self.ALL)
+        self.assertEqual(self._login_access("quant@mw.com", "quant"), self.ALL)
+        self.assertEqual(self._login_access("pro@mw.com", "pro"), ["radar"])
+        self.assertEqual(self._login_access("trial@mw.com", "trial"), ["radar"])
+
+    def test_cada_recurso_liga_e_desliga_por_plano_e_vale_na_hora(self):
+        self.assertEqual(self._put("pro", {"access": ["raio_x_errado"]}).status_code, 422)
+        self.assertEqual(self._put("pro", {"access": ["matador", "xray"]}).status_code, 200)
+        self.assertEqual(self._put("quant", {"access": []}).status_code, 200)
+        self.assertEqual(self._plan("pro")["access"], ["xray", "matador"])  # na ordem do painel
+        self.assertEqual(self._plan("quant")["access"], [])                  # lista vazia vale: so o grafico de Walls
+        self.assertEqual(self._login_access("pro@mw.com", "pro"), ["xray", "matador"])
+        self.assertEqual(self._login_access("quant@mw.com", "quant"), [])
+        self.assertEqual(self._plan("core")["access"], ["radar"])            # os outros planos nao mudam
+        self.assertEqual(self._login_access("admin@mw.com", "admin"), self.ALL)  # admin nao depende da configuracao
+
     def test_edit_price_and_copy_reaches_public_page_and_checkout_catalog(self):
         r = self._put("core", {"price_cents": 9999, "tagline": "O gráfico do dia", "features": ["Walls de WIN e WDO", "Radar de opções"],
                                "highlight": True, "promo_label": "Black Friday"})

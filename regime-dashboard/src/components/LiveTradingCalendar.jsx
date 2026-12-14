@@ -1,5 +1,5 @@
 import { useMemo, useState, memo } from "react";
-import { FORCE_WALLS_FLOW } from "../apiBase";
+import { forceWallsFlowActive } from "../apiBase";
 
 // Operações vêm do próprio dashboard: compassData.portfolio_4_sistematicas (/api/compass/etapa1)
 const STRATS_MT5 = {
@@ -42,7 +42,7 @@ const WALLS_FLOW_6_SET = new Set([
 const COST_PER_CTR = { WIN: 2.0, WDO: 5.0 };
 
 function isWallsFlowLocalhost() {
-    if (FORCE_WALLS_FLOW) return true;
+    if (forceWallsFlowActive()) return true;
     if (typeof window === "undefined") return false;
     const port = String(window.location.port || "");
     return port === "5176";

@@ -14,7 +14,7 @@ import MagicWallsMark from "./components/MagicWallsMark";
 import LiveDot from "./components/LiveDot";
 import OptionsStrategyRadarPanel from "./components/OptionsStrategyRadarPanel";
 import BovaOptionsContextBar from "./components/BovaOptionsContextBar";
-import { API_BASE, COMPASS_BASE, isManualChartMode, isWallsFlowMode } from "./apiBase";
+import { API_BASE, COMPASS_BASE, isManualChartMode, isWallsFlowMode, userCan } from "./apiBase";
 import { authFetch, isSaasAuthEnabled } from "./utils/saasAuth";
 import { decideDay } from "./utils/storedDays";
 import { WORKSPACE_TABS, WORKSPACE_TAB_FROM_URL, WORKSPACE_TAB_TO_URL } from "./utils/workspaceTabs";
@@ -169,7 +169,10 @@ export default function App() {
     const flowAccelerationChartRef = useRef(null);
     const [showSetup, setShowSetup] = useState(false);
     const [tabParam, setTabParam] = useUrlParam("tab");
-    const workspaceTab = WORKSPACE_TAB_FROM_URL[parseEnum(tabParam, Object.keys(WORKSPACE_TAB_FROM_URL), "cockpit")]; // "COCKPIT" | "RAIO_X" | "STAT_ARB"
+    // Abas que o plano libera (Admin > Planos). Se o endereço pede uma aba que não é do plano, abre a primeira liberada.
+    const allowedWorkspaceTabs = WORKSPACE_TABS.filter((t) => userCan(t.feature));
+    const urlWorkspaceTab = WORKSPACE_TAB_FROM_URL[parseEnum(tabParam, Object.keys(WORKSPACE_TAB_FROM_URL), "cockpit")];
+    const workspaceTab = allowedWorkspaceTabs.some((t) => t.id === urlWorkspaceTab) ? urlWorkspaceTab : (allowedWorkspaceTabs[0]?.id ?? "COCKPIT"); // "COCKPIT" | "RAIO_X" | "STAT_ARB" | "OPTIONS_RADAR"
     const setWorkspaceTab = useCallback((id) => setTabParam(id === "COCKPIT" ? "" : WORKSPACE_TAB_TO_URL[id]), [setTabParam]);
     const [manualSection, setManualSection] = useState("WALLS"); // "WALLS" | "OPTIONS_RADAR"
     const [compassData, setCompassData] = useState(null);
@@ -926,7 +929,7 @@ export default function App() {
                                 ? "WIN × WDO · B3"
                                 : `${meta.symbol_a} × ${meta.symbol_b} · ${meta.timeframe}`}
                         </span>
-                        {!isManual && !isWallsFlow && (
+                        {!isManual && !isWallsFlow && userCan("matador") && (
                             <button
                                 type="button"
                                 className="mw-btn mw-btn-secondary"
@@ -944,7 +947,7 @@ export default function App() {
                             <div className="mw-track" role="tablist" aria-label="Seções do painel público">
                                 {[
                                     { id: "WALLS", label: "Walls" },
-                                    { id: "OPTIONS_RADAR", label: "Radar Opções" },
+                                    ...(userCan("radar") ? [{ id: "OPTIONS_RADAR", label: "Radar Opções" }] : []),
                                 ].map((tab) => (
                                     <button
                                         key={tab.id}
@@ -1044,7 +1047,7 @@ export default function App() {
                     {!isManual && (
                         <div className="topbar-center">
                             <div className="mw-track" role="tablist" aria-label="Seções do terminal">
-                                {WORKSPACE_TABS.map((tab) => (
+                                {allowedWorkspaceTabs.map((tab) => (
                                     <button
                                         key={tab.id}
                                         type="button"
@@ -1195,7 +1198,7 @@ export default function App() {
                             apiBase={API_BASE}
                             authFetch={authFetch}
                             winPrice={liveWinSpot}
-                            onOpenRadar={() => (isManual ? setManualSection("OPTIONS_RADAR") : setWorkspaceTab("OPTIONS_RADAR"))}
+                            onOpenRadar={() => { if (userCan("radar")) (isManual ? setManualSection("OPTIONS_RADAR") : setWorkspaceTab("OPTIONS_RADAR")); }}
                         />
                     )}
 

@@ -11,7 +11,8 @@ if (process.env.VITE_API_BASE === undefined) {
 }
 process.env.VITE_SAAS_AUTH = "1";
 process.env.VITE_FORCE_WALLS_FLOW = "1";
-process.env.VITE_MANUAL_ONLY = "1";
+// Sem VITE_MANUAL_ONLY: o modo manual vem do servidor (user.full_terminal, configurado em Admin > Planos). Quem nao tem
+// o terminal completo continua no modo manual; admin e os planos marcados veem Cockpit, Raio-X e Stat-Arb.
 
 await build({
     mode: "production",

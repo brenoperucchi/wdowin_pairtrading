@@ -48,7 +48,7 @@ from cloud_saas.billing.checkout import (
     cancel_pending_attempt,
     start_checkout,
 )
-from cloud_saas.billing.plans import FOUNDERS_LIMIT, PAID_PLANS, founders_summary
+from cloud_saas.billing.plans import ACCESS_FEATURES, FOUNDERS_LIMIT, PAID_PLANS, access_for_plan, founders_summary
 from cloud_saas.billing.transmissions import TransmissionRecorder, dump, parse_row, safe_headers
 from cloud_saas.billing.settings import ALL_KEYS, SECRET_KEYS, BillingSettings, LiveCatalog, SettingsError, last4, plan_view
 from cloud_saas.config import Settings
@@ -181,6 +181,7 @@ class PlanPatch(BaseModel):
     features: Optional[list[str]] = None
     highlight: Optional[bool] = None
     promo_label: Optional[str] = None
+    access: Optional[list[str]] = None
 
 
 class TrialDaysBody(BaseModel):
@@ -237,7 +238,7 @@ def _extract_client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
-def _sanitize_user_public(user: dict[str, Any], terms_version_req: str) -> dict[str, Any]:
+def _sanitize_user_public(user: dict[str, Any], terms_version_req: str, access: Optional[list[str]] = None) -> dict[str, Any]:
     plan = (user.get("plan") or "none").lower()
     expires_at = user.get("expires_at")
     return {
@@ -255,6 +256,7 @@ def _sanitize_user_public(user: dict[str, Any], terms_version_req: str) -> dict[
         "required_terms_version": terms_version_req,
         "watermark_label": f"{user['email']} · UID:{user['id']}",
         "mt5_account_login": user.get("mt5_account_login"),
+        "access": list(access or []),   # recursos do painel liberados (Cockpit, Raio-X, Stat-Arb, Radar, Matador): Admin > Planos
     }
 
 
@@ -490,6 +492,10 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             return user
 
         return _dep
+
+    def _pub_user(u: dict[str, Any]) -> dict[str, Any]:
+        """Usuário como o front enxerga, com os recursos que o plano libera (admin: todos; demais: Admin > Planos)."""
+        return _sanitize_user_public(u, cfg.terms_version, access=list(access_for_plan(u.get("plan"), plan_catalog)))
 
     auth_any_no_terms = _make_auth_dep(min_plan=None, require_terms=False)
     # Para assinar: aceita trial vencido e plano suspenso, que as outras dependências recusariam.
@@ -763,7 +769,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             "token_type": "bearer",
             "session_id": sid,
             "restricted": restricted,
-            "user": _sanitize_user_public(user, cfg.terms_version),
+            "user": _pub_user(user),
         }
 
     @app.post("/auth/accept-terms")
@@ -784,14 +790,14 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         )
         return {
             "ok": True,
-            "user": _sanitize_user_public(updated, cfg.terms_version),
+            "user": _pub_user(updated),
         }
 
     @app.get("/auth/me")
     def auth_me(user: dict = Depends(auth_any_no_terms)):
         return {
             "ok": True,
-            "user": _sanitize_user_public(user, cfg.terms_version),
+            "user": _pub_user(user),
         }
 
     @app.post("/auth/logout")
@@ -1025,7 +1031,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             "access_token": token,
             "token_type": "bearer",
             "session_id": sid,
-            "user": _sanitize_user_public(user, cfg.terms_version),
+            "user": _pub_user(user),
         }
 
     @app.post("/auth/signup")
@@ -1132,7 +1138,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             "access_token": token,
             "token_type": "bearer",
             "session_id": sid,
-            "user": _sanitize_user_public(user, cfg.terms_version),
+            "user": _pub_user(user),
             # sem acesso aos gráficos até pagar: o front abre só as telas de assinatura
             **({"restricted": "TRIAL_EXPIRED"} if cfg.signup_trial_days <= 0 else {}),
         }
@@ -2130,6 +2136,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         return {
             "ok": True,
             "plans": [plan_view(p) for p in plan_catalog.values()],
+            "access_options": [{"key": k, "label": l} for k, l in ACCESS_FEATURES],
             "founders": founders,
             "trial_days": billing_settings.trial_days,
             "audit": [r for r in db.list_billing_settings_audit(30) if r.get("key") in ("plans_json", "trial_days")],
@@ -2236,7 +2243,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         _invalidate_trial_config_cache()
         return {
             "ok": True,
-            "user": _sanitize_user_public(user, cfg.terms_version),
+            "user": _pub_user(user),
             "mt5_license_token": user.get("mt5_license_token") or "",
         }
 
@@ -2255,7 +2262,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             raise ApiRuleError(404, "USER_NOT_FOUND", "Usuário não encontrado.")
         _invalidate_user_cache(int(user_id))
         _invalidate_trial_config_cache()
-        return {"ok": True, "user": _sanitize_user_public(updated, cfg.terms_version)}
+        return {"ok": True, "user": _pub_user(updated)}
 
     @app.get("/api/v1/admin/trials", dependencies=[Depends(_admin_key_or_session)])
     def admin_trials_report():
@@ -2324,7 +2331,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                 "reason": req.reason.strip()[:300], "by": getattr(request.state, "admin_actor", "admin_api"),
             },
         )
-        return {"ok": True, "user": _sanitize_user_public(updated, cfg.terms_version)}
+        return {"ok": True, "user": _pub_user(updated)}
 
     @app.post("/api/v1/admin/users/{user_id}/extend", dependencies=[Depends(_admin_key_or_session)])
     def admin_extend_user(user_id: int, req: AdminExtendTrialRequest, request: Request):
@@ -2339,7 +2346,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             event_type="ADMIN_EXTEND_TRIAL",
             details={"extra_days": extra_days, "expires_at": updated.get("expires_at"), "by": getattr(request.state, "admin_actor", "admin_api")},
         )
-        return {"ok": True, "user": _sanitize_user_public(updated, cfg.terms_version)}
+        return {"ok": True, "user": _pub_user(updated)}
 
     app.state.marketing_store = register_marketing(app, cfg, auth_admin)
 

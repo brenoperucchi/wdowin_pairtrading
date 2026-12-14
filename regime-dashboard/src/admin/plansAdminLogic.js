@@ -5,6 +5,19 @@ import { centsToField, parsePriceToCents } from "./asaasLogic.js";
 export const PLAN_ORDER = ["core", "pro", "quant"];
 export const LIMITS = { tagline: 120, feature: 120, features: 8, promo: 30 };
 
+/** Mesmos itens, em qualquer ordem. */
+export function sameSet(a, b) {
+    const x = new Set(a || []);
+    const y = new Set(b || []);
+    return x.size === y.size && [...x].every((k) => y.has(k));
+}
+
+/** Liga ou desliga um recurso no rascunho, sem repetir. */
+export function toggleAccess(list, key, on) {
+    const rest = (list || []).filter((k) => k !== key);
+    return on ? [...rest, key] : rest;
+}
+
 /** Rascunho dos campos da tela a partir do plano que o servidor devolveu. */
 export function planToDraft(plan) {
     const p = plan || {};
@@ -16,6 +29,7 @@ export function planToDraft(plan) {
         tagline: p.tagline || "",
         featuresText: (p.features || []).join("\n"),
         highlight: Boolean(p.highlight),
+        access: Array.isArray(p.access) ? [...p.access] : [],
         promo_label: p.promo_label || "",
     };
 }
@@ -48,6 +62,7 @@ export function buildPlanPatch(draft, saved) {
     if (String(draft.tagline).trim() !== base.tagline) patch.tagline = String(draft.tagline).trim();
     if (featuresFromText(draft.featuresText).join("\n") !== base.featuresText) patch.features = featuresFromText(draft.featuresText);
     if (draft.highlight !== base.highlight) patch.highlight = draft.highlight;
+    if (sameSet(draft.access, base.access) === false) patch.access = [...draft.access];
     if (String(draft.promo_label).trim() !== base.promo_label) patch.promo_label = String(draft.promo_label).trim();
     const cents = parsePriceToCents(draft.price);
     const savedCents = Number(saved?.price_cents) > 0 ? Number(saved.price_cents) : null;

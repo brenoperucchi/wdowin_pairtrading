@@ -18,3 +18,7 @@ test("valores da URL não se repetem", () => {
     const urls = WORKSPACE_TABS.map((t) => t.url);
     assert.equal(new Set(urls).size, urls.length);
 });
+
+test("toda aba do terminal indica o recurso do plano que a libera", () => {
+    assert.deepEqual(WORKSPACE_TABS.map((t) => t.feature), ["cockpit", "xray", "stat_arb", "radar"]);
+});
