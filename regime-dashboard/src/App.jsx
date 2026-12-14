@@ -17,6 +17,7 @@ import BovaOptionsContextBar from "./components/BovaOptionsContextBar";
 import { API_BASE, COMPASS_BASE, isManualChartMode, isWallsFlowMode } from "./apiBase";
 import { authFetch, isSaasAuthEnabled } from "./utils/saasAuth";
 import { decideDay } from "./utils/storedDays";
+import { WORKSPACE_TABS, WORKSPACE_TAB_FROM_URL, WORKSPACE_TAB_TO_URL } from "./utils/workspaceTabs";
 import { ageSeconds, SHOW_AGE_AFTER_SEC } from "./utils/flash";
 import { parseEnum, parseIsoDate, useUrlParam } from "./utils/urlState";
 import { simulateDayStatArbTradesJs, normalizeStatArbTrade } from "./utils/statArbDayTrades";
@@ -129,8 +130,6 @@ function fmtDateFullBr(dStr) {
     return `${d}/${m}/${y}`;
 }
 
-const WORKSPACE_TAB_FROM_URL = { cockpit: "COCKPIT", xray: "RAIO_X", "stat-arb": "STAT_ARB" };
-const WORKSPACE_TAB_TO_URL = { COCKPIT: "cockpit", RAIO_X: "xray", STAT_ARB: "stat-arb" };
 
 export default function App() {
 
@@ -1031,12 +1030,7 @@ export default function App() {
                     {!isManual && (
                         <div className="topbar-center">
                             <div className="mw-track" role="tablist" aria-label="Seções do terminal">
-                                {[
-                                    { id: "COCKPIT", label: "Cockpit" },
-                                    { id: "RAIO_X", label: "Raio-X" },
-                                    { id: "STAT_ARB", label: "Stat-Arb" },
-                                    { id: "OPTIONS_RADAR", label: "Radar Opções" },
-                                ].map((tab) => (
+                                {WORKSPACE_TABS.map((tab) => (
                                     <button
                                         key={tab.id}
                                         type="button"
