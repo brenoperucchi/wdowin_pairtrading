@@ -2028,7 +2028,12 @@ export default function SaasWelcomePortal({
                         padding: "8px 0",
                     }}
                 >
-                    <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
+                    <a
+                        href={`${appBasePath()}/`}
+                        aria-label="Magic Walls, voltar para a página inicial"
+                        data-testid="portal-logo-home"
+                        style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0, textDecoration: "none", color: "inherit", cursor: "pointer" }}
+                    >
                         <WallsMark />
                         <span style={{ fontSize: 16, fontWeight: 600, color: "#eef0f5", lineHeight: 1, whiteSpace: "nowrap" }}>
                             Magic Walls
@@ -2037,7 +2042,7 @@ export default function SaasWelcomePortal({
                         <span className="mw-header-sub" style={{ fontFamily: FONT_MONO, fontSize: 12, color: "#848da2" }}>
                             WIN × WDO · B3
                         </span>
-                    </div>
+                    </a>
 
                     <nav className="mw-nav-links" aria-label="Navegação técnica">
                         <a href={hrefForRoute(LEARN_DEFAULT_ROUTE_KEY)} className="mw-p-nav-link" aria-current={view !== "" ? "page" : undefined} data-testid="portal-nav-learn">Conheça</a>
