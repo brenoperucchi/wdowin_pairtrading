@@ -8,6 +8,7 @@ export const ROUTE_PATHS = {
     charts: "/",
     manual: "/manual",
     morningVideo: "/morning-video",
+    plans: "/plans",
     admin: "/admin",
     adminMarketing: "/admin/marketing",
     adminMarketingCreate: "/admin/marketing/create",

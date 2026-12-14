@@ -4,6 +4,7 @@ import App from './App.jsx'
 import MorningWallsVideoModal from './components/MorningWallsVideoModal.jsx'
 import SaasAuthGate from './components/SaasAuthGate.jsx'
 import { CheckoutResultScreen, SubscriptionScreen } from './billing/SubscriptionScreen.jsx'
+import PublicPlans from './billing/PublicPlans.jsx'
 import MarketingAdmin from './components/MarketingAdmin.jsx'
 import AdminPublications from './admin/AdminPublications.jsx'
 import { ADMIN_SCREENS } from './admin/adminScreens.jsx'
@@ -88,7 +89,9 @@ function pickScreen() {
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
-    {saasEnabled ? (
+    {routeKey === 'plans' ? (
+      <PublicPlans />
+    ) : saasEnabled ? (
       <SaasAuthGate>{pickScreen()}</SaasAuthGate>
     ) : routeKey === 'notFound' ? (
       <NotFound />

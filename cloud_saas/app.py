@@ -48,7 +48,7 @@ from cloud_saas.billing.checkout import (
     cancel_pending_attempt,
     start_checkout,
 )
-from cloud_saas.billing.plans import PAID_PLANS
+from cloud_saas.billing.plans import FOUNDERS_LIMIT, PAID_PLANS, founders_summary
 from cloud_saas.billing.transmissions import TransmissionRecorder, dump, parse_row, safe_headers
 from cloud_saas.billing.settings import ALL_KEYS, SECRET_KEYS, BillingSettings, LiveCatalog, SettingsError, last4
 from cloud_saas.config import Settings
@@ -1630,6 +1630,30 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         if c_ts is not None and (b_ts is None or c_ts > b_ts):
             return cancel.get("created_at")
         return None
+
+    _public_plans_cache: dict[str, Any] = {"at": 0.0, "data": None}
+
+    @app.get("/api/v1/public/plans")
+    def public_plans():
+        """Página pública de planos: sem login. Preço vem do mesmo catálogo que cobra; só números dos fundadores."""
+        now = time.monotonic()
+        cached = _public_plans_cache["data"]
+        if cached is not None and now - _public_plans_cache["at"] < 20:
+            return cached
+        try:
+            founders = founders_summary(db.list_billing_customers())
+        except Exception:
+            founders = {"limit": FOUNDERS_LIMIT, "taken": 0, "remaining": FOUNDERS_LIMIT, "open": True, "unavailable": True}
+        data = {
+            "ok": True,
+            "founders": founders,
+            "plans": [
+                {"key": p.key, "name": p.name, "cycle": p.cycle, "price_cents": p.price_cents if p.sellable else None, "available": p.sellable}
+                for p in plan_catalog.values()
+            ],
+        }
+        _public_plans_cache.update(at=now, data=data)
+        return data
 
     @app.get("/api/v1/billing/plans")
     def billing_plans(user: dict = Depends(auth_billing)):

@@ -59,3 +59,24 @@ def load_catalog(plans_json: str = "") -> dict[str, Plan]:
         cents = int(cents) if isinstance(cents, (int, float)) and not isinstance(cents, bool) and cents > 0 else None
         catalog[key] = Plan(key=key, name=str(spec.get("name") or key.upper())[:40], cycle=cycle, price_cents=cents)
     return catalog
+
+
+FOUNDERS_LIMIT = 100
+_ACTIVE_STATUSES = ("active", "past_due")
+
+
+def founders_summary(customers: list[dict], limit: int = FOUNDERS_LIMIT) -> dict:
+    """Lista de Fundadores: as `limit` primeiras assinaturas pagas pela Asaas.
+
+    Conta quem tem plano pago ativo (ou com pagamento atrasado) assinado pela Asaas. Plano dado à mão pelo
+    admin (sem gateway) e teste gratuito não contam. Só números: nada de dados de cliente sai daqui.
+    """
+    taken = sum(
+        1
+        for c in customers
+        if str(c.get("plan") or "").lower() in PAID_PLANS
+        and str(c.get("status") or "").lower() in _ACTIVE_STATUSES
+        and str(c.get("gateway") or "").lower() == "asaas"
+    )
+    taken = min(taken, limit)
+    return {"limit": limit, "taken": taken, "remaining": limit - taken, "open": taken < limit}
