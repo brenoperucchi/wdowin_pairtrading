@@ -2084,7 +2084,7 @@ export default function SaasWelcomePortal({
                     display: grid;
                     grid-template-columns: minmax(0, 1.32fr) minmax(340px, 400px);
                     gap: 32px;
-                    align-items: start;
+                    align-items: center;
                     padding: 16px 0 8px;
                 }
                 /* Gráfico da anatomia dentro do hero: mais enxuto, sem o texto de apoio */
