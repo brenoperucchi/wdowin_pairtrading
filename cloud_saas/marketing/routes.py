@@ -21,6 +21,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from cloud_saas.marketing.channels import ChannelError, InstagramChannel, is_permission_error
+from cloud_saas.marketing.compliance import check_caption, describe
 from cloud_saas.marketing.store import MarketingStore
 
 DISCLAIMER = "Conteúdo educacional. Sem recomendação de investimento."
@@ -391,6 +392,9 @@ def register_marketing(
             _problem(422, "CAPTION_TOO_LONG", f"Máximo de {CAPTION_MAX} caracteres.")
         if caption.count("#") > HASHTAGS_MAX:
             _problem(422, "TOO_MANY_HASHTAGS", f"Máximo de {HASHTAGS_MAX} hashtags.")
+        violations = check_caption(caption)
+        if violations:
+            _problem(422, "COMPLIANCE_FAILED", f"A legenda tem termos que o Brand Bible proíbe: {describe(violations)}.")
         if not post["media_path"] or not os.path.exists(post["media_path"]):
             _problem(422, "MEDIA_REQUIRED", "O post não tem mídia.")
         now = datetime.now(timezone.utc).replace(microsecond=0).isoformat()

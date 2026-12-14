@@ -1,0 +1,15 @@
+# Rascunhos do dia (WIN e WDO) na fila de Marketing. Só cria rascunho: nunca aprova nem publica.
+# Instalação (systemd de usuário, só quando o Breno pedir):
+#   cp marketing-drafts.{service,timer} ~/.config/systemd/user/ && systemctl --user daemon-reload
+#   systemctl --user enable --now marketing-drafts.timer
+# Pré-requisitos na máquina que roda: python3 com playwright, /usr/bin/chromium (ou MW_CHROMIUM) e o arquivo de
+# credenciais abaixo (modo 600) com MW_BOT_EMAIL, MW_BOT_PASSWORD, MW_APP_URL e MW_API_URL.
+# O e-mail do robô precisa estar em MW_MARKETING_BOT_EMAILS no servidor (o que o impede de aprovar ou publicar).
+[Unit]
+Description=Rascunhos de Instagram do dia (Magic Walls)
+
+[Service]
+Type=oneshot
+EnvironmentFile=%h/.config/magicwalls-marketing.env
+WorkingDirectory=%h/Devs/miqueias/wdowin_pairtrading
+ExecStart=/bin/bash -c 'python3 scripts/marketing_drafts.py run --date "$(date +%%F)"'

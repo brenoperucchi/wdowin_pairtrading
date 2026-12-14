@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { COMPASS_BASE } from "../apiBase";
 import { authFetch } from "../utils/saasAuth";
 import { useUrlParam, writeParams } from "../utils/urlState";
-import { buildInstagramSignals, formatSessionDateBr } from "../utils/instagramSignalMetrics";
+import { buildInstagramCaption, buildInstagramSignals, formatSessionDateBr } from "../utils/instagramSignalMetrics";
+import { finalCaption } from "../utils/marketingCaption";
 import { CARD_DIMENSIONS, DEFAULT_CARD_PREFS, InstagramCardSvg, loadPrefs, svgElementToPngBlob } from "../components/instagramCard";
 import MorningWallsVideoModal from "../components/MorningWallsVideoModal";
 import { loadCardInputs } from "../marketing/studio/cardInputs";
@@ -21,6 +22,10 @@ const T = {
     date: "Data do pregão",
     format: "Formato",
     download: "Baixar PNG",
+    caption: "Legenda",
+    copyCaption: "Copiar legenda",
+    copied: "Legenda copiada",
+    copyError: "Não foi possível copiar a legenda.",
     downloading: "Gerando o PNG…",
     loading: "Carregando o dia…",
     loadError: "Não foi possível carregar os dados deste dia.",
@@ -61,6 +66,7 @@ function CardView({ asset, etapa1, format }) {
     const [inputs, setInputs] = useState({ key: "", status: "loading" });
     const [busy, setBusy] = useState(false);
     const [msg, setMsg] = useState("");
+    const [copied, setCopied] = useState(false);
     const svgRef = useRef(null);
     const wanted = `${asset}|${etapa1.selected_date}|${etapa1.timestamp || etapa1.updated_at || ""}`;
 
@@ -76,9 +82,18 @@ function CardView({ asset, etapa1, format }) {
     const dateInfo = useMemo(() => formatSessionDateBr(ready ? inputs.sessionDate || etapa1.selected_date : etapa1.selected_date), [ready, inputs.sessionDate, etapa1.selected_date]);
     const built = useMemo(() => (ready ? buildInstagramSignals(inputs.bars, inputs.divergences, asset, new Set()) : { activeSignals: [], summary: {} }), [ready, inputs, asset]);
     const rev = useReversalBoxes({ asset, bars: ready ? inputs.bars : null, walls: ready ? inputs.walls : null, sessionDate: ready ? inputs.sessionDate : "", enabled: prefs.showReversal !== false });
+    // Mesma legenda que o estúdio Criar monta (texto do dia + avisos fixos), para ver e copiar daqui.
+    const caption = useMemo(() => {
+        if (!ready || built.activeSignals.length === 0) return "";
+        const raw = buildInstagramCaption({ symKey: asset, dateInfo, activeSignals: built.activeSignals, summary: built.summary, handle: prefs.handle });
+        return finalCaption(raw, "end_of_day", asset);
+    }, [ready, asset, dateInfo, built, prefs.handle]);
     const failed = ready && (inputs.status === "sem_barras" || inputs.status === "erro_motor");
     const problem = failed ? (inputs.status === "sem_barras" ? T.noBars : T.engineError) : ready && built.activeSignals.length === 0 ? T.noSignals : "";
 
+    const copyCaption = async () => {
+        try { await navigator.clipboard.writeText(caption); setMsg(""); setCopied(true); setTimeout(() => setCopied(false), 1800); } catch { setMsg(T.copyError); }
+    };
     const download = async () => {
         setBusy(true); setMsg("");
         try {
@@ -121,8 +136,15 @@ function CardView({ asset, etapa1, format }) {
                 <button type="button" className="mw-btn mw-btn-primary" data-testid="preview-download" onClick={download} disabled={!ready || busy || failed}>{busy ? T.downloading : T.download}</button>
                 {ready && !failed && <span style={{ fontSize: 12, color: "var(--mw-text-3)" }}>{T.signals(built.activeSignals.length)} · {T.zones(rev.boxes.length)}</span>}
                 {ready && !rev.loading && !rev.auditOk && <span role="status" data-testid="preview-audit-warn" style={{ fontSize: 12, color: "var(--mw-text-3)" }}>{T.noAudit}</span>}
+                <button type="button" className="mw-btn mw-btn-secondary" data-testid="preview-copy-caption" onClick={copyCaption} disabled={!caption}>{copied ? T.copied : T.copyCaption}</button>
                 {msg && <span role="alert" style={{ fontSize: 12, color: "var(--mw-neg)" }}>{msg}</span>}
             </div>
+            {caption && (
+                <div style={{ width: "100%", maxWidth: 760 }}>
+                    <label style={label} htmlFor="preview-caption">{T.caption}</label>
+                    <textarea id="preview-caption" data-testid="preview-caption" readOnly value={caption} rows={10} style={{ ...control, height: "auto", width: "100%", padding: 10, lineHeight: 1.45, resize: "vertical", boxSizing: "border-box" }} />
+                </div>
+            )}
         </div>
     );
 }

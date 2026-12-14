@@ -3,7 +3,7 @@
 """Rascunhos automáticos de Instagram para a fila de Marketing.
 
 Duas metades, de propósito separadas:
-  coletar  navegador sem janela abre o app, escolhe a data e baixa o card e a legenda do botão "Card IG"
+  coletar  navegador sem janela abre Marketing > Visualização, escolhe a data e baixa o card e a legenda
            (o código real do front: uma só fonte dos números, sem recalcular nada em Python);
   enviar   cria o rascunho na API de Marketing e anexa o card. Nunca aprova nem publica.
 
@@ -29,6 +29,17 @@ import urllib.error
 import urllib.request
 from typing import Dict, List, Optional
 
+import importlib.util
+
+# O portão de conformidade é carregado pelo caminho do arquivo: importar o pacote cloud_saas.marketing puxaria o
+# FastAPI, que o Python que roda este script (agendado, sem o venv do servidor) pode não ter.
+_spec = importlib.util.spec_from_file_location(
+    "mw_marketing_compliance", pathlib.Path(__file__).resolve().parent.parent / "cloud_saas" / "marketing" / "compliance.py")
+_compliance = importlib.util.module_from_spec(_spec)
+sys.modules[_spec.name] = _compliance  # o @dataclass precisa achar o módulo em sys.modules
+_spec.loader.exec_module(_compliance)
+check_caption, describe = _compliance.check_caption, _compliance.describe
+
 ASSETS = ("WIN", "WDO")
 DISCLAIMER = "Conteúdo educacional. Sem recomendação de investimento."
 EXTRA_NOTICE = (
@@ -45,11 +56,16 @@ class DraftError(Exception):
 
 
 def build_caption(raw_legend: str, asset: str) -> str:
-    """Legenda do botão Card IG + avisos fixos. Recusa legenda sem contagem de sinais."""
+    """Legenda da Visualização + avisos fixos. Recusa legenda sem contagem de sinais ou que viole o Brand Bible."""
     text = (raw_legend or "").strip().replace("pagaram", "andaram a favor, ao menos,")
-    text = re.sub(r"\n⚠️ Conteúdo educacional[^\n]*$", "", text).rstrip()
     if not re.search(r"\d+\s+sinais?", text, re.I):
         raise DraftError(f"{asset}: a legenda não traz a contagem de sinais; não gerei o rascunho.")
+    violations = check_caption(text)
+    if violations:
+        raise DraftError(f"{asset}: a legenda viola o Brand Bible, não gerei o rascunho: {describe(violations)}.")
+    if EXTRA_NOTICE in text and DISCLAIMER in text:
+        return text  # já é a legenda final (a Visualização entrega com os avisos): não repete os avisos
+    text = re.sub(r"\n⚠️ Conteúdo educacional[^\n]*$", "", text).rstrip()
     return f"{text}\n\n{EXTRA_NOTICE}\n\n{DISCLAIMER} {PAST_NOTICE}\n#MagicWalls #{asset} #B3"
 
 
@@ -121,62 +137,52 @@ def enviar(api: Api, ref_date: str, folder: pathlib.Path) -> List[str]:
     return report
 
 
-def coletar(app_url: str, api: Api, ref_date: str, folder: pathlib.Path, fmt: str = "Feed") -> List[str]:
-    """Baixa card e legenda pelo botão Card IG (Playwright). Só lê o app; não escreve nada nele."""
+def coletar(app_url: str, api: Api, ref_date: str, folder: pathlib.Path, fmt: str = "FEED") -> List[str]:
+    """Baixa card e legenda pela tela Marketing > Visualização (Playwright). Só lê o app; não escreve nada nele."""
     from playwright.sync_api import sync_playwright  # importação tardia: só esta metade precisa dele
 
     api.login()
     auth = json.dumps({"access_token": api.token, "user": {"plan": "admin", "email": api.email}})
-    y, m, d = ref_date.split("-")
-    label = f"{d}/{m}/{y}"
     report: List[str] = []
     exe = os.environ.get("MW_CHROMIUM", "/usr/bin/chromium")
+    base = app_url.rstrip("/")
     with sync_playwright() as p:
         browser = p.chromium.launch(executable_path=exe, headless=True, args=["--no-sandbox"])
-        ctx = browser.new_context(viewport={"width": 1500, "height": 950}, accept_downloads=True)
-        ctx.add_init_script(f"window.localStorage.setItem('mw_saas_auth_v1', {json.dumps(auth)})")
-        ctx.grant_permissions(["clipboard-read", "clipboard-write"], origin=app_url.rstrip("/"))
-        page = ctx.new_page()
-        page.goto(app_url, wait_until="networkidle", timeout=60000)
-        page.wait_for_timeout(2000)
-        select, target = None, None
-        for idx in range(page.locator("select").count()):
-            candidate = page.locator("select").nth(idx)
-            options = candidate.locator("option").evaluate_all("o => o.map(x => [x.value, x.textContent])")
-            target = next((v for v, t in options if v == ref_date or label in t), None)
-            if target:
-                select = candidate
-                break
-        if select is None:
+        try:
+            ctx = browser.new_context(viewport={"width": 1500, "height": 1100}, accept_downloads=True)
+            ctx.add_init_script(f"window.localStorage.setItem('mw_saas_auth_v1', {json.dumps(auth)})")
+            page = ctx.new_page()
+            for asset in ASSETS:
+                url = f"{base}/admin/marketing/preview?tab={asset.lower()}&date={ref_date}" + ("" if fmt == "FEED" else f"&format={fmt}")
+                page.goto(url, wait_until="networkidle", timeout=60000)
+                try:
+                    page.wait_for_selector('[data-testid="preview-date"]', timeout=30000)
+                except Exception as exc:  # noqa: BLE001
+                    raise DraftError(f"{asset}: a tela Visualização não abriu ({exc.__class__.__name__}); sessão sem acesso ou app fora do ar") from exc
+                shown = page.locator('[data-testid="preview-date"]').input_value()
+                if shown != ref_date:
+                    raise DraftError(f"{asset}: a data {ref_date} não existe no app (mostrou {shown}); dia sem pregão?")
+                if page.locator('[data-testid="preview-load-error"]').count():
+                    raise DraftError(f"{asset}: o app não carregou os dados de {ref_date}")
+                button = page.locator('[data-testid="preview-download"]')
+                try:
+                    page.wait_for_function(
+                        "() => { const b = document.querySelector('[data-testid=\"preview-download\"]'); return b && !b.disabled; }",
+                        timeout=45000,
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    problem = page.locator('[data-testid="preview-problem"]')
+                    why = problem.first.inner_text() if problem.count() else "sem resposta"
+                    raise DraftError(f"{asset}: card indisponível para {ref_date} ({why})") from exc
+                out = folder / asset
+                out.mkdir(parents=True, exist_ok=True)
+                with page.expect_download(timeout=60000) as dl:
+                    button.click()
+                dl.value.save_as(str(out / "card.png"))
+                (out / "legenda.txt").write_text(page.locator('[data-testid="preview-caption"]').input_value(), encoding="utf-8")
+                report.append(f"{asset}: card e legenda baixados em {out}")
+        finally:
             browser.close()
-            raise DraftError(f"a data {ref_date} não existe em nenhum seletor do app (dia sem pregão?)")
-        select.select_option(target)
-        page.wait_for_timeout(15000)
-        buttons = page.get_by_text("Card IG")
-        if buttons.count() < len(ASSETS):
-            browser.close()
-            raise DraftError(f"o botão Card IG não apareceu para {ref_date} (sem sinais ou feed fora do ar)")
-        for i, asset in enumerate(ASSETS):
-            buttons.nth(i).click()
-            page.wait_for_timeout(1500)
-            title = page.locator("text=Gerador de Card Instagram").first.inner_text()
-            if asset not in title:
-                browser.close()
-                raise DraftError(f"modal inesperado: {title}")
-            page.get_by_role("button", name=re.compile(fmt, re.I)).first.click()
-            page.wait_for_timeout(800)
-            out = folder / asset
-            out.mkdir(parents=True, exist_ok=True)
-            with page.expect_download(timeout=60000) as dl:
-                page.get_by_role("button", name=re.compile("Baixar", re.I)).click()
-            dl.value.save_as(str(out / "card.png"))
-            page.get_by_role("button", name=re.compile("Copiar Legenda", re.I)).click()
-            page.wait_for_timeout(800)
-            (out / "legenda.txt").write_text(page.evaluate("navigator.clipboard.readText()"), encoding="utf-8")
-            report.append(f"{asset}: card e legenda baixados em {out}")
-            page.get_by_role("button", name=re.compile("Fechar", re.I)).first.click()
-            page.wait_for_timeout(800)
-        browser.close()
     return report
 
 

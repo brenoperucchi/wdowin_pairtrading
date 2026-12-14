@@ -123,6 +123,14 @@ class ApprovalRulesTests(MarketingBase):
         self.upload(pid)
         self.assertEqual(self.approve(pid).json()["code"], "TOO_MANY_HASHTAGS")
 
+    def test_cannot_approve_caption_that_breaks_the_brand_bible(self):
+        for bad in ("Compre agora, lucro garantido!", "Ganhe R$ 500 por dia com as Walls", "Vire consistente em 7 dias", "Sinal infalível"):
+            with self.subTest(bad=bad):
+                pid = self.make_post(caption=f"{bad}\n\n{DISCLAIMER}\n#MagicWalls", ref_date="2026-11-2" + str(len(bad) % 10))
+                self.upload(pid)
+                r = self.approve(pid)
+                self.assertEqual((r.status_code, r.json()["code"]), (422, "COMPLIANCE_FAILED"), r.text)
+
     def test_editing_caption_or_media_resets_approval(self):
         pid = self.approved_post()
         r = self.client.patch(f"{self.API}/posts/{pid}", headers=self.hdr, json={"caption": GOOD_CAPTION + " v2"})

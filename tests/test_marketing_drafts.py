@@ -97,3 +97,16 @@ class SendTests(MarketingBase):
             lines = md.enviar(api, "2026-11-25", folder)
         self.assertIn("não traz a contagem", lines[0])
         self.assertIn("rascunho", lines[1])
+
+
+class GateAndFinalCaptionTests(MarketingBase):
+    def test_final_caption_from_the_preview_is_not_wrapped_twice(self):
+        once = md.build_caption(RAW, "WDO")
+        twice = md.build_caption(once, "WDO")
+        self.assertEqual(once, twice)
+        self.assertEqual(twice.count(md.DISCLAIMER), 1)
+
+    def test_caption_that_breaks_the_brand_bible_never_becomes_a_draft(self):
+        with self.assertRaises(md.DraftError) as ctx:
+            md.build_caption("Pregão de 25/11 · WDO\n2 sinais: compre agora, lucro garantido.", "WDO")
+        self.assertIn("Brand Bible", str(ctx.exception))
