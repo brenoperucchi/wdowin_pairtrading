@@ -10,12 +10,11 @@ import IntradayCompassPanel from "./components/IntradayCompassPanel";
 import LiveTradingCalendar from "./components/LiveTradingCalendar";
 import StatArbBacktest2026Panel from "./components/StatArbBacktest2026Panel";
 import StatArbLiveTradePanel from "./components/StatArbLiveTradePanel";
-import MorningWallsVideoModal from "./components/MorningWallsVideoModal";
 import MagicWallsMark from "./components/MagicWallsMark";
 import OptionsStrategyRadarPanel from "./components/OptionsStrategyRadarPanel";
 import BovaOptionsContextBar from "./components/BovaOptionsContextBar";
 import { API_BASE, COMPASS_BASE, isManualChartMode, isWallsFlowMode } from "./apiBase";
-import { authFetch, canAccessMediaStudio, isSaasAuthEnabled } from "./utils/saasAuth";
+import { authFetch, isSaasAuthEnabled } from "./utils/saasAuth";
 import { decideDay } from "./utils/storedDays";
 import { parseEnum, parseIsoDate, useUrlParam } from "./utils/urlState";
 import { simulateDayStatArbTradesJs, normalizeStatArbTrade } from "./utils/statArbDayTrades";
@@ -153,13 +152,6 @@ export default function App() {
     const [storedDates, setStoredDates] = useState([]);     // pregões guardados no servidor (mais novo primeiro)
     const [feedLive, setFeedLive] = useState(null);         // null = ainda não sabemos
     const autoDayRef = useRef("");                           // dia que o painel abriu sozinho
-    const [showMorningVideoModal, setShowMorningVideoModal] = useState(false);
-    const [canUseMediaStudio, setCanUseMediaStudio] = useState(() => canAccessMediaStudio());
-    useEffect(() => {
-        const sync = (ev) => setCanUseMediaStudio(canAccessMediaStudio(ev?.detail?.user));
-        window.addEventListener("mw-saas-auth-updated", sync);
-        return () => window.removeEventListener("mw-saas-auth-updated", sync);
-    }, []);
     const [histDates, setHistDates] = useState([]);
     const [histDayData, setHistDayData] = useState(null);
     const [histLoading, setHistLoading] = useState(false);
@@ -1105,21 +1097,6 @@ export default function App() {
                     )}
 
                     <div className="topbar-right" style={{ gap: 10 }}>
-                        {(!isManual || isSaasAuthEnabled()) && canUseMediaStudio && (
-                            <button
-                                type="button"
-                                className="mw-btn mw-btn-secondary"
-                                data-testid="topbar-morning-video-btn"
-                                onClick={() => setShowMorningVideoModal(true)}
-                                title="Abrir Estúdio de Vídeo Animado Pré-Pregão 08h30 (Reels 9:16 e YouTube 16:9)"
-                            >
-                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                    <rect x="2" y="4" width="20" height="16" rx="2" />
-                                    <path d="m10 9 5 3-5 3V9z" />
-                                </svg>
-                                <span>Vídeo 08h30</span>
-                            </button>
-                        )}
 
                         {/* Status verdadeiro do feed (estático, zero pulsar falso) */}
                         <div style={{
@@ -1410,14 +1387,6 @@ export default function App() {
                     </span>
                 </footer>
             </div>
-            {canUseMediaStudio && showMorningVideoModal && (
-                <MorningWallsVideoModal
-                    isOpen={showMorningVideoModal}
-                    onClose={() => setShowMorningVideoModal(false)}
-                    selectedDate=""
-                    compassData={compassData}
-                />
-            )}
         </>
     );
 }

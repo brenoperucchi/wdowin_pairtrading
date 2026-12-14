@@ -1,8 +1,6 @@
 import React, { useState, useRef, useEffect, useMemo, useCallback, memo } from "react";
 import { API_BASE, COMPASS_BASE, FORCE_WALLS_FLOW, isManualChartMode } from "../apiBase";
-import { authFetch, canAccessMediaStudio } from "../utils/saasAuth";
-import InstagramCardModal from "./InstagramCardModal";
-import MorningWallsVideoModal from "./MorningWallsVideoModal";
+import { authFetch } from "../utils/saasAuth";
 import ConfluenceNarratorPanel from "./ConfluenceNarratorPanel";
 
 import { buildInstagramSignals, formatPtsLabel } from "../utils/instagramSignalMetrics";
@@ -12,20 +10,6 @@ import { MT5_TOP6_SET, WALLS_FLOW_6_IDS, filterSignalsForHost } from "../utils/s
 // Cor única das LINHAS de divergência (compra e venda, preço e fluxo). O NÚMERO da operação mantém a cor da direção
 // (verde compra, vermelho venda). Violeta não é usado em candles, paredes, fluxo nem AVWAP.
 const DIV_COLOR = "#a78bfa";
-const IconCamera = () => (
-    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
-        <circle cx="12" cy="13" r="3" />
-    </svg>
-);
-
-const IconFilm = () => (
-    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <rect x="2" y="4" width="20" height="16" rx="2" />
-        <path d="m10 9 5 3-5 3V9z" />
-    </svg>
-);
-
 const IconFullscreen = ({ exit = false }) => (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         {exit ? (
@@ -440,14 +424,6 @@ function FluxoRealAsgChart({
     const [flowPaneH, setFlowPaneH] = useState(() => (isWallsFlowLocalhost() ? 150 : 112));
     const [isChartFocused, setIsChartFocused] = useState(false);
     const [cursorZone, setCursorZone] = useState("PLOT"); // 'PLOT' | 'YAXIS' | 'SPLITTER'
-    const [showInstaModal, setShowInstaModal] = useState(false);
-    const [showMorningVideoModal, setShowMorningVideoModal] = useState(false);
-    const [canUseMediaStudio, setCanUseMediaStudio] = useState(() => canAccessMediaStudio());
-    useEffect(() => {
-        const sync = (ev) => setCanUseMediaStudio(canAccessMediaStudio(ev?.detail?.user));
-        window.addEventListener("mw-saas-auth-updated", sync);
-        return () => window.removeEventListener("mw-saas-auth-updated", sync);
-    }, []);
     const tvMetricsRef = useRef(null);
     const chartBoxRef = useRef(null);
     const [viewport, setViewport] = useState(() => {
@@ -2615,31 +2591,6 @@ function FluxoRealAsgChart({
                             </span>
                         </button>
                     )}
-                    {isSideBySide && canUseMediaStudio && (
-                        <div style={{ display: "inline-flex", alignItems: "center", gap: 6, marginLeft: "auto", flexShrink: 0 }}>
-                            <button
-                                type="button"
-                                className="mw-btn mw-btn-secondary"
-                                style={{ padding: "0 8px" }}
-                                onClick={() => setShowInstaModal(true)}
-                                title="Gerar card para Instagram (Stories 9:16 ou Feed 4:5)"
-                            >
-                                <IconCamera />
-                                <span>Card IG</span>
-                            </button>
-                            <button
-                                type="button"
-                                className="mw-btn mw-btn-secondary"
-                                style={{ padding: "0 8px" }}
-                                data-testid="open-morning-video-btn"
-                                onClick={() => setShowMorningVideoModal(true)}
-                                title="Gerar vídeo animado de início do pregão (Reels 9:16 ou 16:9)"
-                            >
-                                <IconFilm />
-                                <span>Vídeo 08h30</span>
-                            </button>
-                        </div>
-                    )}
                 </div>
 
                 {/* Direita (ou linha 2 dedicada no Lado a lado): Inspetor OHLC / Sinal focado + Exportações */}
@@ -2733,29 +2684,6 @@ function FluxoRealAsgChart({
                         )}
                     </div>
 
-                    {!isSideBySide && canUseMediaStudio && (
-                        <>
-                            <button
-                                type="button"
-                                className="mw-btn mw-btn-secondary"
-                                onClick={() => setShowInstaModal(true)}
-                                title="Gerar card para Instagram (Stories 9:16 ou Feed 4:5)"
-                            >
-                                <IconCamera />
-                                <span>Card IG</span>
-                            </button>
-                            <button
-                                type="button"
-                                className="mw-btn mw-btn-secondary"
-                                data-testid="open-morning-video-btn"
-                                onClick={() => setShowMorningVideoModal(true)}
-                                title="Gerar vídeo animado de início do pregão (Reels 9:16 ou 16:9)"
-                            >
-                                <IconFilm />
-                                <span>Vídeo 08h30</span>
-                            </button>
-                        </>
-                    )}
                 </div>
             </div>
 
@@ -6029,49 +5957,6 @@ function FluxoRealAsgChart({
                     </g>
                 )}
             </svg>
-            {canUseMediaStudio && showInstaModal && (() => {
-                const modalEngineList =
-                    (engineDivs.scopeKey === engineScopeKey && Array.isArray(engineDivs.list) && engineDivs.list.length > 0)
-                        ? engineDivs.list
-                        : (precomputedV32 || []);
-                return (
-                <InstagramCardModal
-                    isOpen={showInstaModal}
-                    onClose={() => setShowInstaModal(false)}
-                    symKey={symKey}
-                    sessionDate={sessionDate}
-                    bars={engineBars.length ? engineBars : series.filter((pt) => pt && !pt.is_prev_day)}
-                    walls={allWalls}
-                    divergences={
-                        isWallsHost && Array.isArray(modalEngineList) && modalEngineList.length > 0
-                            ? modalEngineList.map((d) => ({
-                                type: d.dir === 1 ? "BULL_DIV" : "BEAR_DIV",
-                                prevTime: d.f1_time,
-                                prevPrice: Number(d.f1_px),
-                                prevWave: Number(d.f1_wave),
-                                currTime: d.f2_time,
-                                currPrice: Number(d.f2_px),
-                                currWave: Number(d.f2_wave),
-                                confTime: d.conf_time,
-                                triggerTime: d.trigger_time,
-                                triggerKind: d.trigger_kind,
-                                nearWall: String(d.anchor || "").includes("WALL"),
-                                anchor: d.anchor,
-                                isPendingTrigger: false,
-                            }))
-                            : swingDivergences
-                    }
-                />
-                );
-            })()}
-            {canUseMediaStudio && showMorningVideoModal && (
-                <MorningWallsVideoModal
-                    isOpen={showMorningVideoModal}
-                    onClose={() => setShowMorningVideoModal(false)}
-                    selectedDate=""
-                    compassData={compassData}
-                />
-            )}
         </div>
     );
 }

@@ -1,0 +1,180 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { COMPASS_BASE } from "../apiBase";
+import { authFetch } from "../utils/saasAuth";
+import { useUrlParam, writeParams } from "../utils/urlState";
+import { buildInstagramSignals, formatSessionDateBr } from "../utils/instagramSignalMetrics";
+import { CARD_DIMENSIONS, DEFAULT_CARD_PREFS, InstagramCardSvg, loadPrefs, svgElementToPngBlob } from "../components/instagramCard";
+import MorningWallsVideoModal from "../components/MorningWallsVideoModal";
+import { loadCardInputs } from "../marketing/studio/cardInputs";
+import {
+    PREVIEW_FORMATS, PREVIEW_TABS, previewAsset, previewFileName, readPreviewDate, readPreviewFormat, readPreviewTab,
+} from "./previewLogic";
+
+// Visualização (somente plano admin). Caminho /admin/marketing/preview.
+// Mostra o que o sistema produz para o Instagram, sem criar rascunho: o card do dia do índice e do dólar, em cada
+// formato, e o vídeo das 08:30. Aba, formato e data ficam na URL. Para criar e enviar um post, use Criar.
+
+const T = {
+    title: "Visualização",
+    subtitle: "O card do dia e o vídeo pré-pregão, como saem para o Instagram. Aqui só se vê e se baixa; para criar o post, use Criar.",
+    date: "Data do pregão",
+    format: "Formato",
+    download: "Baixar PNG",
+    downloading: "Gerando o PNG…",
+    loading: "Carregando o dia…",
+    loadError: "Não foi possível carregar os dados deste dia.",
+    noBars: "Sem dados de mercado para este dia.",
+    engineError: "O motor de divergências não respondeu. O card sairia sem sinais.",
+    noSignals: "Nenhum sinal neste dia.",
+    signals: (n) => (n === 1 ? "1 sinal" : `${n} sinais`),
+    create: "Criar post com este card",
+};
+
+const label = { display: "block", fontSize: 12, color: "var(--mw-text-3)", marginBottom: 4 };
+const control = { height: 36, borderRadius: 8, border: "1px solid var(--mw-hairline-strong)", background: "var(--mw-surface-2, transparent)", color: "var(--mw-text)", padding: "0 10px", fontSize: 13 };
+const pill = (on) => ({ height: 32, padding: "0 12px", borderRadius: 999, fontSize: 12, cursor: "pointer", fontWeight: on ? 700 : 500, color: on ? "var(--mw-accent-ink)" : "var(--mw-text-3)", background: on ? "var(--mw-accent-soft)" : "transparent", border: `1px solid ${on ? "var(--mw-accent-border)" : "var(--mw-hairline-strong)"}` });
+
+const getJson = async (url, options) => {
+    const res = await authFetch(url, options);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.json();
+};
+const fetchDivs = (body) => getJson(`${COMPASS_BASE}/api/compass/divergencias_motor`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+function useEtapa1(date) {
+    const [state, setState] = useState({ status: "loading", data: null, requested: date });
+    useEffect(() => {
+        let cancelled = false;
+        const q = date ? `?date_str=${encodeURIComponent(date)}` : "";
+        getJson(`${COMPASS_BASE}/api/compass/etapa1${q}`)
+            .then((data) => { if (!cancelled) setState({ status: "ok", data, requested: date }); })
+            .catch(() => { if (!cancelled) setState({ status: "erro", data: null, requested: date }); });
+        return () => { cancelled = true; };
+    }, [date]);
+    return state.requested === date ? state : { status: "loading", data: null, requested: date };
+}
+
+function CardView({ asset, etapa1, format }) {
+    const prefs = useMemo(() => ({ ...DEFAULT_CARD_PREFS, ...loadPrefs() }), []);
+    const [inputs, setInputs] = useState({ key: "", status: "loading" });
+    const [busy, setBusy] = useState(false);
+    const [msg, setMsg] = useState("");
+    const svgRef = useRef(null);
+    const wanted = `${asset}|${etapa1.selected_date}|${etapa1.timestamp || etapa1.updated_at || ""}`;
+
+    useEffect(() => {
+        let cancelled = false;
+        loadCardInputs({ etapa1, asset, fetchDivs }).then((r) => { if (!cancelled) setInputs({ ...r, key: wanted }); });
+        return () => { cancelled = true; };
+        // wanted resume etapa1 + ativo
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [wanted]);
+
+    const ready = inputs.key === wanted;
+    const dateInfo = useMemo(() => formatSessionDateBr(ready ? inputs.sessionDate || etapa1.selected_date : etapa1.selected_date), [ready, inputs.sessionDate, etapa1.selected_date]);
+    const built = useMemo(() => (ready ? buildInstagramSignals(inputs.bars, inputs.divergences, asset, new Set()) : { activeSignals: [], summary: {} }), [ready, inputs, asset]);
+    const failed = ready && (inputs.status === "sem_barras" || inputs.status === "erro_motor");
+    const problem = failed ? (inputs.status === "sem_barras" ? T.noBars : T.engineError) : ready && built.activeSignals.length === 0 ? T.noSignals : "";
+
+    const download = async () => {
+        setBusy(true); setMsg("");
+        try {
+            const dim = CARD_DIMENSIONS[format] || CARD_DIMENSIONS.FEED;
+            const blob = await svgElementToPngBlob(svgRef.current, dim.width, dim.height, { embedFonts: true });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url; a.download = previewFileName(asset, dateInfo.iso, format); a.click();
+            setTimeout(() => URL.revokeObjectURL(url), 2000);
+        } catch (e) { setMsg(String(e.message || e)); } finally { setBusy(false); }
+    };
+
+    return (
+        <div style={{ display: "grid", gap: 12, justifyItems: "start" }} data-testid={`preview-card-${asset}`}>
+            {!ready && <div style={{ color: "var(--mw-text-2)" }}>{T.loading}</div>}
+            {problem && <div role="alert" data-testid="preview-problem" style={{ color: failed ? "var(--mw-neg)" : "var(--mw-text-2)", fontSize: 13 }}>{problem}</div>}
+            <div style={{ width: "100%", maxWidth: format === "STORIES" ? 360 : 460, opacity: ready ? 1 : 0.4 }}>
+                <InstagramCardSvg
+                    svgRef={svgRef}
+                    variant={format}
+                    bars={ready ? inputs.bars : []}
+                    walls={ready ? inputs.walls : []}
+                    activeSignals={built.activeSignals}
+                    summary={built.summary}
+                    symKey={asset}
+                    dateInfo={dateInfo}
+                    brandTitle={prefs.brandTitle}
+                    handle={prefs.handle}
+                    showFlow={prefs.showFlow}
+                    showGauss={prefs.showGauss}
+                    showWalls={prefs.showWalls}
+                    showMidWalls={prefs.showMidWalls}
+                    showDivLines={prefs.showDivLines}
+                    rulerMode={prefs.rulerMode}
+                />
+            </div>
+            <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+                <button type="button" className="mw-btn mw-btn-primary" data-testid="preview-download" onClick={download} disabled={!ready || busy || failed}>{busy ? T.downloading : T.download}</button>
+                {ready && !failed && <span style={{ fontSize: 12, color: "var(--mw-text-3)" }}>{T.signals(built.activeSignals.length)}</span>}
+                {msg && <span role="alert" style={{ fontSize: 12, color: "var(--mw-neg)" }}>{msg}</span>}
+            </div>
+        </div>
+    );
+}
+
+export default function AdminPreview() {
+    const [tabParam] = useUrlParam("tab");
+    const [formatParam] = useUrlParam("format");
+    const [dateParam] = useUrlParam("date");
+    const tab = readPreviewTab(tabParam);
+    const format = readPreviewFormat(formatParam);
+    const date = readPreviewDate(dateParam);
+    const asset = previewAsset(tab);
+    const etapa = useEtapa1(asset ? date : "__none__");
+    const [seen, setSeen] = useState({ src: null, list: [] });
+    const fetched = etapa.data?.available_dates;
+    if (Array.isArray(fetched) && fetched.length && seen.src !== fetched) setSeen({ src: fetched, list: fetched });
+    const shownDate = etapa.data?.selected_date || date;
+
+    return (
+        <section style={{ display: "grid", gap: 14 }} data-testid="admin-preview">
+            <header>
+                <h2 style={{ margin: 0, fontSize: 18 }}>{T.title}</h2>
+                <p style={{ margin: "4px 0 0", fontSize: 13, color: "var(--mw-text-3)" }}>{T.subtitle}</p>
+            </header>
+            <div role="tablist" aria-label={T.title} style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                {PREVIEW_TABS.map((t) => (
+                    <button key={t.key} type="button" role="tab" aria-selected={tab === t.key} data-testid={`preview-tab-${t.key}`} style={pill(tab === t.key)} onClick={() => writeParams({ tab: t.key === "win" ? "" : t.key })}>{t.label}</button>
+                ))}
+            </div>
+
+            {asset ? (
+                <>
+                    <div style={{ display: "flex", gap: 14, flexWrap: "wrap", alignItems: "end" }}>
+                        <div>
+                            <label style={label} htmlFor="preview-date">{T.date}</label>
+                            <select id="preview-date" style={control} value={shownDate} data-testid="preview-date" onChange={(e) => writeParams({ date: e.target.value }, { replace: true })}>
+                                {!seen.list.includes(shownDate) && <option value={shownDate}>{shownDate || "…"}</option>}
+                                {seen.list.slice(0, 60).map((d) => <option key={d} value={d}>{d}</option>)}
+                            </select>
+                        </div>
+                        <div>
+                            <div style={label}>{T.format}</div>
+                            <div role="group" aria-label={T.format} style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                                {PREVIEW_FORMATS.map((f) => (
+                                    <button key={f.key} type="button" aria-pressed={format === f.key} data-testid={`preview-format-${f.key}`} style={pill(format === f.key)} onClick={() => writeParams({ format: f.key === "FEED" ? "" : f.key })}>{f.label}</button>
+                                ))}
+                            </div>
+                        </div>
+                    </div>
+                    {etapa.status === "loading" && <div style={{ color: "var(--mw-text-2)" }}>{T.loading}</div>}
+                    {etapa.status === "erro" && <div role="alert" style={{ color: "var(--mw-neg)" }} data-testid="preview-load-error">{T.loadError}</div>}
+                    {etapa.status === "ok" && <CardView key={asset} asset={asset} etapa1={etapa.data} format={format} />}
+                </>
+            ) : (
+                <div data-testid="preview-video" style={{ borderRadius: 12, overflow: "hidden", border: "1px solid var(--mw-hairline)" }}>
+                    <MorningWallsVideoModal isOpen standalone />
+                </div>
+            )}
+        </section>
+    );
+}

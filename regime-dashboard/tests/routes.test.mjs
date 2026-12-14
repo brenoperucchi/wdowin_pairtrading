@@ -9,7 +9,7 @@ test("cada rota tem um caminho em inglês e a leitura volta à mesma chave", () 
         assert.equal(routeKeyFromPathname(path, ""), key);
     }
     assert.deepEqual(Object.values(ROUTE_PATHS).sort(), [
-        "/", "/admin", "/admin/marketing", "/admin/marketing/create", "/admin/payments", "/admin/payments/asaas", "/admin/plans", "/admin/users", "/manual", "/morning-video", "/plans", "/subscribe", "/learn", "/learn/gex-regimes", "/learn/recent-sessions", "/learn/real-days", "/learn/how-it-works", "/learn/whats-included", "/learn/faq",
+        "/", "/admin", "/admin/marketing", "/admin/marketing/create", "/admin/marketing/preview", "/admin/payments", "/admin/payments/asaas", "/admin/plans", "/admin/users", "/manual", "/morning-video", "/plans", "/subscribe", "/learn", "/learn/gex-regimes", "/learn/recent-sessions", "/learn/real-days", "/learn/how-it-works", "/learn/whats-included", "/learn/faq",
         "/subscription", "/subscription/success", "/subscription/cancelled", "/subscription/expired",
     ].sort());
 });
@@ -17,6 +17,7 @@ test("cada rota tem um caminho em inglês e a leitura volta à mesma chave", () 
 test("barra final, index.html e prefixo do túnel não mudam a rota; caminho desconhecido é notFound", () => {
     assert.equal(routeKeyFromPathname("/admin/marketing/", ""), "adminMarketing");
     assert.equal(routeKeyFromPathname("/admin/marketing/create", ""), "adminMarketingCreate");
+    assert.equal(routeKeyFromPathname("/admin/marketing/preview", ""), "adminMarketingPreview");
     assert.equal(routeKeyFromPathname("/index.html", ""), "charts");
     assert.equal(routeKeyFromPathname("/magicwall", ""), "charts");
     assert.equal(routeKeyFromPathname("/magicwall/manual", ""), "manual");
