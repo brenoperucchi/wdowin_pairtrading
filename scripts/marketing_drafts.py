@@ -137,7 +137,7 @@ def enviar(api: Api, ref_date: str, folder: pathlib.Path) -> List[str]:
     return report
 
 
-def coletar(app_url: str, api: Api, ref_date: str, folder: pathlib.Path, fmt: str = "FEED") -> List[str]:
+def coletar(app_url: str, api: Api, ref_date: str, folder: pathlib.Path, fmt: str = "FEED", prepare=None) -> List[str]:
     """Baixa card e legenda pela tela Marketing > Visualização (Playwright). Só lê o app; não escreve nada nele."""
     from playwright.sync_api import sync_playwright  # importação tardia: só esta metade precisa dele
 
@@ -151,6 +151,8 @@ def coletar(app_url: str, api: Api, ref_date: str, folder: pathlib.Path, fmt: st
         try:
             ctx = browser.new_context(viewport={"width": 1500, "height": 1100}, accept_downloads=True)
             ctx.add_init_script(f"window.localStorage.setItem('mw_saas_auth_v1', {json.dumps(auth)})")
+            if prepare:
+                prepare(ctx)  # gancho de teste: permite interceptar chamadas do app (ex.: motor de divergências)
             page = ctx.new_page()
             for asset in ASSETS:
                 url = f"{base}/admin/marketing/preview?tab={asset.lower()}&date={ref_date}" + ("" if fmt == "FEED" else f"&format={fmt}")
