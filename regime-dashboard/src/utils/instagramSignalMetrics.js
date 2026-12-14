@@ -517,7 +517,7 @@ export function buildInstagramCaption({ symKey, dateInfo, activeSignals, summary
         ? ` · ${summary.stopCount} stop${summary.stopCount > 1 ? "s" : ""} (-${formatPtsLabel(summary.totalStopPts, isWdo, false)})`
         : " · 0 stops";
     const neutralDetail = summary.neutralCount > 0 ? ` · ${summary.neutralCount} sem desfecho` : "";
-    const sumTxt = `Total: ${summary.totalSignals} sinais (${summary.winCount} andou${summary.winCount === 1 ? "" : "ram"} ≥${protTxt} a favor${stopsDetail}${neutralDetail}) · Soma a favor, hipotética (soma dos maiores movimentos, não é resultado de conta): ${formatPtsLabel(summary.netPts, isWdo)}`;
+    const sumTxt = `Total: ${summary.totalSignals} sinais (${summary.winCount} ${summary.winCount === 1 ? "andou" : "andaram"} ≥${protTxt} a favor${stopsDetail}${neutralDetail}) · Soma a favor, hipotética (soma dos maiores movimentos, não é resultado de conta): ${formatPtsLabel(summary.netPts, isWdo)}`;
     const cleanHandle = handle ? handle.trim() : "@magicwallsb3";
     const footer = [
         `Terminal GEX + Fluxo Smart Money: www.magicwalls.com.br`,

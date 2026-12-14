@@ -924,7 +924,7 @@ export function CardHeaderAndKpis({
     const dateLabel = dateInfo.weekday ? `${dateInfo.weekday}, ${dateInfo.short}` : dateInfo.short;
     // protegido = andou o mínimo a favor antes do stop; sinal sem desfecho (ex.: entrou na última barra) é outra coisa
     const outcomeTxt = [
-        `${summary.winCount} andou${summary.winCount === 1 ? "" : "ram"} a favor`,
+        `${summary.winCount} ${summary.winCount === 1 ? "andou" : "andaram"} a favor`,
         `${summary.stopCount} stop${summary.stopCount === 1 ? "" : "s"}`,
         summary.neutralCount > 0 ? `${summary.neutralCount} sem desfecho` : null,
     ].filter(Boolean).join(" · ");
