@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import MagicWallsMark from "./MagicWallsMark";
+import PortalPlansCard from "./PortalPlansCard";
+import { appBasePath } from "../routes";
 import { SIGNAL_RULES } from "../utils/instagramSignalMetrics";
 
 const PROTECT_LABEL = `≥${SIGNAL_RULES.WIN.protectPts} / ≥${SIGNAL_RULES.WDO.protectPts} pts`;
@@ -537,6 +539,7 @@ export default function SaasWelcomePortal({
     const [wlSuccess, setWlSuccess] = useState(false);
 
     const loginCardRef = useRef(null);
+    const [accessOpen, setAccessOpen] = useState(() => urlMeta.openTrial);
     const trialNameRef = useRef(null);
 
     const [regimeMode, setRegimeMode] = useState("positive");
@@ -845,17 +848,27 @@ export default function SaasWelcomePortal({
     const requireInviteCode = Boolean(trialConfig?.require_invite_code);
     const turnstileSiteKey = String(trialConfig?.turnstile_site_key || "");
 
+    // O cartão de acesso (Entrar | Testar N dias) abre num modal; na página fica o cartão de planos.
     const goToTrialForm = () => {
         setAuthTab("trial");
         setTrialError("");
         setWlError("");
-        if (loginCardRef.current) {
-            loginCardRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
-        }
+        setAccessOpen(true);
         setTimeout(() => {
             trialNameRef.current?.focus();
         }, 250);
     };
+    const openLogin = () => {
+        setAuthTab("login");
+        setTrialError("");
+        setAccessOpen(true);
+    };
+    useEffect(() => {
+        if (!accessOpen) return undefined;
+        const onKey = (e) => { if (e.key === "Escape") setAccessOpen(false); };
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+    }, [accessOpen]);
 
     const handleTrialFormSubmit = async (e) => {
         e.preventDefault();
@@ -933,6 +946,566 @@ export default function SaasWelcomePortal({
                 : "Fora do pregão";
     const statusDotColor =
         cloudReachable === false ? "#e5484d" : feedStatus === "live" ? "#4cc38a" : cloudReachable ? "#848da2" : "#38bdf8";
+
+    const accessCard = (
+            <aside id="login-card" ref={loginCardRef}>
+                <div
+                    style={{
+                        background: "#131720",
+                        border: "1px solid rgba(238, 240, 245, 0.1)",
+                        borderRadius: 12,
+                        padding: 24,
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 16,
+                    }}
+                >
+                    {/* Seletor de aba: Entrar | Testar 15 dias */}
+                    <div
+                        role="tablist"
+                        aria-label="Modo de acesso"
+                        style={{
+                            display: "grid",
+                            gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+                            background: "#0a0c12",
+                            border: "1px solid rgba(238, 240, 245, 0.08)",
+                            borderRadius: 8,
+                            padding: 4,
+                            gap: 4,
+                        }}
+                    >
+                        <button
+                            type="button"
+                            role="tab"
+                            data-testid="saas-tab-login"
+                            aria-selected={authTab === "login"}
+                            onClick={() => setAuthTab("login")}
+                            className="mw-p-tab"
+                            style={{ justifyContent: "center" }}
+                        >
+                            Entrar
+                        </button>
+                        <button
+                            type="button"
+                            role="tab"
+                            data-testid="saas-tab-trial"
+                            aria-selected={authTab === "trial"}
+                            onClick={() => setAuthTab("trial")}
+                            className="mw-p-tab"
+                            style={{ justifyContent: "center" }}
+                        >
+                            {acceptingTrials ? `Testar ${trialDays} dias` : "Lista de espera"}
+                        </button>
+                    </div>
+
+                    {authTab === "login" ? (
+                        <form
+                            onSubmit={onSubmit}
+                            style={{ display: "flex", flexDirection: "column", gap: 16 }}
+                        >
+                            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                                <h2 style={{ margin: 0, fontSize: 18, fontWeight: 500, color: "#eef0f5", lineHeight: 1.25 }}>
+                                    Acesso ao terminal
+                                </h2>
+                                <span style={{ fontFamily: FONT_MONO, fontSize: 12, color: "#848da2" }}>
+                                    Magic Walls · WIN × WDO
+                                </span>
+                            </div>
+
+                            {bannerMsg && (
+                                <div
+                                    data-testid="saas-auth-banner"
+                                    style={{
+                                        padding: "10px 12px",
+                                        borderRadius: 8,
+                                        background: "#261316",
+                                        border: "1px solid rgba(229, 72, 77, 0.36)",
+                                        color: "#fca5a5",
+                                        fontSize: 13,
+                                        lineHeight: 1.45,
+                                    }}
+                                >
+                                    {bannerMsg}
+                                </div>
+                            )}
+
+                            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                                <label
+                                    htmlFor="mw-email-input"
+                                    style={{ fontSize: 12, fontWeight: 500, color: "#a3a9b8" }}
+                                >
+                                    E-mail da assinatura
+                                </label>
+                                <input
+                                    id="mw-email-input"
+                                    data-testid="saas-email-input"
+                                    type="email"
+                                    required
+                                    autoComplete="email"
+                                    value={email}
+                                    onChange={(e) => setEmail(e.target.value)}
+                                    placeholder="voce@exemplo.com"
+                                    className="mw-p-input"
+                                />
+                            </div>
+
+                            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                                <label
+                                    htmlFor="mw-password-input"
+                                    style={{ fontSize: 12, fontWeight: 500, color: "#a3a9b8" }}
+                                >
+                                    Senha
+                                </label>
+                                <div style={{ position: "relative" }}>
+                                    <input
+                                        id="mw-password-input"
+                                        data-testid="saas-password-input"
+                                        type={showPassword ? "text" : "password"}
+                                        required
+                                        autoComplete="current-password"
+                                        value={password}
+                                        onChange={(e) => setPassword(e.target.value)}
+                                        placeholder="••••••••"
+                                        className="mw-p-input"
+                                        style={{ paddingRight: 76 }}
+                                    />
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowPassword((prev) => !prev)}
+                                        style={{
+                                            position: "absolute",
+                                            right: 6,
+                                            top: "50%",
+                                            transform: "translateY(-50%)",
+                                            height: 28,
+                                            padding: "0 8px",
+                                            borderRadius: 6,
+                                            border: "1px solid rgba(238, 240, 245, 0.1)",
+                                            background: "#1b212e",
+                                            color: "#a3a9b8",
+                                            fontFamily: FONT_MONO,
+                                            fontSize: 11,
+                                            fontWeight: 400,
+                                            cursor: "pointer",
+                                        }}
+                                    >
+                                        {showPassword ? "Ocultar" : "Mostrar"}
+                                    </button>
+                                </div>
+                            </div>
+
+                            <button
+                                data-testid="saas-login-btn"
+                                type="submit"
+                                disabled={submitting}
+                                className="mw-p-btn-primary"
+                                style={{ marginTop: 4 }}
+                            >
+                                {submitting ? "Autenticando..." : "Entrar no terminal"}
+                            </button>
+
+                            <div
+                                style={{
+                                    borderTop: "1px solid rgba(238, 240, 245, 0.08)",
+                                    paddingTop: 12,
+                                    fontSize: 12,
+                                    color: "#848da2",
+                                    lineHeight: 1.5,
+                                    display: "flex",
+                                    flexDirection: "column",
+                                    gap: 6,
+                                }}
+                            >
+                                <div>
+                                    Ainda não tem acesso?{" "}
+                                    <button
+                                        type="button"
+                                        onClick={() => setAuthTab("trial")}
+                                        style={{
+                                            background: "none",
+                                            border: "none",
+                                            padding: 0,
+                                            color: "#7dd3fc",
+                                            fontFamily: FONT_SANS,
+                                            fontSize: 12,
+                                            fontWeight: 500,
+                                            cursor: "pointer",
+                                        }}
+                                    >
+                                        {acceptingTrials ? `Ativar teste de ${trialDays} dias` : "Entrar na lista de espera"}
+                                    </button>
+                                </div>
+                                <div>
+                                    Suporte:{" "}
+                                    <a
+                                        href="https://instagram.com/magicwallsb3"
+                                        target="_blank"
+                                        rel="noreferrer noopener"
+                                        className="mw-p-text-link"
+                                    >
+                                        @magicwallsb3
+                                    </a>
+                                </div>
+                            </div>
+                        </form>
+                    ) : acceptingTrials ? (
+                        <form
+                            data-testid="saas-trial-form"
+                            onSubmit={handleTrialFormSubmit}
+                            style={{ display: "flex", flexDirection: "column", gap: 14 }}
+                        >
+                            <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8 }}>
+                                <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                                    <h2 style={{ margin: 0, fontSize: 18, fontWeight: 500, color: "#eef0f5", lineHeight: 1.25 }}>
+                                        Teste grátis por {trialDays} dias
+                                    </h2>
+                                    <span style={{ fontFamily: FONT_MONO, fontSize: 12, color: "#848da2" }}>
+                                        Acesso imediato · WIN × WDO
+                                    </span>
+                                </div>
+                                {slotsRemaining !== null && (
+                                    <span
+                                        data-testid="trial-slots-badge"
+                                        style={{
+                                            padding: "2px 8px",
+                                            borderRadius: 6,
+                                            background: "#1b212e",
+                                            border: "1px solid rgba(125, 211, 252, 0.25)",
+                                            fontFamily: FONT_MONO,
+                                            fontSize: 11,
+                                            fontVariantNumeric: "tabular-nums",
+                                            color: "#7dd3fc",
+                                            whiteSpace: "nowrap",
+                                        }}
+                                    >
+                                        {slotsRemaining} vagas
+                                    </span>
+                                )}
+                            </div>
+
+                            {trialError && (
+                                <div
+                                    data-testid="trial-error-banner"
+                                    style={{
+                                        padding: "10px 12px",
+                                        borderRadius: 8,
+                                        background: "#261316",
+                                        border: "1px solid rgba(229, 72, 77, 0.36)",
+                                        color: "#fca5a5",
+                                        fontSize: 13,
+                                        lineHeight: 1.45,
+                                    }}
+                                >
+                                    {trialError}
+                                </div>
+                            )}
+
+                            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                                <label htmlFor="mw-trial-name" style={{ fontSize: 12, fontWeight: 500, color: "#a3a9b8" }}>
+                                    Nome completo
+                                </label>
+                                <input
+                                    ref={trialNameRef}
+                                    id="mw-trial-name"
+                                    data-testid="trial-name-input"
+                                    type="text"
+                                    required
+                                    minLength={3}
+                                    autoComplete="name"
+                                    value={trialName}
+                                    onChange={(e) => setTrialName(e.target.value)}
+                                    placeholder="Seu nome"
+                                    className="mw-p-input"
+                                />
+                            </div>
+
+                            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                                <label htmlFor="mw-trial-email" style={{ fontSize: 12, fontWeight: 500, color: "#a3a9b8" }}>
+                                    E-mail
+                                </label>
+                                <input
+                                    id="mw-trial-email"
+                                    data-testid="trial-email-input"
+                                    type="email"
+                                    required
+                                    autoComplete="email"
+                                    value={trialEmail}
+                                    onChange={(e) => setTrialEmail(e.target.value)}
+                                    placeholder="voce@exemplo.com"
+                                    className="mw-p-input"
+                                />
+                            </div>
+
+                            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                                <label htmlFor="mw-trial-phone" style={{ fontSize: 12, fontWeight: 500, color: "#a3a9b8" }}>
+                                    WhatsApp (com DDD)
+                                </label>
+                                <input
+                                    id="mw-trial-phone"
+                                    data-testid="trial-phone-input"
+                                    type="tel"
+                                    required
+                                    autoComplete="tel"
+                                    value={trialPhone}
+                                    onChange={(e) => setTrialPhone(formatBrPhoneInput(e.target.value))}
+                                    placeholder="(11) 99999-9999"
+                                    className="mw-p-input"
+                                />
+                            </div>
+
+                            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                                <label htmlFor="mw-trial-password" style={{ fontSize: 12, fontWeight: 500, color: "#a3a9b8" }}>
+                                    Senha de acesso (mín. 8 caracteres)
+                                </label>
+                                <div style={{ position: "relative" }}>
+                                    <input
+                                        id="mw-trial-password"
+                                        data-testid="trial-password-input"
+                                        type={showTrialPassword ? "text" : "password"}
+                                        required
+                                        minLength={8}
+                                        autoComplete="new-password"
+                                        value={trialPassword}
+                                        onChange={(e) => setTrialPassword(e.target.value)}
+                                        placeholder="Mínimo 8 caracteres"
+                                        className="mw-p-input"
+                                        style={{ paddingRight: 76 }}
+                                    />
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowTrialPassword((prev) => !prev)}
+                                        style={{
+                                            position: "absolute",
+                                            right: 6,
+                                            top: "50%",
+                                            transform: "translateY(-50%)",
+                                            height: 28,
+                                            padding: "0 8px",
+                                            borderRadius: 6,
+                                            border: "1px solid rgba(238, 240, 245, 0.1)",
+                                            background: "#1b212e",
+                                            color: "#a3a9b8",
+                                            fontFamily: FONT_MONO,
+                                            fontSize: 11,
+                                            fontWeight: 400,
+                                            cursor: "pointer",
+                                        }}
+                                    >
+                                        {showTrialPassword ? "Ocultar" : "Mostrar"}
+                                    </button>
+                                </div>
+                            </div>
+
+                            {(requireInviteCode || trialInviteCode.length > 0) && (
+                                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                                    <label htmlFor="mw-trial-invite" style={{ fontSize: 12, fontWeight: 500, color: "#a3a9b8" }}>
+                                        Código de convite
+                                    </label>
+                                    <input
+                                        id="mw-trial-invite"
+                                        data-testid="trial-invite-input"
+                                        type="text"
+                                        required={requireInviteCode}
+                                        value={trialInviteCode}
+                                        onChange={(e) => setTrialInviteCode(e.target.value.toUpperCase())}
+                                        placeholder="EX: TURMA15"
+                                        className="mw-p-input"
+                                        style={{ fontFamily: FONT_MONO }}
+                                    />
+                                </div>
+                            )}
+
+                            <TurnstileBox
+                                siteKey={turnstileSiteKey}
+                                resetKey={turnstileResetKey}
+                                onToken={setTurnstileToken}
+                            />
+
+                            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                                <label style={{ display: "flex", alignItems: "flex-start", gap: 10, fontSize: 12, lineHeight: 1.45, color: "#a3a9b8", cursor: "pointer" }}>
+                                    <input
+                                        data-testid="trial-terms-checkbox"
+                                        type="checkbox"
+                                        checked={trialTermsAccepted}
+                                        onChange={(e) => setTrialTermsAccepted(e.target.checked)}
+                                        style={{ marginTop: 2 }}
+                                    />
+                                    <span>
+                                        Aceito os Termos de Uso (software analítico CVM 20, LGPD e licença individual).{" "}
+                                        <button
+                                            type="button"
+                                            onClick={() => setShowTermsSummary((s) => !s)}
+                                            style={{
+                                                background: "none",
+                                                border: "none",
+                                                padding: 0,
+                                                color: "#7dd3fc",
+                                                fontFamily: FONT_SANS,
+                                                fontSize: 12,
+                                                cursor: "pointer",
+                                            }}
+                                        >
+                                            {showTermsSummary ? "Ocultar resumo" : "Ver resumo"}
+                                        </button>
+                                    </span>
+                                </label>
+
+                                {showTermsSummary && (
+                                    <div
+                                        style={{
+                                            padding: 10,
+                                            borderRadius: 6,
+                                            background: "#0a0c12",
+                                            border: "1px solid rgba(238, 240, 245, 0.08)",
+                                            fontSize: 11.5,
+                                            lineHeight: 1.5,
+                                            color: "#848da2",
+                                        }}
+                                    >
+                                        1. Software estritamente analítico/educacional (CVM 20/2021), sem recomendação de compra ou venda. 2. Risco elevado em futuros. 3. Sessão única por usuário com marca d&apos;água forense.
+                                    </div>
+                                )}
+                            </div>
+
+                            <button
+                                data-testid="trial-submit-btn"
+                                type="submit"
+                                disabled={trialSubmitting}
+                                className="mw-p-btn-primary"
+                            >
+                                {trialSubmitting ? "Ativando acesso..." : `Ativar ${trialDays} dias grátis`}
+                            </button>
+                        </form>
+                    ) : (
+                        <form
+                            data-testid="saas-waitlist-form"
+                            onSubmit={handleWaitlistFormSubmit}
+                            style={{ display: "flex", flexDirection: "column", gap: 14 }}
+                        >
+                            <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8 }}>
+                                <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                                    <h2 style={{ margin: 0, fontSize: 18, fontWeight: 500, color: "#eef0f5", lineHeight: 1.25 }}>
+                                        Lista de espera · Nova turma
+                                    </h2>
+                                    <span style={{ fontSize: 12.5, color: "#a3a9b8", lineHeight: 1.45 }}>
+                                        As vagas deste lote foram preenchidas. Avise-me assim que liberar.
+                                    </span>
+                                </div>
+                                <span
+                                    style={{
+                                        padding: "2px 8px",
+                                        borderRadius: 6,
+                                        background: "#211d17",
+                                        border: "1px solid rgba(212, 162, 89, 0.3)",
+                                        fontFamily: FONT_MONO,
+                                        fontSize: 11,
+                                        color: "#d4a259",
+                                        whiteSpace: "nowrap",
+                                    }}
+                                >
+                                    Lote cheio
+                                </span>
+                            </div>
+
+                            {wlError && (
+                                <div
+                                    data-testid="waitlist-error-banner"
+                                    style={{
+                                        padding: "10px 12px",
+                                        borderRadius: 8,
+                                        background: "#261316",
+                                        border: "1px solid rgba(229, 72, 77, 0.36)",
+                                        color: "#fca5a5",
+                                        fontSize: 13,
+                                        lineHeight: 1.45,
+                                    }}
+                                >
+                                    {wlError}
+                                </div>
+                            )}
+
+                            {wlSuccess ? (
+                                <div
+                                    data-testid="waitlist-success-banner"
+                                    style={{
+                                        padding: 14,
+                                        borderRadius: 8,
+                                        background: "#10231b",
+                                        border: "1px solid rgba(76, 195, 138, 0.36)",
+                                        color: "#4cc38a",
+                                        fontSize: 13,
+                                        lineHeight: 1.55,
+                                    }}
+                                >
+                                    Contato salvo na lista de espera. Avisaremos pelo WhatsApp e e-mail na próxima abertura de vagas.
+                                </div>
+                            ) : (
+                                <>
+                                    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                                        <label htmlFor="mw-wl-name" style={{ fontSize: 12, fontWeight: 500, color: "#a3a9b8" }}>
+                                            Nome completo
+                                        </label>
+                                        <input
+                                            id="mw-wl-name"
+                                            data-testid="waitlist-name-input"
+                                            type="text"
+                                            required
+                                            value={wlName}
+                                            onChange={(e) => setWlName(e.target.value)}
+                                            placeholder="Seu nome"
+                                            className="mw-p-input"
+                                        />
+                                    </div>
+                                    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                                        <label htmlFor="mw-wl-email" style={{ fontSize: 12, fontWeight: 500, color: "#a3a9b8" }}>
+                                            E-mail
+                                        </label>
+                                        <input
+                                            id="mw-wl-email"
+                                            data-testid="waitlist-email-input"
+                                            type="email"
+                                            required
+                                            value={wlEmail}
+                                            onChange={(e) => setWlEmail(e.target.value)}
+                                            placeholder="voce@exemplo.com"
+                                            className="mw-p-input"
+                                        />
+                                    </div>
+                                    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                                        <label htmlFor="mw-wl-phone" style={{ fontSize: 12, fontWeight: 500, color: "#a3a9b8" }}>
+                                            WhatsApp (com DDD)
+                                        </label>
+                                        <input
+                                            id="mw-wl-phone"
+                                            data-testid="waitlist-phone-input"
+                                            type="tel"
+                                            required
+                                            value={wlPhone}
+                                            onChange={(e) => setWlPhone(formatBrPhoneInput(e.target.value))}
+                                            placeholder="(11) 99999-9999"
+                                            className="mw-p-input"
+                                        />
+                                    </div>
+                                    <TurnstileBox
+                                        siteKey={turnstileSiteKey}
+                                        resetKey={turnstileResetKey}
+                                        onToken={setTurnstileToken}
+                                    />
+                                    <button
+                                        data-testid="waitlist-submit-btn"
+                                        type="submit"
+                                        disabled={wlSubmitting}
+                                        className="mw-p-btn-primary"
+                                    >
+                                        {wlSubmitting ? "Enviando..." : "Entrar na lista de espera"}
+                                    </button>
+                                </>
+                            )}
+                        </form>
+                    )}
+                </div>
+            </aside>
+    );
 
     return (
         <div
@@ -1447,6 +2020,7 @@ export default function SaasWelcomePortal({
                         <a href="#dias-reais" className="mw-p-nav-link">Dias reais</a>
                         <a href="#como-funciona" className="mw-p-nav-link">Como funciona</a>
                         <a href="#o-que-inclui" className="mw-p-nav-link">O que inclui</a>
+                        <a href={`${appBasePath()}/plans`} className="mw-p-nav-link" data-testid="portal-nav-plans">Planos</a>
                         <a href="#faq" className="mw-p-nav-link">FAQ</a>
                     </nav>
 
@@ -1468,6 +2042,16 @@ export default function SaasWelcomePortal({
                             <span style={{ width: 6, height: 6, borderRadius: "50%", background: statusDotColor }} />
                             <span className="mw-header-status-text">{statusLabel}</span>
                         </span>
+
+                        <button
+                            type="button"
+                            onClick={openLogin}
+                            className="mw-p-btn-secondary"
+                            data-testid="saas-open-login"
+                            style={{ height: 32, padding: "0 12px", fontSize: 12.5 }}
+                        >
+                            Entrar
+                        </button>
 
                         <button
                             type="button"
@@ -1554,563 +2138,12 @@ export default function SaasWelcomePortal({
                     </div>
 
                     {/* Card de Acesso / Ativação Trial 15 dias */}
-                    <aside id="login-card" ref={loginCardRef}>
-                        <div
-                            style={{
-                                background: "#131720",
-                                border: "1px solid rgba(238, 240, 245, 0.1)",
-                                borderRadius: 12,
-                                padding: 24,
-                                display: "flex",
-                                flexDirection: "column",
-                                gap: 16,
-                            }}
-                        >
-                            {/* Seletor de aba: Entrar | Testar 15 dias */}
-                            <div
-                                role="tablist"
-                                aria-label="Modo de acesso"
-                                style={{
-                                    display: "grid",
-                                    gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-                                    background: "#0a0c12",
-                                    border: "1px solid rgba(238, 240, 245, 0.08)",
-                                    borderRadius: 8,
-                                    padding: 4,
-                                    gap: 4,
-                                }}
-                            >
-                                <button
-                                    type="button"
-                                    role="tab"
-                                    data-testid="saas-tab-login"
-                                    aria-selected={authTab === "login"}
-                                    onClick={() => setAuthTab("login")}
-                                    className="mw-p-tab"
-                                    style={{ justifyContent: "center" }}
-                                >
-                                    Entrar
-                                </button>
-                                <button
-                                    type="button"
-                                    role="tab"
-                                    data-testid="saas-tab-trial"
-                                    aria-selected={authTab === "trial"}
-                                    onClick={() => setAuthTab("trial")}
-                                    className="mw-p-tab"
-                                    style={{ justifyContent: "center" }}
-                                >
-                                    {acceptingTrials ? `Testar ${trialDays} dias` : "Lista de espera"}
-                                </button>
-                            </div>
-
-                            {authTab === "login" ? (
-                                <form
-                                    onSubmit={onSubmit}
-                                    style={{ display: "flex", flexDirection: "column", gap: 16 }}
-                                >
-                                    <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                                        <h2 style={{ margin: 0, fontSize: 18, fontWeight: 500, color: "#eef0f5", lineHeight: 1.25 }}>
-                                            Acesso ao terminal
-                                        </h2>
-                                        <span style={{ fontFamily: FONT_MONO, fontSize: 12, color: "#848da2" }}>
-                                            Magic Walls · WIN × WDO
-                                        </span>
-                                    </div>
-
-                                    {bannerMsg && (
-                                        <div
-                                            data-testid="saas-auth-banner"
-                                            style={{
-                                                padding: "10px 12px",
-                                                borderRadius: 8,
-                                                background: "#261316",
-                                                border: "1px solid rgba(229, 72, 77, 0.36)",
-                                                color: "#fca5a5",
-                                                fontSize: 13,
-                                                lineHeight: 1.45,
-                                            }}
-                                        >
-                                            {bannerMsg}
-                                        </div>
-                                    )}
-
-                                    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                                        <label
-                                            htmlFor="mw-email-input"
-                                            style={{ fontSize: 12, fontWeight: 500, color: "#a3a9b8" }}
-                                        >
-                                            E-mail da assinatura
-                                        </label>
-                                        <input
-                                            id="mw-email-input"
-                                            data-testid="saas-email-input"
-                                            type="email"
-                                            required
-                                            autoComplete="email"
-                                            value={email}
-                                            onChange={(e) => setEmail(e.target.value)}
-                                            placeholder="voce@exemplo.com"
-                                            className="mw-p-input"
-                                        />
-                                    </div>
-
-                                    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                                        <label
-                                            htmlFor="mw-password-input"
-                                            style={{ fontSize: 12, fontWeight: 500, color: "#a3a9b8" }}
-                                        >
-                                            Senha
-                                        </label>
-                                        <div style={{ position: "relative" }}>
-                                            <input
-                                                id="mw-password-input"
-                                                data-testid="saas-password-input"
-                                                type={showPassword ? "text" : "password"}
-                                                required
-                                                autoComplete="current-password"
-                                                value={password}
-                                                onChange={(e) => setPassword(e.target.value)}
-                                                placeholder="••••••••"
-                                                className="mw-p-input"
-                                                style={{ paddingRight: 76 }}
-                                            />
-                                            <button
-                                                type="button"
-                                                onClick={() => setShowPassword((prev) => !prev)}
-                                                style={{
-                                                    position: "absolute",
-                                                    right: 6,
-                                                    top: "50%",
-                                                    transform: "translateY(-50%)",
-                                                    height: 28,
-                                                    padding: "0 8px",
-                                                    borderRadius: 6,
-                                                    border: "1px solid rgba(238, 240, 245, 0.1)",
-                                                    background: "#1b212e",
-                                                    color: "#a3a9b8",
-                                                    fontFamily: FONT_MONO,
-                                                    fontSize: 11,
-                                                    fontWeight: 400,
-                                                    cursor: "pointer",
-                                                }}
-                                            >
-                                                {showPassword ? "Ocultar" : "Mostrar"}
-                                            </button>
-                                        </div>
-                                    </div>
-
-                                    <button
-                                        data-testid="saas-login-btn"
-                                        type="submit"
-                                        disabled={submitting}
-                                        className="mw-p-btn-primary"
-                                        style={{ marginTop: 4 }}
-                                    >
-                                        {submitting ? "Autenticando..." : "Entrar no terminal"}
-                                    </button>
-
-                                    <div
-                                        style={{
-                                            borderTop: "1px solid rgba(238, 240, 245, 0.08)",
-                                            paddingTop: 12,
-                                            fontSize: 12,
-                                            color: "#848da2",
-                                            lineHeight: 1.5,
-                                            display: "flex",
-                                            flexDirection: "column",
-                                            gap: 6,
-                                        }}
-                                    >
-                                        <div>
-                                            Ainda não tem acesso?{" "}
-                                            <button
-                                                type="button"
-                                                onClick={() => setAuthTab("trial")}
-                                                style={{
-                                                    background: "none",
-                                                    border: "none",
-                                                    padding: 0,
-                                                    color: "#7dd3fc",
-                                                    fontFamily: FONT_SANS,
-                                                    fontSize: 12,
-                                                    fontWeight: 500,
-                                                    cursor: "pointer",
-                                                }}
-                                            >
-                                                {acceptingTrials ? `Ativar teste de ${trialDays} dias` : "Entrar na lista de espera"}
-                                            </button>
-                                        </div>
-                                        <div>
-                                            Suporte:{" "}
-                                            <a
-                                                href="https://instagram.com/magicwallsb3"
-                                                target="_blank"
-                                                rel="noreferrer noopener"
-                                                className="mw-p-text-link"
-                                            >
-                                                @magicwallsb3
-                                            </a>
-                                        </div>
-                                    </div>
-                                </form>
-                            ) : acceptingTrials ? (
-                                <form
-                                    data-testid="saas-trial-form"
-                                    onSubmit={handleTrialFormSubmit}
-                                    style={{ display: "flex", flexDirection: "column", gap: 14 }}
-                                >
-                                    <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8 }}>
-                                        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                                            <h2 style={{ margin: 0, fontSize: 18, fontWeight: 500, color: "#eef0f5", lineHeight: 1.25 }}>
-                                                Teste grátis por {trialDays} dias
-                                            </h2>
-                                            <span style={{ fontFamily: FONT_MONO, fontSize: 12, color: "#848da2" }}>
-                                                Acesso imediato · WIN × WDO
-                                            </span>
-                                        </div>
-                                        {slotsRemaining !== null && (
-                                            <span
-                                                data-testid="trial-slots-badge"
-                                                style={{
-                                                    padding: "2px 8px",
-                                                    borderRadius: 6,
-                                                    background: "#1b212e",
-                                                    border: "1px solid rgba(125, 211, 252, 0.25)",
-                                                    fontFamily: FONT_MONO,
-                                                    fontSize: 11,
-                                                    fontVariantNumeric: "tabular-nums",
-                                                    color: "#7dd3fc",
-                                                    whiteSpace: "nowrap",
-                                                }}
-                                            >
-                                                {slotsRemaining} vagas
-                                            </span>
-                                        )}
-                                    </div>
-
-                                    {trialError && (
-                                        <div
-                                            data-testid="trial-error-banner"
-                                            style={{
-                                                padding: "10px 12px",
-                                                borderRadius: 8,
-                                                background: "#261316",
-                                                border: "1px solid rgba(229, 72, 77, 0.36)",
-                                                color: "#fca5a5",
-                                                fontSize: 13,
-                                                lineHeight: 1.45,
-                                            }}
-                                        >
-                                            {trialError}
-                                        </div>
-                                    )}
-
-                                    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                                        <label htmlFor="mw-trial-name" style={{ fontSize: 12, fontWeight: 500, color: "#a3a9b8" }}>
-                                            Nome completo
-                                        </label>
-                                        <input
-                                            ref={trialNameRef}
-                                            id="mw-trial-name"
-                                            data-testid="trial-name-input"
-                                            type="text"
-                                            required
-                                            minLength={3}
-                                            autoComplete="name"
-                                            value={trialName}
-                                            onChange={(e) => setTrialName(e.target.value)}
-                                            placeholder="Seu nome"
-                                            className="mw-p-input"
-                                        />
-                                    </div>
-
-                                    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                                        <label htmlFor="mw-trial-email" style={{ fontSize: 12, fontWeight: 500, color: "#a3a9b8" }}>
-                                            E-mail
-                                        </label>
-                                        <input
-                                            id="mw-trial-email"
-                                            data-testid="trial-email-input"
-                                            type="email"
-                                            required
-                                            autoComplete="email"
-                                            value={trialEmail}
-                                            onChange={(e) => setTrialEmail(e.target.value)}
-                                            placeholder="voce@exemplo.com"
-                                            className="mw-p-input"
-                                        />
-                                    </div>
-
-                                    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                                        <label htmlFor="mw-trial-phone" style={{ fontSize: 12, fontWeight: 500, color: "#a3a9b8" }}>
-                                            WhatsApp (com DDD)
-                                        </label>
-                                        <input
-                                            id="mw-trial-phone"
-                                            data-testid="trial-phone-input"
-                                            type="tel"
-                                            required
-                                            autoComplete="tel"
-                                            value={trialPhone}
-                                            onChange={(e) => setTrialPhone(formatBrPhoneInput(e.target.value))}
-                                            placeholder="(11) 99999-9999"
-                                            className="mw-p-input"
-                                        />
-                                    </div>
-
-                                    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                                        <label htmlFor="mw-trial-password" style={{ fontSize: 12, fontWeight: 500, color: "#a3a9b8" }}>
-                                            Senha de acesso (mín. 8 caracteres)
-                                        </label>
-                                        <div style={{ position: "relative" }}>
-                                            <input
-                                                id="mw-trial-password"
-                                                data-testid="trial-password-input"
-                                                type={showTrialPassword ? "text" : "password"}
-                                                required
-                                                minLength={8}
-                                                autoComplete="new-password"
-                                                value={trialPassword}
-                                                onChange={(e) => setTrialPassword(e.target.value)}
-                                                placeholder="Mínimo 8 caracteres"
-                                                className="mw-p-input"
-                                                style={{ paddingRight: 76 }}
-                                            />
-                                            <button
-                                                type="button"
-                                                onClick={() => setShowTrialPassword((prev) => !prev)}
-                                                style={{
-                                                    position: "absolute",
-                                                    right: 6,
-                                                    top: "50%",
-                                                    transform: "translateY(-50%)",
-                                                    height: 28,
-                                                    padding: "0 8px",
-                                                    borderRadius: 6,
-                                                    border: "1px solid rgba(238, 240, 245, 0.1)",
-                                                    background: "#1b212e",
-                                                    color: "#a3a9b8",
-                                                    fontFamily: FONT_MONO,
-                                                    fontSize: 11,
-                                                    fontWeight: 400,
-                                                    cursor: "pointer",
-                                                }}
-                                            >
-                                                {showTrialPassword ? "Ocultar" : "Mostrar"}
-                                            </button>
-                                        </div>
-                                    </div>
-
-                                    {(requireInviteCode || trialInviteCode.length > 0) && (
-                                        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                                            <label htmlFor="mw-trial-invite" style={{ fontSize: 12, fontWeight: 500, color: "#a3a9b8" }}>
-                                                Código de convite
-                                            </label>
-                                            <input
-                                                id="mw-trial-invite"
-                                                data-testid="trial-invite-input"
-                                                type="text"
-                                                required={requireInviteCode}
-                                                value={trialInviteCode}
-                                                onChange={(e) => setTrialInviteCode(e.target.value.toUpperCase())}
-                                                placeholder="EX: TURMA15"
-                                                className="mw-p-input"
-                                                style={{ fontFamily: FONT_MONO }}
-                                            />
-                                        </div>
-                                    )}
-
-                                    <TurnstileBox
-                                        siteKey={turnstileSiteKey}
-                                        resetKey={turnstileResetKey}
-                                        onToken={setTurnstileToken}
-                                    />
-
-                                    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                                        <label style={{ display: "flex", alignItems: "flex-start", gap: 10, fontSize: 12, lineHeight: 1.45, color: "#a3a9b8", cursor: "pointer" }}>
-                                            <input
-                                                data-testid="trial-terms-checkbox"
-                                                type="checkbox"
-                                                checked={trialTermsAccepted}
-                                                onChange={(e) => setTrialTermsAccepted(e.target.checked)}
-                                                style={{ marginTop: 2 }}
-                                            />
-                                            <span>
-                                                Aceito os Termos de Uso (software analítico CVM 20, LGPD e licença individual).{" "}
-                                                <button
-                                                    type="button"
-                                                    onClick={() => setShowTermsSummary((s) => !s)}
-                                                    style={{
-                                                        background: "none",
-                                                        border: "none",
-                                                        padding: 0,
-                                                        color: "#7dd3fc",
-                                                        fontFamily: FONT_SANS,
-                                                        fontSize: 12,
-                                                        cursor: "pointer",
-                                                    }}
-                                                >
-                                                    {showTermsSummary ? "Ocultar resumo" : "Ver resumo"}
-                                                </button>
-                                            </span>
-                                        </label>
-
-                                        {showTermsSummary && (
-                                            <div
-                                                style={{
-                                                    padding: 10,
-                                                    borderRadius: 6,
-                                                    background: "#0a0c12",
-                                                    border: "1px solid rgba(238, 240, 245, 0.08)",
-                                                    fontSize: 11.5,
-                                                    lineHeight: 1.5,
-                                                    color: "#848da2",
-                                                }}
-                                            >
-                                                1. Software estritamente analítico/educacional (CVM 20/2021), sem recomendação de compra ou venda. 2. Risco elevado em futuros. 3. Sessão única por usuário com marca d&apos;água forense.
-                                            </div>
-                                        )}
-                                    </div>
-
-                                    <button
-                                        data-testid="trial-submit-btn"
-                                        type="submit"
-                                        disabled={trialSubmitting}
-                                        className="mw-p-btn-primary"
-                                    >
-                                        {trialSubmitting ? "Ativando acesso..." : `Ativar ${trialDays} dias grátis`}
-                                    </button>
-                                </form>
-                            ) : (
-                                <form
-                                    data-testid="saas-waitlist-form"
-                                    onSubmit={handleWaitlistFormSubmit}
-                                    style={{ display: "flex", flexDirection: "column", gap: 14 }}
-                                >
-                                    <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8 }}>
-                                        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                                            <h2 style={{ margin: 0, fontSize: 18, fontWeight: 500, color: "#eef0f5", lineHeight: 1.25 }}>
-                                                Lista de espera · Nova turma
-                                            </h2>
-                                            <span style={{ fontSize: 12.5, color: "#a3a9b8", lineHeight: 1.45 }}>
-                                                As vagas deste lote foram preenchidas. Avise-me assim que liberar.
-                                            </span>
-                                        </div>
-                                        <span
-                                            style={{
-                                                padding: "2px 8px",
-                                                borderRadius: 6,
-                                                background: "#211d17",
-                                                border: "1px solid rgba(212, 162, 89, 0.3)",
-                                                fontFamily: FONT_MONO,
-                                                fontSize: 11,
-                                                color: "#d4a259",
-                                                whiteSpace: "nowrap",
-                                            }}
-                                        >
-                                            Lote cheio
-                                        </span>
-                                    </div>
-
-                                    {wlError && (
-                                        <div
-                                            data-testid="waitlist-error-banner"
-                                            style={{
-                                                padding: "10px 12px",
-                                                borderRadius: 8,
-                                                background: "#261316",
-                                                border: "1px solid rgba(229, 72, 77, 0.36)",
-                                                color: "#fca5a5",
-                                                fontSize: 13,
-                                                lineHeight: 1.45,
-                                            }}
-                                        >
-                                            {wlError}
-                                        </div>
-                                    )}
-
-                                    {wlSuccess ? (
-                                        <div
-                                            data-testid="waitlist-success-banner"
-                                            style={{
-                                                padding: 14,
-                                                borderRadius: 8,
-                                                background: "#10231b",
-                                                border: "1px solid rgba(76, 195, 138, 0.36)",
-                                                color: "#4cc38a",
-                                                fontSize: 13,
-                                                lineHeight: 1.55,
-                                            }}
-                                        >
-                                            Contato salvo na lista de espera. Avisaremos pelo WhatsApp e e-mail na próxima abertura de vagas.
-                                        </div>
-                                    ) : (
-                                        <>
-                                            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                                                <label htmlFor="mw-wl-name" style={{ fontSize: 12, fontWeight: 500, color: "#a3a9b8" }}>
-                                                    Nome completo
-                                                </label>
-                                                <input
-                                                    id="mw-wl-name"
-                                                    data-testid="waitlist-name-input"
-                                                    type="text"
-                                                    required
-                                                    value={wlName}
-                                                    onChange={(e) => setWlName(e.target.value)}
-                                                    placeholder="Seu nome"
-                                                    className="mw-p-input"
-                                                />
-                                            </div>
-                                            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                                                <label htmlFor="mw-wl-email" style={{ fontSize: 12, fontWeight: 500, color: "#a3a9b8" }}>
-                                                    E-mail
-                                                </label>
-                                                <input
-                                                    id="mw-wl-email"
-                                                    data-testid="waitlist-email-input"
-                                                    type="email"
-                                                    required
-                                                    value={wlEmail}
-                                                    onChange={(e) => setWlEmail(e.target.value)}
-                                                    placeholder="voce@exemplo.com"
-                                                    className="mw-p-input"
-                                                />
-                                            </div>
-                                            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                                                <label htmlFor="mw-wl-phone" style={{ fontSize: 12, fontWeight: 500, color: "#a3a9b8" }}>
-                                                    WhatsApp (com DDD)
-                                                </label>
-                                                <input
-                                                    id="mw-wl-phone"
-                                                    data-testid="waitlist-phone-input"
-                                                    type="tel"
-                                                    required
-                                                    value={wlPhone}
-                                                    onChange={(e) => setWlPhone(formatBrPhoneInput(e.target.value))}
-                                                    placeholder="(11) 99999-9999"
-                                                    className="mw-p-input"
-                                                />
-                                            </div>
-                                            <TurnstileBox
-                                                siteKey={turnstileSiteKey}
-                                                resetKey={turnstileResetKey}
-                                                onToken={setTurnstileToken}
-                                            />
-                                            <button
-                                                data-testid="waitlist-submit-btn"
-                                                type="submit"
-                                                disabled={wlSubmitting}
-                                                className="mw-p-btn-primary"
-                                            >
-                                                {wlSubmitting ? "Enviando..." : "Entrar na lista de espera"}
-                                            </button>
-                                        </>
-                                    )}
-                                </form>
-                            )}
-                        </div>
-                    </aside>
+                    <PortalPlansCard
+                        trialLabel={acceptingTrials ? `Testar ${trialDays} dias` : "Lista de espera"}
+                        acceptingTrials={acceptingTrials}
+                        onTrial={goToTrialForm}
+                        onLogin={openLogin}
+                    />
                 </section>
 
                 {/* Faixa 2: Momento #1 — Anatomia Interativa GEX + Fluxo e Divergências */}
@@ -3295,6 +3328,30 @@ export default function SaasWelcomePortal({
                     </p>
                 </div>
             </footer>
+
+            {accessOpen && (
+                <div
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="Acesso ao Magic Walls"
+                    data-testid="saas-access-modal"
+                    onMouseDown={(e) => { if (e.target === e.currentTarget) setAccessOpen(false); }}
+                    style={{ position: "fixed", inset: 0, zIndex: 60, background: "rgba(5, 7, 12, 0.72)", display: "grid", placeItems: "start center", padding: "56px 16px 24px", overflowY: "auto" }}
+                >
+                    <div style={{ width: "min(440px, 100%)", position: "relative" }}>
+                        <button
+                            type="button"
+                            aria-label="Fechar"
+                            data-testid="saas-access-close"
+                            onClick={() => setAccessOpen(false)}
+                            style={{ position: "absolute", top: 10, right: 10, zIndex: 1, width: 28, height: 28, borderRadius: 6, border: "1px solid rgba(238, 240, 245, 0.16)", background: "#0a0c12", color: "#eef0f5", cursor: "pointer", fontSize: 16, lineHeight: 1 }}
+                        >
+                            ×
+                        </button>
+                        {accessCard}
+                    </div>
+                </div>
+            )}
         </div>
     );
 }
