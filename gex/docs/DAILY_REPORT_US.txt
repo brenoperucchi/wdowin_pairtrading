@@ -1,72 +1,72 @@
 =================================================================
   RELATORIO DIARIO DE TENDENCIA E MAGIC WALLS WALLS - S&P 500 / US500 (CBOE)
-  Vencimento de Referencia: 2026-12-11 (Multi-Exp: 27 vencs, Top OI: 2026-12-18) | Data Ref: 11/12/2026
+  Vencimento de Referencia: 2026-12-14 (Multi-Exp: 27 vencs, Top OI: 2026-12-18) | Data Ref: 14/12/2026
 =================================================================
 
 [+] STATUS DO MERCADO (REGIME GEX):
-    US500 Atual:       7043.64  (SPX: 7046.57 | SPY: $702.79)
-    Gamma Flip Point:  7394.34
+    US500 Atual:       7075.93  (SPX: 7066.17 | SPY: $708.68)
+    Gamma Flip Point:  7286.74
     Regime de Gamma:   NEGATIVE GAMMA (Zona de Alta Volatilidade / Hedge Vendido)
     Vies do Dia:       QUEDA / ALTA VOLATILIDADE (Choppy/Rapido)
     Dinamica de MM:    Os Market Makers estao vendidos em Gamma. Eles aceleram a tendencia vendendo nas quedas e comprando nas altas para zerar o delta.
 
 [+] NIVEIS CRITICOS DA CURVA GAMMA:
-    [-] MIN GAMMA (Piso de Queda Livre)   : US500 6921.40
-    [o] GAMMA FLIP (Divisor/Pivot do Dia)  : US500 7394.34
-    [+] MAX GAMMA (Teto Gravitacional)    : US500 7535.11
+    [-] MIN GAMMA (Piso de Queda Livre)   : US500 6902.43
+    [o] GAMMA FLIP (Divisor/Pivot do Dia)  : US500 7286.74
+    [+] MAX GAMMA (Teto Gravitacional)    : US500 7410.47
 
 [+] MAGIC WALLS WALLS DETECTADAS (Strikes Proximos):
 -----------------------------------------------------------------
   TIPO       | STRIKE SPY   | EQUIVALENTE ES   | GEX NET ($ Milhoes)    | LARGURA
 -----------------------------------------------------------------
-  WALL *     | $733.00      | ES 7345.40      | $            -821.90M | Width 1
-  WALL *     | $732.00      | ES 7335.41      | $              55.29M | Width 1
-  WALL *     | $731.00      | ES 7325.41      | $              28.50M | Width 1
-  WALL *     | $730.00      | ES 7315.42      | $            -578.24M | Width 1
-  WALL *     | $729.00      | ES 7305.43      | $              46.65M | Width 1
-  WALL *     | $728.00      | ES 7295.43      | $           -2442.78M | Width 1
-  WALL *     | $727.00      | ES 7285.44      | $            -218.05M | Width 1
-  WALL *     | $726.00      | ES 7275.44      | $             174.79M | Width 1
-  WALL *     | $725.00      | ES 7265.45      | $             -39.23M | Width 1
-  WALL *     | $724.00      | ES 7255.46      | $             -11.64M | Width 1
-  WALL *     | $723.00      | ES 7245.46      | $           -2720.01M | Width 1
-  WALL *     | $722.00      | ES 7235.47      | $            -423.23M | Width 1
-  WALL *     | $721.00      | ES 7225.48      | $             147.43M | Width 1
-  WALL *     | $720.00      | ES 7215.48      | $            -304.66M | Width 1
-  WALL *     | $719.00      | ES 7205.49      | $              84.96M | Width 1
-  WALL *     | $718.00      | ES 7195.49      | $           -1512.26M | Width 1
-  WALL *     | $717.00      | ES 7185.50      | $            -349.57M | Width 1
-  WALL *     | $716.00      | ES 7175.51      | $            -886.47M | Width 1
-  WALL *     | $715.00      | ES 7165.51      | $            -188.73M | Width 1
-  WALL *     | $714.00      | ES 7155.52      | $            -323.07M | Width 1
-  WALL *     | $713.00      | ES 7145.53      | $           -2022.08M | Width 1
-  WALL *     | $712.00      | ES 7135.53      | $            -414.11M | Width 1
-  WALL *     | $711.00      | ES 7125.54      | $            -228.86M | Width 1
-  WALL *     | $710.00      | ES 7115.54      | $           -1117.06M | Width 1
-  WALL *     | $709.00      | ES 7105.55      | $            -227.32M | Width 1
-  WALL **    | $708.00      | ES 7095.56      | $           -3479.68M | Width 2
-  WALL *     | $707.00      | ES 7085.56      | $            -318.92M | Width 1
-  WALL *     | $706.00      | ES 7075.57      | $           -2574.77M | Width 1
-  WALL *     | $705.00      | ES 7065.58      | $            -767.93M | Width 1
-  WALL *     | $704.00      | ES 7055.58      | $           -1155.91M | Width 1
-  WALL *     | $703.00      | ES 7045.59      | $           -2473.24M | Width 1
-  WALL *     | $702.00      | ES 7035.59      | $           -1212.11M | Width 1
-  WALL *     | $701.00      | ES 7025.60      | $            -476.54M | Width 1
-  WALL *     | $700.00      | ES 7015.61      | $           -2715.70M | Width 1
-  WALL *     | $699.00      | ES 7005.61      | $            -555.35M | Width 1
-  WALL ***   | $698.00      | ES 6995.62      | $           -5027.64M | Width 3
-  WALL *     | $697.00      | ES 6985.63      | $            -616.06M | Width 1
-  WALL *     | $696.00      | ES 6975.63      | $           -1854.51M | Width 1
-  WALL *     | $695.00      | ES 6965.64      | $           -1125.66M | Width 1
-  WALL *     | $694.00      | ES 6955.64      | $            -771.66M | Width 1
-  WALL *     | $693.00      | ES 6945.65      | $           -1990.40M | Width 1
-  WALL *     | $692.00      | ES 6935.66      | $            -897.69M | Width 1
-  WALL *     | $691.00      | ES 6925.66      | $            -566.01M | Width 1
-  WALL *     | $690.00      | ES 6915.67      | $           -2318.63M | Width 1
-  WALL *     | $689.00      | ES 6905.68      | $            -331.73M | Width 1
-  WALL **    | $688.00      | ES 6895.68      | $           -4288.27M | Width 2
-  WALL *     | $687.00      | ES 6885.69      | $            -402.80M | Width 1
-  WALL *     | $686.00      | ES 6875.69      | $           -1449.87M | Width 1
+  WALL *     | $738.00      | ES 7352.75      | $             260.31M | Width 1
+  WALL *     | $737.00      | ES 7342.76      | $            -699.80M | Width 1
+  WALL *     | $736.00      | ES 7332.77      | $             161.57M | Width 1
+  WALL *     | $735.00      | ES 7322.78      | $             -14.15M | Width 1
+  WALL *     | $734.00      | ES 7312.79      | $            -535.01M | Width 1
+  WALL *     | $733.00      | ES 7302.80      | $              81.32M | Width 1
+  WALL *     | $732.00      | ES 7292.81      | $           -2361.96M | Width 1
+  WALL *     | $731.00      | ES 7282.82      | $            -186.31M | Width 1
+  WALL *     | $730.00      | ES 7272.83      | $              53.13M | Width 1
+  WALL *     | $729.00      | ES 7262.84      | $             -13.50M | Width 1
+  WALL *     | $728.00      | ES 7252.85      | $              11.01M | Width 1
+  WALL *     | $727.00      | ES 7242.86      | $           -2809.49M | Width 1
+  WALL *     | $726.00      | ES 7232.87      | $            -163.18M | Width 1
+  WALL *     | $725.00      | ES 7222.88      | $             236.12M | Width 1
+  WALL *     | $724.00      | ES 7212.89      | $             291.62M | Width 1
+  WALL *     | $723.00      | ES 7202.90      | $             -54.14M | Width 1
+  WALL *     | $722.00      | ES 7192.91      | $            -696.62M | Width 1
+  WALL *     | $721.00      | ES 7182.92      | $            -143.64M | Width 1
+  WALL *     | $720.00      | ES 7172.93      | $            -927.79M | Width 1
+  WALL *     | $719.00      | ES 7162.94      | $               4.88M | Width 1
+  WALL *     | $718.00      | ES 7152.95      | $             -29.97M | Width 1
+  WALL *     | $717.00      | ES 7142.96      | $           -1874.99M | Width 1
+  WALL *     | $716.00      | ES 7132.97      | $             -13.38M | Width 1
+  WALL *     | $715.00      | ES 7122.98      | $            -362.05M | Width 1
+  WALL *     | $714.00      | ES 7112.99      | $              93.85M | Width 1
+  WALL *     | $713.00      | ES 7103.00      | $            -106.04M | Width 1
+  WALL *     | $712.00      | ES 7093.01      | $           -3050.93M | Width 1
+  WALL *     | $711.00      | ES 7083.02      | $            -221.32M | Width 1
+  WALL *     | $710.00      | ES 7073.03      | $           -2862.69M | Width 1
+  WALL *     | $709.00      | ES 7063.04      | $            -522.77M | Width 1
+  WALL *     | $708.00      | ES 7053.05      | $           -1149.18M | Width 1
+  WALL *     | $707.00      | ES 7043.06      | $           -2365.68M | Width 1
+  WALL *     | $706.00      | ES 7033.07      | $           -1611.57M | Width 1
+  WALL *     | $705.00      | ES 7023.08      | $           -1074.50M | Width 1
+  WALL *     | $704.00      | ES 7013.09      | $           -1894.44M | Width 1
+  WALL *     | $703.00      | ES 7003.10      | $            -829.77M | Width 1
+  WALL ***   | $702.00      | ES 6993.11      | $           -5603.36M | Width 3
+  WALL *     | $701.00      | ES 6983.12      | $            -846.82M | Width 1
+  WALL **    | $700.00      | ES 6973.12      | $           -3248.36M | Width 2
+  WALL *     | $699.00      | ES 6963.13      | $            -382.27M | Width 1
+  WALL *     | $698.00      | ES 6953.14      | $            -802.28M | Width 1
+  WALL *     | $697.00      | ES 6943.15      | $           -1998.69M | Width 1
+  WALL *     | $696.00      | ES 6933.16      | $            -764.26M | Width 1
+  WALL *     | $695.00      | ES 6923.17      | $            -980.71M | Width 1
+  WALL *     | $694.00      | ES 6913.18      | $           -1216.79M | Width 1
+  WALL *     | $693.00      | ES 6903.19      | $            -439.96M | Width 1
+  WALL **    | $692.00      | ES 6893.20      | $           -3819.91M | Width 2
+  WALL *     | $691.00      | ES 6883.21      | $            -414.89M | Width 1
 -----------------------------------------------------------------
 Nota: As Magic Walls Walls acima mapeiam o Open Interest consolidado da CBOE (_SPX + SPY).
 Zonas com largura 3 (***) sao os maiores imas gravitacionais e fortes suportes/resistencias.
