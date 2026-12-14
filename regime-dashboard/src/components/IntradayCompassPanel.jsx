@@ -427,10 +427,11 @@ function FluxoRealAsgChart({
     const [cursorZone, setCursorZone] = useState("PLOT"); // 'PLOT' | 'YAXIS' | 'SPLITTER'
     const tvMetricsRef = useRef(null);
     const chartBoxRef = useRef(null);
+    const toolbarRef = useRef(null);
     const [viewport, setViewport] = useState(() => {
-        if (typeof window === "undefined") return { boxW: 1240, winH: 800, narrow: false, chromeH: 56 };
+        if (typeof window === "undefined") return { boxW: 1240, winH: 800, narrow: false, chromeH: 56, toolbarH: 0 };
         const w = Number(window.innerWidth) || 1240;
-        return { boxW: w, winH: Number(window.innerHeight) || 800, narrow: w < 560, chromeH: 56 };
+        return { boxW: w, winH: Number(window.innerHeight) || 800, narrow: w < 560, chromeH: 56, toolbarH: 0 };
     });
     // Tela cheia do gráfico (preço + Fluxo Smart Money no mesmo card). Usa a Fullscreen API; sem ela
     // (iOS, por exemplo) cai para um card fixo cobrindo a janela. Esc sai nos dois casos.
@@ -487,7 +488,9 @@ function FluxoRealAsgChart({
             }
             // O estado de tela cheia segue o que o navegador reporta (ele pode sair sem avisar, p. ex. no redimensionamento).
             setIsFull(document.fullscreenElement === box || fullFallback);
-            setViewport({ boxW, winH, narrow: boxW < 560, chromeH });
+            // a barra fica abaixo do gráfico: na tela cheia o gráfico cede a altura dela
+            const toolbarH = toolbarRef.current ? Math.round(toolbarRef.current.getBoundingClientRect().height) : 0;
+            setViewport({ boxW, winH, narrow: boxW < 560, chromeH, toolbarH });
         };
         measure();
         const raf = (typeof requestAnimationFrame !== "undefined") ? requestAnimationFrame(measure) : 0;
@@ -822,7 +825,7 @@ function FluxoRealAsgChart({
     const isNarrow = !isSideBySide && viewport.narrow;
     const width = Math.max(320, Math.round(viewport.boxW || (wideMode ? 1240 : 900)));
     const height = isFull
-        ? Math.max(360, Math.round(viewport.winH - viewport.chromeH))
+        ? Math.max(360, Math.round(viewport.winH - viewport.chromeH - (viewport.toolbarH || 0)))
         : isSideBySide
             ? 460
             : isNarrow
@@ -2274,419 +2277,6 @@ function FluxoRealAsgChart({
                     <IconReset />
                 </button>
             )}
-
-            {/* ── Barra Superior Unificada Ink Azul ── */}
-            <div
-                className="mw-chart-toolbar"
-                data-side={isSideBySide ? "true" : "false"}
-                style={{
-                    backgroundColor: "var(--mw-bg)",
-                    padding: isNarrow ? "10px 12px" : (isSideBySide ? "8px 14px" : "8px 20px"),
-                    borderBottom: "1px solid var(--mw-hairline)",
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    flexWrap: "wrap",
-                    gap: isSideBySide ? "6px 8px" : 8,
-                }}
-            >
-                <div style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: isSideBySide ? 6 : 8,
-                    flexWrap: "wrap",
-                    ...(isSideBySide ? { flex: "1 1 auto", minWidth: 0 } : {}),
-                }}>
-                    {!embeddedHeader && (
-                        <span className="mw-mono" style={{
-                            fontSize: 12,
-                            fontWeight: 600,
-                            color: "var(--mw-accent-ink)",
-                            background: "var(--mw-accent-soft)",
-                            padding: "3px 8px",
-                            borderRadius: 6,
-                            border: "1px solid var(--mw-accent-border)",
-                        }}>
-                            {contractName || symKey} · {useM1Active ? "M1" : "M5"}
-                        </span>
-                    )}
-
-                    {/* Timeframe M5 / M1 */}
-                    <div className="mw-track" role="group" aria-label={`Timeframe ${symKey}`}>
-                        {[
-                            { id: "M5", label: "M5", desc: "Gráfico de 5 minutos (sessão completa)" },
-                            { id: "M1", label: m1Loading && chartTf === "M1" ? "M1..." : "M1", desc: "Gráfico de 1 minuto (janela navegável)" },
-                        ].map((tfOpt) => {
-                            const active = chartTf === tfOpt.id;
-                            return (
-                                <button
-                                    key={tfOpt.id}
-                                    type="button"
-                                    className="mw-btn mw-mono"
-                                    data-active={active ? "true" : "false"}
-                                    onClick={() => handleSwitchTimeframe(tfOpt.id)}
-                                    title={tfOpt.id === "M1" && m1State === "missing" ? "M1 indisponível neste dia: o servidor só tem 1 minuto do pregão ao vivo" : tfOpt.desc}
-                                    style={tfOpt.id === "M1" && m1State === "missing" ? { opacity: 0.55 } : undefined}
-                                    data-testid={`tf-${tfOpt.id}`}
-                                >
-                                    {active && <span className="mw-dot-accent" />}
-                                    <span>{tfOpt.label}</span>
-                                </button>
-                            );
-                        })}
-                    </div>
-                    {m1Notice && m1State === "missing" && (
-                        <span data-testid="m1-unavailable" role="status" style={{ fontSize: 11, color: "var(--mw-flip)", whiteSpace: "nowrap" }}>
-                            M1 indisponível neste dia, mostrando M5
-                        </span>
-                    )}
-
-                    {/* Navegação limpa exibida apenas no M1 */}
-                    {useM1Active && (
-                        <div className="mw-track" role="group" aria-label={`Janela M1 ${symKey}`}>
-                            <button
-                                type="button"
-                                className="mw-btn"
-                                disabled={clampedPan >= maxPan}
-                                onClick={() => {
-                                    setViewMode("M1_WINDOW");
-                                    setPanOffsetRight((p) => Math.min(maxPan, p + 45));
-                                    setHoverPos(null);
-                                }}
-                                title="Recuar 45 minutos"
-                            >
-                                <IconChevLeft />
-                            </button>
-                            <span className="mw-mono" style={{ padding: "0 6px", fontSize: 11, color: "var(--mw-text-2)", whiteSpace: "nowrap" }}>
-                                {m1FirstTime}–{m1LastTime}
-                            </span>
-                            <button
-                                type="button"
-                                className="mw-btn"
-                                disabled={clampedPan <= 0}
-                                onClick={() => {
-                                    setViewMode("M1_WINDOW");
-                                    setPanOffsetRight((p) => Math.max(0, p - 45));
-                                    setHoverPos(null);
-                                }}
-                                title="Avançar 45 minutos"
-                            >
-                                <IconChevRight />
-                            </button>
-                            <span style={{ width: 1, height: 14, backgroundColor: "var(--mw-hairline-strong)", margin: "0 2px" }} />
-                            {[
-                                { label: "1h", bars: 60 },
-                                { label: "2h", bars: 120 },
-                                { label: "3h", bars: 180 },
-                            ].map((winOpt) => {
-                                const active = viewMode !== "CUSTOM" && m1WinSize === winOpt.bars;
-                                return (
-                                    <button
-                                        key={winOpt.label}
-                                        type="button"
-                                        className="mw-btn mw-mono"
-                                        data-active={active ? "true" : "false"}
-                                        onClick={() => {
-                                            setM1WinSize(winOpt.bars);
-                                            setVisibleCount(winOpt.bars);
-                                            setViewMode("M1_WINDOW");
-                                            setHoverPos(null);
-                                        }}
-                                        title={`Mostrar janela de ${winOpt.label} (${winOpt.bars} candles M1)`}
-                                    >
-                                        {active && <span className="mw-dot-accent" />}
-                                        <span>{winOpt.label}</span>
-                                    </button>
-                                );
-                            })}
-                        </div>
-                    )}
-
-                    {/* Camadas do gráfico */}
-                    <div className="mw-track" role="group" aria-label={`Camadas ${symKey}`}>
-                        {!isWallsHost && (
-                            <>
-                                <button
-                                    type="button"
-                                    className="mw-btn"
-                                    data-active={candleColorMode !== "TRADICIONAL" ? "true" : "false"}
-                                    onClick={() => setCandleColorMode(m => (m === "TRADICIONAL" ? "JANELA" : "TRADICIONAL"))}
-                                >
-                                    {candleColorMode === "TRADICIONAL" ? "Barras padrão" : "Barras fluxo"}
-                                </button>
-                                <button
-                                    type="button"
-                                    className="mw-btn"
-                                    data-active={wallColorMode !== "PINE" ? "true" : "false"}
-                                    onClick={() => setWallColorMode(m => (m === "PINE" ? "POLARIDADE" : "PINE"))}
-                                >
-                                    {wallColorMode === "PINE" ? "Walls neutro" : "Walls polaridade"}
-                                </button>
-                                <button
-                                    type="button"
-                                    className="mw-btn"
-                                    data-active="true"
-                                    onClick={() => setSmWinVisualMode(m => (m === "HIST_LINE" ? "LINE" : m === "LINE" ? "HIST" : "HIST_LINE"))}
-                                >
-                                    {smWinVisualMode === "HIST_LINE" ? "Hist + linha" : smWinVisualMode === "LINE" ? "Linha" : "Histograma"}
-                                </button>
-                            </>
-                        )}
-                        <button
-                            type="button"
-                            className="mw-btn"
-                            data-active={showMidleWalls ? "true" : "false"}
-                            onClick={() => setShowMidleWalls(v => !v)}
-                            title="Exibir ou ocultar MidWalls tracejadas"
-                        >
-                            {showMidleWalls && <span className="mw-dot-accent" />}
-                            <span>MidWalls</span>
-                        </button>
-                        {enableReversalZones && (
-                            <>
-                                <button
-                                    type="button"
-                                    className="mw-btn"
-                                    data-active={showReversalZones ? "true" : "false"}
-                                    onClick={toggleReversalZones}
-                                    title="Exibir ou ocultar caixinhas adaptativas de Zona de Interesse de Reversão (W2/W3)"
-                                >
-                                    {showReversalZones && <span className="mw-dot-accent" />}
-                                    <span>Zonas Reversão</span>
-                                </button>
-                                {auditAsset && (() => {
-                                    const t20 = auditAsset.last20_touches || {};
-                                    const hp = Number(t20.hold_pct || 0);
-                                    const dotCol = hp >= 55 ? "#4cc38a" : hp >= 45 ? "#d4a259" : "#e5484d";
-                                    const hwTxt = fmtNum(auditAsset.adaptive_half_width_pts || 0, dec);
-                                    return (
-                                        <button
-                                            type="button"
-                                            className="mw-btn mw-mono"
-                                            data-active={showEodScoreDrawer ? "true" : "false"}
-                                            onClick={() => setShowEodScoreDrawer(v => !v)}
-                                            title="Abrir/fechar Placar EOD dos últimos 20 toques em W2/W3 e largura adaptativa por volatilidade"
-                                            style={{ fontSize: 11.5 }}
-                                        >
-                                            <span style={{ width: 7, height: 7, borderRadius: "50%", background: dotCol, display: "inline-block" }} />
-                                            <span>{`20t W2/W3: ${hp.toFixed(0)}% (${t20.hold_cnt || 0}/${t20.total || 0}) · ±${hwTxt}`}</span>
-                                            <span style={{ opacity: 0.7 }}>{showEodScoreDrawer ? "▴" : "▾"}</span>
-                                        </button>
-                                    );
-                                })()}
-                            </>
-                        )}
-                        <button
-                            type="button"
-                            className="mw-btn"
-                            data-active={showVolumeProfile ? "true" : "false"}
-                            onClick={toggleVolumeProfile}
-                            title="Exibir ou ocultar Volume Profile da sessão na borda direita interna (Total + Núcleo Institucional)"
-                        >
-                            {showVolumeProfile && <span className="mw-dot-accent" />}
-                            <span>Vol. Profile</span>
-                        </button>
-                        <button
-                            type="button"
-                            className="mw-btn"
-                            data-active={showAvwap ? "true" : "false"}
-                            onClick={toggleAvwap}
-                            title="Exibir ou ocultar VWAP Ancorada automática nas divergências de extremo do dia (Compra na mínima / Venda na máxima)"
-                        >
-                            {showAvwap && <span className="mw-dot-accent" />}
-                            <span>AVWAP</span>
-                        </button>
-                        {isWallsHost ? (
-                            <button
-                                type="button"
-                                className="mw-btn"
-                                data-active={showNweLine ? "true" : "false"}
-                                onClick={toggleCanalGauss}
-                                title="Exibir ou ocultar o Canal Gauss (Nadaraya-Watson L=100)"
-                            >
-                                {showNweLine && <span className="mw-dot-accent" />}
-                                <span>Canal Gauss</span>
-                            </button>
-                        ) : (
-                            <button
-                                type="button"
-                                className="mw-btn"
-                                data-active={showNweLine ? "true" : "false"}
-                                onClick={() => setShowNweLine(v => !v)}
-                                title="Exibir ou ocultar Média NWE"
-                            >
-                                {showNweLine && <span className="mw-dot-accent" />}
-                                <span>Média NWE</span>
-                            </button>
-                        )}
-                        {!isWallsHost && (
-                            <>
-                                <button
-                                    type="button"
-                                    className="mw-btn"
-                                    data-active={showWindowFlips ? "true" : "false"}
-                                    onClick={() => setShowWindowFlips(v => !v)}
-                                >
-                                    Viradas
-                                </button>
-                                <button
-                                    type="button"
-                                    className="mw-btn"
-                                    data-active={showWallBattleLabels ? "true" : "false"}
-                                    onClick={() => setShowWallBattleLabels(v => !v)}
-                                >
-                                    Eventos Wall
-                                </button>
-                            </>
-                        )}
-                        {isWallsHost && (() => {
-                            const on = divEngine === "v3.2";
-                            const busy = on && engineDivs.status === "loading";
-                            const err = on && engineDivs.status === "erro";
-                            return (
-                                <>
-                                    <button
-                                        type="button"
-                                        className="mw-btn"
-                                        data-active={on ? "true" : "false"}
-                                        onClick={() => {
-                                            const nv = on ? "NENHUMA" : "v3.2";
-                                            chooseDivEngine(nv);
-                                            setShowSwingDivLines(nv !== "NENHUMA");
-                                        }}
-                                        style={err ? { color: "var(--mw-neg)" } : undefined}
-                                        title="Exibir ou ocultar os sinais numerados (1, 2, 3...) no gráfico"
-                                    >
-                                        {on && <span className="mw-dot-accent" />}
-                                        <span>Sinais{on ? ` (${busy ? "…" : err ? "erro" : totalDayDivCount})` : ""}</span>
-                                    </button>
-                                    {on && (
-                                        <button
-                                            type="button"
-                                            className="mw-btn"
-                                            data-active={showDivLines ? "true" : "false"}
-                                            onClick={toggleDivLines}
-                                            title="Exibir ou ocultar todas as linhas de divergência (F1→F2 / T1→T2) no preço e no fluxo"
-                                        >
-                                            {showDivLines && <span className="mw-dot-accent" />}
-                                            <span>Linhas div.</span>
-                                        </button>
-                                    )}
-                                </>
-                            );
-                        })()}
-                    </div>
-
-                    {capitalDrawerInfo && (
-                        <button
-                            type="button"
-                            className="mw-btn mw-btn-secondary mw-mono"
-                            onClick={capitalDrawerInfo.onToggle}
-                            title={capitalDrawerInfo.isCollapsed ? "Expandir painel lateral" : "Recuar painel lateral"}
-                        >
-                            <span style={{ color: capitalDrawerInfo.netBrl >= 0 ? "var(--mw-pos)" : "var(--mw-neg)" }}>
-                                {capitalDrawerInfo.netBrl >= 0 ? "+" : "−"}R$ {fmtNum(Math.abs(capitalDrawerInfo.netBrl), 0)}
-                            </span>
-                            <span style={{ color: "var(--mw-accent-ink)" }}>
-                                {capitalDrawerInfo.isCollapsed ? "Resumo" : "Recuar"}
-                            </span>
-                        </button>
-                    )}
-                </div>
-
-                {/* Direita (ou linha 2 dedicada no Lado a lado): Inspetor OHLC / Sinal focado + Exportações */}
-                <div style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 8,
-                    flexWrap: isSideBySide ? "nowrap" : "wrap",
-                    marginLeft: isSideBySide ? 0 : "auto",
-                    ...(isSideBySide ? { flex: "1 0 100%", minWidth: 0 } : {}),
-                }}>
-                    <div
-                        className="mw-mono"
-                        style={{
-                            display: isSideBySide ? "flex" : "inline-flex",
-                            alignItems: "center",
-                            gap: isSideBySide ? 8 : 10,
-                            flexWrap: isSideBySide ? "nowrap" : "wrap",
-                            width: isSideBySide ? "100%" : "auto",
-                            overflow: isSideBySide ? "hidden" : "visible",
-                            whiteSpace: isSideBySide ? "nowrap" : "normal",
-                            fontSize: isSideBySide ? 11.5 : 12,
-                            lineHeight: "16px",
-                            background: "var(--mw-chrome)",
-                            padding: "4px 10px",
-                            borderRadius: 6,
-                            border: "1px solid var(--mw-hairline)",
-                            color: "var(--mw-text-3)",
-                        }}
-                    >
-                        {focusedDiv ? (
-                            <>
-                                <span style={{ color: focusedDiv.type === "BULL_DIV" ? "var(--mw-pos)" : "var(--mw-neg)", fontWeight: 500 }}>
-                                    {opLabel(focusedDiv)} · {focusedDiv.type === "BULL_DIV" ? "Compra" : "Venda"} ({focusedDiv.anchorCode})
-                                </span>
-                                <span style={{ color: "var(--mw-text-2)" }}>{focusedDiv.currTime}</span>
-                                <span>
-                                    Preço <strong style={{ fontWeight: 500, color: "var(--mw-text-1)" }}>{fmtNum(focusedDiv.currPrice, dec)}</strong>
-                                </span>
-                                <span>
-                                    Fluxo {focusedDiv.type === "BULL_DIV" ? "F1→F2" : "T1→T2"}{" "}
-                                    <strong style={{ fontWeight: 500, color: focusedDiv.type === "BULL_DIV" ? "var(--mw-pos)" : "var(--mw-neg)" }}>
-                                        {fmtWaveCompact(focusedDiv.currWave - focusedDiv.prevWave)}
-                                    </strong>
-                                </span>
-                                {selectedDivId === focusedDiv.divId && !hoveredDivId && (
-                                    <button
-                                        type="button"
-                                        onClick={() => setSelectedDivId(null)}
-                                        title="Limpar seleção do sinal"
-                                        style={{
-                                            padding: "0 5px",
-                                            borderRadius: 4,
-                                            background: "var(--mw-raised)",
-                                            border: "1px solid var(--mw-hairline-strong)",
-                                            color: "var(--mw-text-2)",
-                                            fontSize: 11,
-                                            cursor: "pointer",
-                                        }}
-                                    >
-                                        ×
-                                    </button>
-                                )}
-                            </>
-                        ) : (
-                            <>
-                                <span style={{ color: "var(--mw-text-2)" }}>
-                                    {inspectedPt.is_prev_day ? `Ontem ${inspectedPt.time}` : inspectedPt.time}
-                                </span>
-                                <span>
-                                    A <strong style={{ fontWeight: 500, color: "var(--mw-text-1)" }}>{fmtNum(inspectedPt.open, dec)}</strong>
-                                </span>
-                                <span>
-                                    M <strong style={{ fontWeight: 500, color: "var(--mw-text-1)" }}>{fmtNum(inspectedPt.high, dec)}</strong>
-                                </span>
-                                <span>
-                                    m <strong style={{ fontWeight: 500, color: "var(--mw-text-1)" }}>{fmtNum(inspectedPt.low, dec)}</strong>
-                                </span>
-                                <span>
-                                    F <strong style={{ fontWeight: 500, color: "var(--mw-text-1)" }}>{fmtNum(inspectedPt.close, dec)}</strong>
-                                </span>
-                                {showNweLine && getNweLine(inspectedPt) > 0 && (
-                                    <span>
-                                        Gauss <strong style={{ fontWeight: 500, color: "var(--mw-accent-ink)" }}>{fmtNum(getNweLine(inspectedPt), dec)}</strong>
-                                    </span>
-                                )}
-                                <span>
-                                    Fluxo <strong style={{ fontWeight: 500, color: "var(--mw-flow)" }}>{fmtWaveCompact(inspectedSub?.smartSwingWave ?? 0)}</strong>
-                                </span>
-                            </>
-                        )}
-                    </div>
-
-                </div>
-            </div>
 
             {enableReversalZones && showEodScoreDrawer && auditAsset && (() => {
                 const ls = auditAsset.last_session || {};
@@ -5958,6 +5548,420 @@ function FluxoRealAsgChart({
                     </g>
                 )}
             </svg>
+
+            {/* ── Barra do gráfico (abaixo do gráfico, a pedido do Breno em 14/12) ── */}
+            <div
+                ref={toolbarRef}
+                className="mw-chart-toolbar"
+                data-side={isSideBySide ? "true" : "false"}
+                style={{
+                    backgroundColor: "var(--mw-bg)",
+                    padding: isNarrow ? "10px 12px" : (isSideBySide ? "8px 14px" : "8px 20px"),
+                    borderTop: "1px solid var(--mw-hairline)",
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    flexWrap: "wrap",
+                    gap: isSideBySide ? "6px 8px" : 8,
+                }}
+            >
+                <div style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: isSideBySide ? 6 : 8,
+                    flexWrap: "wrap",
+                    ...(isSideBySide ? { flex: "1 1 auto", minWidth: 0 } : {}),
+                }}>
+                    {!embeddedHeader && (
+                        <span className="mw-mono" style={{
+                            fontSize: 12,
+                            fontWeight: 600,
+                            color: "var(--mw-accent-ink)",
+                            background: "var(--mw-accent-soft)",
+                            padding: "3px 8px",
+                            borderRadius: 6,
+                            border: "1px solid var(--mw-accent-border)",
+                        }}>
+                            {contractName || symKey} · {useM1Active ? "M1" : "M5"}
+                        </span>
+                    )}
+
+                    {/* Timeframe M5 / M1 */}
+                    <div className="mw-track" role="group" aria-label={`Timeframe ${symKey}`}>
+                        {[
+                            { id: "M5", label: "M5", desc: "Gráfico de 5 minutos (sessão completa)" },
+                            { id: "M1", label: m1Loading && chartTf === "M1" ? "M1..." : "M1", desc: "Gráfico de 1 minuto (janela navegável)" },
+                        ].map((tfOpt) => {
+                            const active = chartTf === tfOpt.id;
+                            return (
+                                <button
+                                    key={tfOpt.id}
+                                    type="button"
+                                    className="mw-btn mw-mono"
+                                    data-active={active ? "true" : "false"}
+                                    onClick={() => handleSwitchTimeframe(tfOpt.id)}
+                                    title={tfOpt.id === "M1" && m1State === "missing" ? "M1 indisponível neste dia: o servidor só tem 1 minuto do pregão ao vivo" : tfOpt.desc}
+                                    style={tfOpt.id === "M1" && m1State === "missing" ? { opacity: 0.55 } : undefined}
+                                    data-testid={`tf-${tfOpt.id}`}
+                                >
+                                    {active && <span className="mw-dot-accent" />}
+                                    <span>{tfOpt.label}</span>
+                                </button>
+                            );
+                        })}
+                    </div>
+                    {m1Notice && m1State === "missing" && (
+                        <span data-testid="m1-unavailable" role="status" style={{ fontSize: 11, color: "var(--mw-flip)", whiteSpace: "nowrap" }}>
+                            M1 indisponível neste dia, mostrando M5
+                        </span>
+                    )}
+
+                    {/* Navegação limpa exibida apenas no M1 */}
+                    {useM1Active && (
+                        <div className="mw-track" role="group" aria-label={`Janela M1 ${symKey}`}>
+                            <button
+                                type="button"
+                                className="mw-btn"
+                                disabled={clampedPan >= maxPan}
+                                onClick={() => {
+                                    setViewMode("M1_WINDOW");
+                                    setPanOffsetRight((p) => Math.min(maxPan, p + 45));
+                                    setHoverPos(null);
+                                }}
+                                title="Recuar 45 minutos"
+                            >
+                                <IconChevLeft />
+                            </button>
+                            <span className="mw-mono" style={{ padding: "0 6px", fontSize: 11, color: "var(--mw-text-2)", whiteSpace: "nowrap" }}>
+                                {m1FirstTime}–{m1LastTime}
+                            </span>
+                            <button
+                                type="button"
+                                className="mw-btn"
+                                disabled={clampedPan <= 0}
+                                onClick={() => {
+                                    setViewMode("M1_WINDOW");
+                                    setPanOffsetRight((p) => Math.max(0, p - 45));
+                                    setHoverPos(null);
+                                }}
+                                title="Avançar 45 minutos"
+                            >
+                                <IconChevRight />
+                            </button>
+                            <span style={{ width: 1, height: 14, backgroundColor: "var(--mw-hairline-strong)", margin: "0 2px" }} />
+                            {[
+                                { label: "1h", bars: 60 },
+                                { label: "2h", bars: 120 },
+                                { label: "3h", bars: 180 },
+                            ].map((winOpt) => {
+                                const active = viewMode !== "CUSTOM" && m1WinSize === winOpt.bars;
+                                return (
+                                    <button
+                                        key={winOpt.label}
+                                        type="button"
+                                        className="mw-btn mw-mono"
+                                        data-active={active ? "true" : "false"}
+                                        onClick={() => {
+                                            setM1WinSize(winOpt.bars);
+                                            setVisibleCount(winOpt.bars);
+                                            setViewMode("M1_WINDOW");
+                                            setHoverPos(null);
+                                        }}
+                                        title={`Mostrar janela de ${winOpt.label} (${winOpt.bars} candles M1)`}
+                                    >
+                                        {active && <span className="mw-dot-accent" />}
+                                        <span>{winOpt.label}</span>
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    )}
+
+                    {/* Camadas do gráfico */}
+                    <div className="mw-track mw-track-wrap" role="group" aria-label={`Camadas ${symKey}`}>
+                        {!isWallsHost && (
+                            <>
+                                <button
+                                    type="button"
+                                    className="mw-btn"
+                                    data-active={candleColorMode !== "TRADICIONAL" ? "true" : "false"}
+                                    onClick={() => setCandleColorMode(m => (m === "TRADICIONAL" ? "JANELA" : "TRADICIONAL"))}
+                                >
+                                    {candleColorMode === "TRADICIONAL" ? "Barras padrão" : "Barras fluxo"}
+                                </button>
+                                <button
+                                    type="button"
+                                    className="mw-btn"
+                                    data-active={wallColorMode !== "PINE" ? "true" : "false"}
+                                    onClick={() => setWallColorMode(m => (m === "PINE" ? "POLARIDADE" : "PINE"))}
+                                >
+                                    {wallColorMode === "PINE" ? "Walls neutro" : "Walls polaridade"}
+                                </button>
+                                <button
+                                    type="button"
+                                    className="mw-btn"
+                                    data-active="true"
+                                    onClick={() => setSmWinVisualMode(m => (m === "HIST_LINE" ? "LINE" : m === "LINE" ? "HIST" : "HIST_LINE"))}
+                                >
+                                    {smWinVisualMode === "HIST_LINE" ? "Hist + linha" : smWinVisualMode === "LINE" ? "Linha" : "Histograma"}
+                                </button>
+                            </>
+                        )}
+                        <button
+                            type="button"
+                            className="mw-btn"
+                            data-active={showMidleWalls ? "true" : "false"}
+                            onClick={() => setShowMidleWalls(v => !v)}
+                            title="Exibir ou ocultar MidWalls tracejadas"
+                        >
+                            {showMidleWalls && <span className="mw-dot-accent" />}
+                            <span>MidWalls</span>
+                        </button>
+                        {enableReversalZones && (
+                            <>
+                                <button
+                                    type="button"
+                                    className="mw-btn"
+                                    data-active={showReversalZones ? "true" : "false"}
+                                    onClick={toggleReversalZones}
+                                    title="Exibir ou ocultar caixinhas adaptativas de Zona de Interesse de Reversão (W2/W3)"
+                                >
+                                    {showReversalZones && <span className="mw-dot-accent" />}
+                                    <span>Zonas Reversão</span>
+                                </button>
+                                {auditAsset && (() => {
+                                    const t20 = auditAsset.last20_touches || {};
+                                    const hp = Number(t20.hold_pct || 0);
+                                    const dotCol = hp >= 55 ? "#4cc38a" : hp >= 45 ? "#d4a259" : "#e5484d";
+                                    const hwTxt = fmtNum(auditAsset.adaptive_half_width_pts || 0, dec);
+                                    return (
+                                        <button
+                                            type="button"
+                                            className="mw-btn mw-mono"
+                                            data-active={showEodScoreDrawer ? "true" : "false"}
+                                            onClick={() => setShowEodScoreDrawer(v => !v)}
+                                            title="Abrir/fechar Placar EOD dos últimos 20 toques em W2/W3 e largura adaptativa por volatilidade"
+                                            style={{ fontSize: 11.5 }}
+                                        >
+                                            <span style={{ width: 7, height: 7, borderRadius: "50%", background: dotCol, display: "inline-block" }} />
+                                            <span>{`20t W2/W3: ${hp.toFixed(0)}% (${t20.hold_cnt || 0}/${t20.total || 0}) · ±${hwTxt}`}</span>
+                                            <span style={{ opacity: 0.7 }}>{showEodScoreDrawer ? "▴" : "▾"}</span>
+                                        </button>
+                                    );
+                                })()}
+                            </>
+                        )}
+                        <button
+                            type="button"
+                            className="mw-btn"
+                            data-active={showVolumeProfile ? "true" : "false"}
+                            onClick={toggleVolumeProfile}
+                            title="Exibir ou ocultar Volume Profile da sessão na borda direita interna (Total + Núcleo Institucional)"
+                        >
+                            {showVolumeProfile && <span className="mw-dot-accent" />}
+                            <span>Vol. Profile</span>
+                        </button>
+                        <button
+                            type="button"
+                            className="mw-btn"
+                            data-active={showAvwap ? "true" : "false"}
+                            onClick={toggleAvwap}
+                            title="Exibir ou ocultar VWAP Ancorada automática nas divergências de extremo do dia (Compra na mínima / Venda na máxima)"
+                        >
+                            {showAvwap && <span className="mw-dot-accent" />}
+                            <span>AVWAP</span>
+                        </button>
+                        {isWallsHost ? (
+                            <button
+                                type="button"
+                                className="mw-btn"
+                                data-active={showNweLine ? "true" : "false"}
+                                onClick={toggleCanalGauss}
+                                title="Exibir ou ocultar o Canal Gauss (Nadaraya-Watson L=100)"
+                            >
+                                {showNweLine && <span className="mw-dot-accent" />}
+                                <span>Canal Gauss</span>
+                            </button>
+                        ) : (
+                            <button
+                                type="button"
+                                className="mw-btn"
+                                data-active={showNweLine ? "true" : "false"}
+                                onClick={() => setShowNweLine(v => !v)}
+                                title="Exibir ou ocultar Média NWE"
+                            >
+                                {showNweLine && <span className="mw-dot-accent" />}
+                                <span>Média NWE</span>
+                            </button>
+                        )}
+                        {!isWallsHost && (
+                            <>
+                                <button
+                                    type="button"
+                                    className="mw-btn"
+                                    data-active={showWindowFlips ? "true" : "false"}
+                                    onClick={() => setShowWindowFlips(v => !v)}
+                                >
+                                    Viradas
+                                </button>
+                                <button
+                                    type="button"
+                                    className="mw-btn"
+                                    data-active={showWallBattleLabels ? "true" : "false"}
+                                    onClick={() => setShowWallBattleLabels(v => !v)}
+                                >
+                                    Eventos Wall
+                                </button>
+                            </>
+                        )}
+                        {isWallsHost && (() => {
+                            const on = divEngine === "v3.2";
+                            const busy = on && engineDivs.status === "loading";
+                            const err = on && engineDivs.status === "erro";
+                            return (
+                                <>
+                                    <button
+                                        type="button"
+                                        className="mw-btn"
+                                        data-active={on ? "true" : "false"}
+                                        onClick={() => {
+                                            const nv = on ? "NENHUMA" : "v3.2";
+                                            chooseDivEngine(nv);
+                                            setShowSwingDivLines(nv !== "NENHUMA");
+                                        }}
+                                        style={err ? { color: "var(--mw-neg)" } : undefined}
+                                        title="Exibir ou ocultar os sinais numerados (1, 2, 3...) no gráfico"
+                                    >
+                                        {on && <span className="mw-dot-accent" />}
+                                        <span>Sinais{on ? ` (${busy ? "…" : err ? "erro" : totalDayDivCount})` : ""}</span>
+                                    </button>
+                                    {on && (
+                                        <button
+                                            type="button"
+                                            className="mw-btn"
+                                            data-active={showDivLines ? "true" : "false"}
+                                            onClick={toggleDivLines}
+                                            title="Exibir ou ocultar todas as linhas de divergência (F1→F2 / T1→T2) no preço e no fluxo"
+                                        >
+                                            {showDivLines && <span className="mw-dot-accent" />}
+                                            <span>Linhas div.</span>
+                                        </button>
+                                    )}
+                                </>
+                            );
+                        })()}
+                    </div>
+
+                    {capitalDrawerInfo && (
+                        <button
+                            type="button"
+                            className="mw-btn mw-btn-secondary mw-mono"
+                            onClick={capitalDrawerInfo.onToggle}
+                            title={capitalDrawerInfo.isCollapsed ? "Expandir painel lateral" : "Recuar painel lateral"}
+                        >
+                            <span style={{ color: capitalDrawerInfo.netBrl >= 0 ? "var(--mw-pos)" : "var(--mw-neg)" }}>
+                                {capitalDrawerInfo.netBrl >= 0 ? "+" : "−"}R$ {fmtNum(Math.abs(capitalDrawerInfo.netBrl), 0)}
+                            </span>
+                            <span style={{ color: "var(--mw-accent-ink)" }}>
+                                {capitalDrawerInfo.isCollapsed ? "Resumo" : "Recuar"}
+                            </span>
+                        </button>
+                    )}
+                </div>
+
+                {/* Direita (ou linha 2 dedicada no Lado a lado): Inspetor OHLC / Sinal focado + Exportações */}
+                <div style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 8,
+                    flexWrap: isSideBySide ? "nowrap" : "wrap",
+                    marginLeft: isSideBySide ? 0 : "auto",
+                    ...(isSideBySide ? { flex: "1 0 100%", minWidth: 0 } : {}),
+                }}>
+                    <div
+                        className="mw-mono"
+                        style={{
+                            display: isSideBySide ? "flex" : "inline-flex",
+                            alignItems: "center",
+                            gap: isSideBySide ? 8 : 10,
+                            flexWrap: isSideBySide ? "nowrap" : "wrap",
+                            width: isSideBySide ? "100%" : "auto",
+                            overflow: isSideBySide ? "hidden" : "visible",
+                            whiteSpace: isSideBySide ? "nowrap" : "normal",
+                            fontSize: isSideBySide ? 11.5 : 12,
+                            lineHeight: "16px",
+                            background: "var(--mw-chrome)",
+                            padding: "4px 10px",
+                            borderRadius: 6,
+                            border: "1px solid var(--mw-hairline)",
+                            color: "var(--mw-text-3)",
+                        }}
+                    >
+                        {focusedDiv ? (
+                            <>
+                                <span style={{ color: focusedDiv.type === "BULL_DIV" ? "var(--mw-pos)" : "var(--mw-neg)", fontWeight: 500 }}>
+                                    {opLabel(focusedDiv)} · {focusedDiv.type === "BULL_DIV" ? "Compra" : "Venda"} ({focusedDiv.anchorCode})
+                                </span>
+                                <span style={{ color: "var(--mw-text-2)" }}>{focusedDiv.currTime}</span>
+                                <span>
+                                    Preço <strong style={{ fontWeight: 500, color: "var(--mw-text-1)" }}>{fmtNum(focusedDiv.currPrice, dec)}</strong>
+                                </span>
+                                <span>
+                                    Fluxo {focusedDiv.type === "BULL_DIV" ? "F1→F2" : "T1→T2"}{" "}
+                                    <strong style={{ fontWeight: 500, color: focusedDiv.type === "BULL_DIV" ? "var(--mw-pos)" : "var(--mw-neg)" }}>
+                                        {fmtWaveCompact(focusedDiv.currWave - focusedDiv.prevWave)}
+                                    </strong>
+                                </span>
+                                {selectedDivId === focusedDiv.divId && !hoveredDivId && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setSelectedDivId(null)}
+                                        title="Limpar seleção do sinal"
+                                        style={{
+                                            padding: "0 5px",
+                                            borderRadius: 4,
+                                            background: "var(--mw-raised)",
+                                            border: "1px solid var(--mw-hairline-strong)",
+                                            color: "var(--mw-text-2)",
+                                            fontSize: 11,
+                                            cursor: "pointer",
+                                        }}
+                                    >
+                                        ×
+                                    </button>
+                                )}
+                            </>
+                        ) : (
+                            <>
+                                <span style={{ color: "var(--mw-text-2)" }}>
+                                    {inspectedPt.is_prev_day ? `Ontem ${inspectedPt.time}` : inspectedPt.time}
+                                </span>
+                                <span>
+                                    A <strong style={{ fontWeight: 500, color: "var(--mw-text-1)" }}>{fmtNum(inspectedPt.open, dec)}</strong>
+                                </span>
+                                <span>
+                                    M <strong style={{ fontWeight: 500, color: "var(--mw-text-1)" }}>{fmtNum(inspectedPt.high, dec)}</strong>
+                                </span>
+                                <span>
+                                    m <strong style={{ fontWeight: 500, color: "var(--mw-text-1)" }}>{fmtNum(inspectedPt.low, dec)}</strong>
+                                </span>
+                                <span>
+                                    F <strong style={{ fontWeight: 500, color: "var(--mw-text-1)" }}>{fmtNum(inspectedPt.close, dec)}</strong>
+                                </span>
+                                {showNweLine && getNweLine(inspectedPt) > 0 && (
+                                    <span>
+                                        Gauss <strong style={{ fontWeight: 500, color: "var(--mw-accent-ink)" }}>{fmtNum(getNweLine(inspectedPt), dec)}</strong>
+                                    </span>
+                                )}
+                                <span>
+                                    Fluxo <strong style={{ fontWeight: 500, color: "var(--mw-flow)" }}>{fmtWaveCompact(inspectedSub?.smartSwingWave ?? 0)}</strong>
+                                </span>
+                            </>
+                        )}
+                    </div>
+
+                </div>
+            </div>
         </div>
     );
 }

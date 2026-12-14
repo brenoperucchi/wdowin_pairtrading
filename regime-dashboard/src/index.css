@@ -544,3 +544,6 @@ html, body, #root, .mw-app-shell {
 @media (prefers-reduced-motion: reduce) {
   .mw-livedot-ping, .mw-flash-up, .mw-flash-down { animation: none; }
 }
+
+/* Linha de filtros do gráfico: quebra em linhas em vez de ser cortada na borda do painel */
+.mw-track-wrap { flex-wrap: wrap; max-width: 100%; min-width: 0; row-gap: 2px; }
