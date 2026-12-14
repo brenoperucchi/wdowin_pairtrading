@@ -2,17 +2,25 @@
 import { useEffect, useMemo, useState } from "react";
 import { API_BASE } from "../../apiBase";
 import { authFetch } from "../../utils/saasAuth";
-import { buildReversalBoxes, visiblePriceRange } from "../../utils/reversalZones";
+import { auditFromResponse, buildReversalBoxes, visiblePriceRange } from "../../utils/reversalZones";
 
 let cache = null; // { at, data }
 const TTL_MS = 5 * 60 * 1000;
 
+async function tryFetch(path) {
+    try {
+        const res = await authFetch(`${API_BASE}${path}`);
+        return res.ok ? auditFromResponse(await res.json()) : null;
+    } catch {
+        return null;
+    }
+}
+
 async function loadAudit() {
     if (cache && Date.now() - cache.at < TTL_MS) return cache.data;
-    const res = await authFetch(`${API_BASE}/api/eod-walls-audit`);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
-    if (!data || !data.ok) throw new Error("auditoria indisponível");
+    // Na nuvem só o morning-brief (admin) leva a auditoria; no servidor local vale o endpoint direto.
+    const data = (await tryFetch("/api/morning-brief")) || (await tryFetch("/api/eod-walls-audit"));
+    if (!data) throw new Error("auditoria indisponível");
     cache = { at: Date.now(), data };
     return data;
 }

@@ -153,3 +153,9 @@ export function findFreeLabelSpot({ ys, xFrom, xTo, labelW, labelH, top, bottom,
     }
     return null;
 }
+
+/** A auditoria vem em duas formas: direta (`/api/eod-walls-audit`, servidor local) ou dentro do morning-brief (nuvem, só admin). */
+export function auditFromResponse(data) {
+    const audit = data && data.assets ? data : data?.eod_walls_audit;
+    return audit && audit.ok && audit.assets ? audit : null;
+}

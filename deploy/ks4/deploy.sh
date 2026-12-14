@@ -12,7 +12,7 @@
 #   front   testa, constrói regime-dashboard a partir do HEAD (npm ci + build-saas),
 #           faz backup de /var/www/magicwalls-app e envia (assets antes, index.html
 #           por último).
-#   engine  sincroniza o motor de GEX (gex/engine/*.py e core/*.py) do HEAD para o mt5-a:
+#   engine  sincroniza o motor de GEX (gex/engine/*.py, core/*.py e server.py) do HEAD para o mt5-a:
 #           faz backup dos arquivos que vão mudar em ~/engine-backup-AAAAMMDD-HHMM, envia e
 #           reinicia magicwalls-server e magicwalls-publisher (o container mt5-a não reinicia).
 #   rollback  server: troca `latest` e `previous` e reinicia.

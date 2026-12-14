@@ -77,3 +77,14 @@ test("etiqueta da zona desvia de marcador e de pílula em vez de ficar por cima"
     // sem lugar nenhum: some a etiqueta (null)
     assert.equal(findFreeLabelSpot({ ...base, ys: [100], obstacles: [{ x: 0, y: 0, w: 420, h: 300 }] }), null);
 });
+
+import { auditFromResponse } from "../src/utils/reversalZones.js";
+
+test("auditoria: aceita o formato direto e o do morning-brief; recusa vazio ou com erro", () => {
+    const audit = { ok: true, assets: { WIN: { ok: true, adaptive_half_width_pts: 180 } } };
+    assert.equal(auditFromResponse(audit), audit);
+    assert.equal(auditFromResponse({ ok: true, eod_walls_audit: audit }), audit);
+    assert.equal(auditFromResponse({ ok: true, eod_walls_audit: {} }), null);
+    assert.equal(auditFromResponse({ ok: false, error: "x", assets: {} }), null);
+    assert.equal(auditFromResponse(null), null);
+});

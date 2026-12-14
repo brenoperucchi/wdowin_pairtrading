@@ -125,3 +125,11 @@ def test_deploy_sh_has_engine_target_and_refuses_drift_without_force():
     fn = txt[txt.index("check_engine_drift() {"):]
     fn = fn[: fn.index("\n}\n")]
     assert "die " in fn and "FORCE" in fn, "com drift o deploy deve parar, salvo --force"
+
+
+def test_server_py_is_part_of_what_the_engine_deploy_syncs():
+    """Em 14/12/2026 o server.py do ks4 estava parado em 23/11: a rota /api/eod-walls-audit nao existia la e o card
+    ficou sem a largura adaptativa das zonas de reversao. O deploy do motor precisa levar o server.py junto."""
+    assert "server.py" in ed.ENGINE_GLOBS
+    assert ed._matches("server.py")
+    assert not ed._matches("scripts/server.py")
