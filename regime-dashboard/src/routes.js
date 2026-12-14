@@ -22,6 +22,7 @@ export const ROUTE_PATHS = {
     adminMarketingCreate: "/admin/marketing/create",
     adminMarketingPreview: "/admin/marketing/preview",
     adminUsers: "/admin/users",
+    adminPerformance: "/admin/performance",
     adminPayments: "/admin/payments",
     adminPaymentsAsaas: "/admin/payments/asaas",
     adminPlans: "/admin/plans",

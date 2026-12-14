@@ -5,8 +5,8 @@ import { ROUTE_PATHS } from "../src/routes.js";
 
 test("administrador vê Gráficos, Logins, Marketing (Publicações e Criar) e Pagamentos, nessa ordem", () => {
     const pages = visibleAdminPages({ saasEnabled: true, user: { plan: "admin" } });
-    assert.deepEqual(pages.map((p) => p.key), ["charts", "users", "marketing", "marketingPreview", "marketingCreate", "payments", "plans", "paymentsAsaas"]);
-    assert.deepEqual(ADMIN_SECTIONS.map((p) => p.key), ["users", "marketing", "marketingPreview", "marketingCreate", "payments", "plans", "paymentsAsaas"]);
+    assert.deepEqual(pages.map((p) => p.key), ["charts", "users", "performance", "marketing", "marketingPreview", "marketingCreate", "payments", "plans", "paymentsAsaas"]);
+    assert.deepEqual(ADMIN_SECTIONS.map((p) => p.key), ["users", "performance", "marketing", "marketingPreview", "marketingCreate", "payments", "plans", "paymentsAsaas"]);
 });
 
 test("usuário comum, sem login ou plano vazio não vê nenhuma página administrativa", () => {
@@ -42,12 +42,13 @@ test("a página atual vem do caminho da URL; /admin, /manual e desconhecido não
 });
 
 test("endereços: cada página é o caminho dela, sem ?mode= nem outro parâmetro", () => {
-    const [charts, users, marketing, marketingPreview, marketingCreate, payments] = ADMIN_PAGES;
+    const [charts, users, performance, marketing, marketingPreview, marketingCreate, payments] = ADMIN_PAGES;
     assert.equal(hrefForPage(charts), "/");
     assert.equal(hrefForPage(marketing), "/admin/marketing");
     assert.equal(hrefForPage(marketingPreview), "/admin/marketing/preview");
     assert.equal(hrefForPage(marketingCreate), "/admin/marketing/create");
     assert.equal(hrefForPage(users), "/admin/users");
+    assert.equal(hrefForPage(performance), "/admin/performance");
     assert.equal(hrefForPage(payments), "/admin/payments");
     for (const p of ADMIN_PAGES) assert.ok(!hrefForPage(p).includes("?"), p.key);
 });
@@ -70,8 +71,8 @@ test('o item "Administração" da barra fica ativo em /admin e em qualquer tela 
 
 test("Marketing e Pagamentos são grupos; os demais itens não têm grupo", () => {
     const groups = Object.fromEntries(ADMIN_PAGES.map((p) => [p.key, p.group || ""]));
-    assert.deepEqual(groups, { charts: "", users: "", marketing: "Marketing", marketingPreview: "Marketing", marketingCreate: "Marketing", payments: "Pagamentos", plans: "Pagamentos", paymentsAsaas: "Pagamentos" });
+    assert.deepEqual(groups, { charts: "", users: "", performance: "", marketing: "Marketing", marketingPreview: "Marketing", marketingCreate: "Marketing", payments: "Pagamentos", plans: "Pagamentos", paymentsAsaas: "Pagamentos" });
     // Itens do mesmo grupo ficam juntos (o sidebar abre o rótulo quando o grupo muda).
     const seq = ADMIN_SECTIONS.map((p) => p.group || "");
-    assert.equal(seq.join("|"), ["", "Marketing", "Marketing", "Marketing", "Pagamentos", "Pagamentos", "Pagamentos"].join("|"));
+    assert.equal(seq.join("|"), ["", "", "Marketing", "Marketing", "Marketing", "Pagamentos", "Pagamentos", "Pagamentos"].join("|"));
 });

@@ -54,6 +54,7 @@ from cloud_saas.billing.settings import ALL_KEYS, SECRET_KEYS, BillingSettings, 
 from cloud_saas.config import Settings
 from cloud_saas.database import brt_today_str, compute_days_left, create_database, utc_today_str
 from cloud_saas.marketing import register_marketing
+from cloud_saas.perf import register_perf
 from cloud_saas.security import (
     canonicalize_email,
     create_access_token,
@@ -514,6 +515,9 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         actor = str(user.get("email") or user.get("id") or "admin")
         request.state.admin_actor = actor
         return actor
+
+    # Medição de velocidade do painel no navegador (Admin > Velocidade).
+    register_perf(app, store=store, auth_user=auth_any_no_terms, admin_dep=_admin_key_or_session)
 
 
     # ── Health & Feed Status ──────────────────────────────────────────────────

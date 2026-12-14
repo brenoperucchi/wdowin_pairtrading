@@ -19,6 +19,7 @@ import { authFetch, isSaasAuthEnabled } from "./utils/saasAuth";
 import { decideDay } from "./utils/storedDays";
 import { WORKSPACE_TABS, WORKSPACE_TAB_FROM_URL, WORKSPACE_TAB_TO_URL } from "./utils/workspaceTabs";
 import { ageSeconds, SHOW_AGE_AFTER_SEC } from "./utils/flash";
+import { DATA_TICK_EVENT, startPerfCollector } from "./utils/perfCollector";
 import { parseEnum, parseIsoDate, useUrlParam } from "./utils/urlState";
 import { simulateDayStatArbTradesJs, normalizeStatArbTrade } from "./utils/statArbDayTrades";
 
@@ -188,6 +189,18 @@ export default function App() {
         const onResize = () => setWinWidth(window.innerWidth || 1440);
         window.addEventListener("resize", onResize);
         return () => window.removeEventListener("resize", onResize);
+    }, []);
+
+    // Medidor de velocidade: resumo a cada minuto (só números) para Admin > Velocidade. Só com login SaaS; falha em silêncio.
+    useEffect(() => {
+        if (!isSaasAuthEnabled()) return undefined;
+        return startPerfCollector({
+            send: (sample) => authFetch(`${API_BASE}/api/v1/perf/sample`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(sample),
+            }),
+        });
     }, []);
 
     const isNarrowScreen = winWidth < 760;
@@ -371,6 +384,7 @@ export default function App() {
                         setCompassData(json);
                         compassAtRef.current = Date.now();
                         setCompassTick((t) => t + 1);
+                        window.dispatchEvent(new Event(DATA_TICK_EVENT)); // medidor de velocidade (Admin > Velocidade)
                         setCompassError(null);
                     } else if (active) {
                         setCompassError("Dados do pregão indisponíveis no momento.");

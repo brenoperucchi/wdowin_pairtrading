@@ -14,6 +14,7 @@ import { hrefForRoute, routeKeyFromPathname, routePathFromPathname } from "../ro
 export const ADMIN_PAGES = [
     { key: "charts", label: "Gráficos", route: "charts" },
     { key: "users", label: "Logins", route: "adminUsers" },
+    { key: "performance", label: "Velocidade", route: "adminPerformance" },
     { key: "marketing", label: "Publicações", route: "adminMarketing", group: "Marketing" },
     { key: "marketingPreview", label: "Visualização", route: "adminMarketingPreview", group: "Marketing" },
     { key: "marketingCreate", label: "Criar", route: "adminMarketingCreate", group: "Marketing" },
