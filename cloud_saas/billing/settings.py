@@ -33,7 +33,8 @@ from cloud_saas.billing.plans import CYCLE_DAYS, FEATURE_MAX, FEATURES_MAX, PAID
 
 _PLAN_FIELDS = ("name", "cycle", "price_cents", "enabled", "tagline", "features", "highlight", "promo_label")
 SECRET_KEYS = ("asaas_api_key", "asaas_webhook_token")
-PUBLIC_KEYS = ("app_base_url", "plans_json")
+PUBLIC_KEYS = ("app_base_url", "plans_json", "trial_days")
+TRIAL_DAYS_MIN, TRIAL_DAYS_MAX = 1, 30
 ALL_KEYS = SECRET_KEYS + PUBLIC_KEYS
 
 _CACHE_SEC = 3.0
@@ -129,6 +130,7 @@ class BillingSettings:
             "asaas_webhook_token": getattr(c, "asaas_webhook_token", ""),
             "app_base_url": getattr(c, "app_base_url", ""),
             "plans_json": getattr(c, "plans_json", ""),
+            "trial_days": str(getattr(c, "trial_days", "") or ""),
         }.get(key, "") or ""
 
     def _panel_value(self, key: str) -> str:
@@ -166,6 +168,14 @@ class BillingSettings:
     def app_base_url(self) -> str:
         return (self.get("app_base_url") or "http://127.0.0.1:8101").rstrip("/")
 
+    @property
+    def trial_days(self) -> int:
+        """Dias do teste grátis aberto ao público (tela Planos); sem valor no painel vale o ambiente."""
+        try:
+            return max(TRIAL_DAYS_MIN, min(TRIAL_DAYS_MAX, int(self.get("trial_days"))))
+        except (TypeError, ValueError):
+            return 7
+
     def catalog(self) -> dict[str, Plan]:
         raw = self.get("plans_json")
         with self._lock:
@@ -201,6 +211,10 @@ class BillingSettings:
             v = f"{u.scheme}://{u.netloc}".rstrip("/")
         elif key == "plans_json":
             v = BillingSettings._normalize_plans(v)
+        elif key == "trial_days":
+            if not re.fullmatch(r"\d{1,3}", v) or not (TRIAL_DAYS_MIN <= int(v) <= TRIAL_DAYS_MAX):
+                raise SettingsError(f"O teste grátis precisa ter de {TRIAL_DAYS_MIN} a {TRIAL_DAYS_MAX} dias.")
+            v = str(int(v))
         else:
             raise SettingsError("Campo desconhecido.")
         return v

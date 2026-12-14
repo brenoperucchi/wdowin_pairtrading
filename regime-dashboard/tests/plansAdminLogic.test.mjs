@@ -41,3 +41,12 @@ test("situação do plano", () => {
     assert.equal(planStatus({ ...saved, sellable: false, price_cents: null }).tone, "warn");
     assert.deepEqual(featuresFromText(" a \n\nb"), ["a", "b"]);
 });
+
+test("dias do teste grátis: inteiro de 1 a 30", async () => {
+    const { parseTrialDays, trialDaysError } = await import("../src/admin/plansAdminLogic.js");
+    assert.equal(parseTrialDays("7"), 7);
+    assert.equal(parseTrialDays(" 30 "), 30);
+    for (const bad of ["", "0", "31", "-1", "7,5", "abc", "1000"]) assert.equal(parseTrialDays(bad), null, bad);
+    assert.match(trialDaysError("0"), /1 a 30/);
+    assert.equal(trialDaysError("7"), "");
+});

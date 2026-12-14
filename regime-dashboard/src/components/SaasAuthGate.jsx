@@ -33,7 +33,7 @@ export default function SaasAuthGate({ children }) {
     const [cloudReachable, setCloudReachable] = useState(null);
     const [trialConfig, setTrialConfig] = useState({
         mode: "open",
-        trial_days: 15,
+        trial_days: 7,
         accepting_trials: true,
         max_active: 50,
         active_trials: 0,
@@ -518,7 +518,7 @@ export default function SaasAuthGate({ children }) {
               ? "Trial · 1 dia restante"
               : typeof trialDaysLeft === "number"
                 ? `Trial · ${trialDaysLeft} dias restantes`
-                : "Trial · 15 dias";
+                : "Trial";
 
     return (
         <>

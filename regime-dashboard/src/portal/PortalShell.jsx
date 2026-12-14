@@ -34,13 +34,13 @@ const CSS = `
 
 export default function PortalShell({ active = "", children, maxWidth = 1000 }) {
     const base = appBasePath();
-    const [trial, setTrial] = useState({ days: 15, accepting: true });
+    const [trial, setTrial] = useState({ days: 7, accepting: true });
 
     useEffect(() => {
         let alive = true;
         fetch(`${API_BASE}/api/v1/public/trial-config`)
             .then((r) => (r.ok ? r.json() : null))
-            .then((d) => { if (alive && d) setTrial({ days: Number(d.trial_days) || 15, accepting: d.accepting_trials !== false }); })
+            .then((d) => { if (alive && d) setTrial({ days: Number(d.trial_days) || 7, accepting: d.accepting_trials !== false }); })
             .catch(() => {});
         return () => { alive = false; };
     }, []);

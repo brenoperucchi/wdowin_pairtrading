@@ -77,7 +77,7 @@ const FAQ_ITEMS = [
     },
     {
         q: "Como faço para testar ou contratar o terminal antes de assinar?",
-        a: "Você pode ativar um período de teste gratuito de 15 dias diretamente nesta página (na aba Testar 15 dias) usando seu nome, e-mail e WhatsApp, com acesso imediato ao terminal. Para dúvidas ou suporte, fale com nossa equipe pelo Instagram oficial @magicwallsb3.",
+        a: "Você pode ativar um período de teste gratuito diretamente nesta página (botão Testar, no topo) usando seu nome, e-mail e WhatsApp, com acesso imediato ao terminal. Para dúvidas ou suporte, fale com nossa equipe pelo Instagram oficial @magicwallsb3.",
     },
 ];
 
@@ -853,7 +853,7 @@ export default function SaasWelcomePortal({
         },
     ];
 
-    const trialDays = Number(trialConfig?.trial_days || 15);
+    const trialDays = Number(trialConfig?.trial_days || 7);
     const acceptingTrials = trialConfig ? trialConfig.accepting_trials !== false : true;
     const slotsRemaining =
         trialConfig && trialConfig.slots_remaining !== null && trialConfig.slots_remaining !== undefined

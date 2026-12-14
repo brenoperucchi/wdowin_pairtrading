@@ -117,6 +117,34 @@ class AdminPlansTests(unittest.TestCase):
         self._put("core", {"tagline": "mantém"})
         self.assertEqual(self._plan("core")["tagline"], "mantém")
 
+    # ── teste grátis (dias) ──
+    def _trial_put(self, days):
+        return self.client.put("/api/v1/admin/billing/trial-days", json={"days": days}, headers=ADMIN)
+
+    def test_trial_days_is_set_in_the_panel_and_drives_the_public_trial(self):
+        r = self.client.get(URL, headers=ADMIN)
+        self.assertEqual(r.json()["trial_days"], 15)          # sem valor no painel vale o ambiente
+        self.assertEqual(self._trial_put(7).status_code, 200)
+        self.assertEqual(self.client.get(URL, headers=ADMIN).json()["trial_days"], 7)
+        self.assertEqual(self.client.get("/api/v1/public/trial-config").json()["trial_days"], 7)
+        reg = self.client.post("/auth/trial/register", headers={"X-Forwarded-For": "200.10.10.9"}, json={
+            "full_name": "Trader Teste", "email": "t7@gmail.com", "phone": "(11) 98765-4321", "password": "StrongPassword!123",
+            "accept_terms": True, "terms_version": self.app.state.settings.terms_version if hasattr(self.app.state, "settings") else "2026.11",
+            "device_fp": "fp-7",
+        })
+        self.assertEqual(reg.status_code, 200, reg.text)
+        self.assertEqual(reg.json()["user"]["trial_days_left"], 7)
+
+    def test_trial_days_limits_and_audit(self):
+        for bad in (0, -1, 31, 500):
+            with self.subTest(days=bad):
+                self.assertEqual(self._trial_put(bad).status_code, 422)
+        self.assertEqual(self.client.put("/api/v1/admin/billing/trial-days", json={"days": "x"}, headers=ADMIN).status_code, 422)
+        self.assertEqual(self.client.put("/api/v1/admin/billing/trial-days", json={"days": 7}).status_code, 401)
+        self._trial_put(10)
+        audit = self.client.get(URL, headers=ADMIN).json()["audit"]
+        self.assertTrue(any(a["key"] == "trial_days" for a in audit))
+
 
 if __name__ == "__main__":
     unittest.main()

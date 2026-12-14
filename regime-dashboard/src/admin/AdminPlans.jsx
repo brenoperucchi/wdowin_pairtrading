@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { adminCall } from "./adminApi";
 import { formatDateTime } from "./paymentsLogic";
 import { CYCLES, PLAN_LABEL } from "./asaasLogic";
-import { LIMITS, PLAN_ORDER, auditText, buildPlanPatch, isPlanDirty, planStatus, planToDraft } from "./plansAdminLogic";
+import { LIMITS, PLAN_ORDER, TRIAL_LIMITS, auditText, buildPlanPatch, isPlanDirty, parseTrialDays, planStatus, planToDraft, trialDaysError } from "./plansAdminLogic";
 
 // Pagamentos > Planos (somente plano admin). Caminho /admin/plans.
 // Preço, ciclo, textos da vitrine, destaque e selo de promoção de cada plano. Tudo fica no banco e vale na hora
@@ -88,6 +88,33 @@ function PlanEditor({ plan, onSaved, onError }) {
     );
 }
 
+function TrialDays({ saved, onSaved, onError }) {
+    const [text, setText] = useState(String(saved ?? ""));
+    const [busy, setBusy] = useState(false);
+    useEffect(() => { setText(String(saved ?? "")); }, [saved]);
+    const err = trialDaysError(text);
+    const dirty = !err && parseTrialDays(text) !== Number(saved);
+    const save = async () => {
+        setBusy(true);
+        try {
+            onSaved(await adminCall("/billing/trial-days", { method: "PUT", body: JSON.stringify({ days: parseTrialDays(text) }) }), "Teste grátis salvo.");
+        } catch (e) { onError(String(e.message || e)); } finally { setBusy(false); }
+    };
+    return (
+        <section style={{ ...card, display: "grid", gap: 8 }} data-testid="trial-days">
+            <strong style={{ fontSize: 14 }}>Teste grátis</strong>
+            <span style={{ fontSize: 12, color: "var(--mw-text-3)" }}>Dias de acesso sem pagar para quem clica em "Testar" na página de frente. Vale na hora para novos cadastros; quem já está em teste mantém o prazo que recebeu.</span>
+            <div style={{ display: "flex", alignItems: "end", gap: 10, flexWrap: "wrap" }}>
+                <label style={{ ...fieldLabel, width: 140 }}>Dias ({TRIAL_LIMITS.min} a {TRIAL_LIMITS.max})
+                    <input style={input} inputMode="numeric" data-testid="trial-days-input" value={text} onChange={(e) => setText(e.target.value)} />
+                </label>
+                <button type="button" className="mw-btn mw-btn-primary" data-testid="trial-days-save" onClick={save} disabled={busy || !dirty}>{busy ? "Salvando…" : "Salvar"}</button>
+            </div>
+            {text !== "" && err && <div role="alert" data-testid="trial-days-error" style={{ color: "var(--mw-neg)", fontSize: 13 }}>{err}</div>}
+        </section>
+    );
+}
+
 export default function AdminPlans() {
     const [data, setData] = useState(null);
     const [error, setError] = useState("");
@@ -111,6 +138,7 @@ export default function AdminPlans() {
                 {notice && <div data-testid="plans-notice" style={{ ...card, color: "var(--mw-pos)", fontSize: 13 }}>{notice}</div>}
                 {f && <div style={{ ...card, fontSize: 13 }} data-testid="plans-founders">Lista de Fundadores: {f.taken} de {f.limit} vagas preenchidas.</div>}
                 {!data && !error && <div style={{ color: "var(--mw-text-2)" }}>Carregando…</div>}
+                {data && <TrialDays saved={data.trial_days} onSaved={onSaved} onError={(m) => { setNotice(""); setError(m); }} />}
                 {plans.map((p) => <PlanEditor key={p.key} plan={p} onSaved={onSaved} onError={(m) => { setNotice(""); setError(m); }} />)}
                 <section style={card} data-testid="plans-history">
                     <strong style={{ fontSize: 13 }}>Histórico</strong>

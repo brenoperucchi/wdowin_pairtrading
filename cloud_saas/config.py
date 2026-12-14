@@ -81,7 +81,7 @@ class Settings:
 
         raw_trial_mode = os.environ.get("MW_TRIAL_MODE", "open").strip().lower()
         trial_mode = raw_trial_mode if raw_trial_mode in ("open", "invite_only", "paused") else "open"
-        trial_days = max(1, min(90, _env_int("MW_TRIAL_DAYS", 15)))
+        trial_days = max(1, min(90, _env_int("MW_TRIAL_DAYS", 7)))
         signup_trial_days = max(0, min(30, _env_int("MW_SIGNUP_TRIAL_DAYS", 0)))
         trial_max_active = max(0, _env_int("MW_TRIAL_MAX_ACTIVE", 50))
         trial_max_per_ip_24h = max(0, _env_int("MW_TRIAL_MAX_PER_IP_24H", 3))

@@ -60,6 +60,20 @@ export function isPlanDirty(draft, saved) {
     return Boolean(r.error) || Object.keys(r.patch || {}).length > 0;
 }
 
+export const TRIAL_LIMITS = { min: 1, max: 30 };
+
+/** Dias do teste grátis digitados → número inteiro válido, ou null. */
+export function parseTrialDays(text) {
+    const t = String(text ?? "").trim();
+    if (!/^\d{1,3}$/.test(t)) return null;
+    const n = Number(t);
+    return n >= TRIAL_LIMITS.min && n <= TRIAL_LIMITS.max ? n : null;
+}
+
+export function trialDaysError(text) {
+    return parseTrialDays(text) === null ? `Informe de ${TRIAL_LIMITS.min} a ${TRIAL_LIMITS.max} dias.` : "";
+}
+
 /** Situação para o selo do cartão. */
 export function planStatus(plan) {
     if (!plan) return { label: "—", tone: "muted" };
@@ -70,5 +84,6 @@ export function planStatus(plan) {
 
 export function auditText(row) {
     const who = row?.actor || "alguém";
-    return `${who} ${row?.action === "removida" ? "removeu" : "alterou"} os planos`;
+    const what = row?.key === "trial_days" ? "os dias do teste grátis" : "os planos";
+    return `${who} ${row?.action === "removida" ? "removeu" : "alterou"} ${what}`;
 }

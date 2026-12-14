@@ -182,6 +182,10 @@ class PlanPatch(BaseModel):
     promo_label: Optional[str] = None
 
 
+class TrialDaysBody(BaseModel):
+    days: int
+
+
 class CheckoutRequest(BaseModel):
     plan: str
     method: str = "card"
@@ -820,7 +824,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         payload = {
             "ok": True,
             "mode": cfg.trial_mode,
-            "trial_days": cfg.trial_days,
+            "trial_days": billing_settings.trial_days,
             "accepting_trials": accepting_trials,
             "max_active": max_active,
             "active_trials": active_trials,
@@ -889,7 +893,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
 
         clean_invite = req.invite_code.strip().upper()
         invite_row: Optional[dict[str, Any]] = None
-        effective_days = cfg.trial_days
+        effective_days = billing_settings.trial_days
         if clean_invite or cfg.trial_mode == "invite_only":
             if not clean_invite:
                 raise ApiRuleError(400, "INVALID_INVITE_CODE", "Código de convite obrigatório no momento.")
@@ -902,7 +906,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             max_uses = invite_row.get("max_uses")
             if max_uses is not None and int(invite_row.get("used_count") or 0) >= int(max_uses):
                 raise ApiRuleError(400, "INVALID_INVITE_CODE", "Este código de convite já atingiu o limite de usos.")
-            effective_days = max(1, min(90, int(invite_row.get("trial_days") or cfg.trial_days)))
+            effective_days = max(1, min(90, int(invite_row.get("trial_days") or billing_settings.trial_days)))
 
         if invite_row is None and cfg.trial_max_active > 0:
             active_trials = db.count_active_trials()
@@ -2123,7 +2127,8 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             "ok": True,
             "plans": [plan_view(p) for p in plan_catalog.values()],
             "founders": founders,
-            "audit": [r for r in db.list_billing_settings_audit(30) if r.get("key") == "plans_json"],
+            "trial_days": billing_settings.trial_days,
+            "audit": [r for r in db.list_billing_settings_audit(30) if r.get("key") in ("plans_json", "trial_days")],
         }
 
     @app.get("/api/v1/admin/billing/plans", dependencies=[Depends(_admin_key_or_session)])
@@ -2140,6 +2145,14 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         except SettingsError as exc:
             raise ApiRuleError(422, "INVALID_SETTING", str(exc))
         _public_plans_cache["data"] = None   # a vitrine pública enxerga a mudança na hora
+        return _plans_view()
+
+    @app.put("/api/v1/admin/billing/trial-days")
+    def admin_trial_days_put(body: TrialDaysBody, actor: str = Depends(_admin_key_or_session)):
+        try:
+            billing_settings.save("trial_days", str(body.days), actor)
+        except SettingsError as exc:
+            raise ApiRuleError(422, "INVALID_SETTING", str(exc))
         return _plans_view()
 
     @app.delete("/api/v1/admin/billing/plans/{key}")
