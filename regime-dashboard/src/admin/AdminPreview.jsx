@@ -95,7 +95,7 @@ function CardView({ asset, etapa1, format }) {
         <div style={{ display: "grid", gap: 12, justifyItems: "center" }} data-testid={`preview-card-${asset}`}>
             {!ready && <div style={{ color: "var(--mw-text-2)" }}>{T.loading}</div>}
             {problem && <div role="alert" data-testid="preview-problem" style={{ color: failed ? "var(--mw-neg)" : "var(--mw-text-2)", fontSize: 13 }}>{problem}</div>}
-            <div style={{ width: `min(100%, ${format === "STORIES" ? "calc((100vh - 200px) * 0.5625)" : "calc((100vh - 200px) * 0.8)"}, 760px)`, minWidth: 280, opacity: ready ? 1 : 0.4 }} data-testid="preview-card-box">
+            <div style={{ width: `min(100%, ${format === "STORIES" ? "calc((100vh - 260px) * 0.5625)" : "calc((100vh - 260px) * 0.8)"}, 760px)`, minWidth: 280, opacity: ready ? 1 : 0.4 }} data-testid="preview-card-box">
                 <InstagramCardSvg
                     svgRef={svgRef}
                     variant={format}
@@ -142,10 +142,11 @@ export default function AdminPreview() {
     const shownDate = etapa.data?.selected_date || date;
 
     return (
-        <section style={{ display: "grid", gap: 14 }} data-testid="admin-preview">
+        <div style={{ minHeight: "100vh", background: "var(--mw-bg)", color: "var(--mw-text-1)", padding: "20px 16px" }}>
+        <section style={{ maxWidth: 1180, margin: "0 auto", display: "grid", gap: 14 }} data-testid="admin-preview">
             <header>
-                <h2 style={{ margin: 0, fontSize: 18 }}>{T.title}</h2>
-                <p style={{ margin: "4px 0 0", fontSize: 13, color: "var(--mw-text-3)" }}>{T.subtitle}</p>
+                <h1 style={{ margin: 0, fontSize: 20 }}>{T.title}</h1>
+                <p style={{ margin: "4px 0 0", fontSize: 13, color: "var(--mw-text-2)" }}>{T.subtitle}</p>
             </header>
             <div role="tablist" aria-label={T.title} style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                 {PREVIEW_TABS.map((t) => (
@@ -182,5 +183,6 @@ export default function AdminPreview() {
                 </div>
             )}
         </section>
+        </div>
     );
 }
