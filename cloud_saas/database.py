@@ -516,6 +516,10 @@ class BaseDatabase:
         """Último registro de auditoria deste tipo para o usuário (ou None)."""
         raise NotImplementedError
 
+    def find_checkout_attempt(self, provider_id: str) -> Optional[dict[str, Any]]:
+        """Tentativa de checkout (BILLING_CHECKOUT_STARTED) cujo `provider_id` é este, com `user_id` e `details`."""
+        raise NotImplementedError
+
     def claim_billing_event(self, source: str, event_id: str, event_type: str, payload: dict[str, Any]) -> bool:
         """Registra um evento de cobrança. True se é novo (ou se a tentativa anterior falhou); False se já foi visto."""
         raise NotImplementedError
@@ -1527,6 +1531,23 @@ class SQLiteDatabase(BaseDatabase):
         d["details"] = _parse_json_obj(d.get("details"))
         return d
 
+    def find_checkout_attempt(self, provider_id: str) -> Optional[dict[str, Any]]:
+        pid = (provider_id or "").strip()
+        if not pid:
+            return None
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT user_id, details, created_at FROM audit_logs WHERE event_type = 'BILLING_CHECKOUT_STARTED' "
+                "AND details LIKE ? ORDER BY id DESC LIMIT 5",
+                (f"%{pid}%",),
+            ).fetchall()
+        for row in rows:
+            d = dict(row)
+            d["details"] = _parse_json_obj(d.get("details"))
+            if str(d["details"].get("provider_id") or "") == pid:
+                return d
+        return None
+
     def list_billing_customers(self) -> list[dict[str, Any]]:
         with self._lock:
             rows = self._conn.execute(
@@ -2469,6 +2490,27 @@ class SupabaseRestDatabase(BaseDatabase):
         d = dict(rows[0])
         d["details"] = _parse_json_obj(d.get("details"))
         return d
+
+    def find_checkout_attempt(self, provider_id: str) -> Optional[dict[str, Any]]:
+        pid = (provider_id or "").strip()
+        if not pid:
+            return None
+        rows = self._get(
+            "audit_logs",
+            {
+                "event_type": "eq.BILLING_CHECKOUT_STARTED",
+                "details": f"ilike.*{pid}*",
+                "select": "user_id,details,created_at",
+                "order": "id.desc",
+                "limit": "5",
+            },
+        )
+        for row in rows or []:
+            d = dict(row)
+            d["details"] = _parse_json_obj(d.get("details"))
+            if str(d["details"].get("provider_id") or "") == pid:
+                return d
+        return None
 
     def list_billing_customers(self) -> list[dict[str, Any]]:
         profiles = self._get(

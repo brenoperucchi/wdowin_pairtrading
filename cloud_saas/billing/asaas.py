@@ -181,6 +181,7 @@ class AsaasEvent:
     payment_id: str
     subscription_id: str
     external_reference: str
+    checkout_session: str = ""  # id do checkout hospedado (cartão): a Asaas não repassa o externalReference dele
 
 
 def parse_asaas_event(payload: dict) -> AsaasEvent:
@@ -209,7 +210,8 @@ def parse_asaas_event(payload: dict) -> AsaasEvent:
         dedupe_key = f"paid:{payment_id}"
     else:
         dedupe_key = str(payload.get("id") or "") or f"{event_type}:{payment_id or subscription_id}:{payment.get('status', '')}"
-    return AsaasEvent(dedupe_key, event_type, action, payment_id, subscription_id, external_reference)
+    checkout_session = str(payment.get("checkoutSession") or sub.get("checkoutSession") or "")
+    return AsaasEvent(dedupe_key, event_type, action, payment_id, subscription_id, external_reference, checkout_session)
 
 
 def make_external_reference(user_id: int, plan: str) -> str:

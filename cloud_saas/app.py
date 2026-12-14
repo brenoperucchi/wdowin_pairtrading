@@ -1607,6 +1607,12 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         if ev.action == "ignored":
             return "skipped", f"evento sem efeito: {ev.event_type}"
         ref = parse_external_reference(ev.external_reference)
+        if not ref and ev.checkout_session:
+            # Cartão: o checkout hospedado não passa o externalReference para a assinatura nem para a cobrança.
+            # O vínculo vem do id do checkout que registramos ao iniciá-lo.
+            attempt = db.find_checkout_attempt(ev.checkout_session)
+            if attempt and attempt.get("user_id") and (attempt.get("details") or {}).get("plan"):
+                ref = (int(attempt["user_id"]), str(attempt["details"]["plan"]).lower())
         if not ref:
             return "skipped", "sem externalReference mw:<usuario>:<plano>"
         user_id, plan = ref
