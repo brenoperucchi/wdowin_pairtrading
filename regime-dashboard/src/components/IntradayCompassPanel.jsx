@@ -427,10 +427,11 @@ function FluxoRealAsgChart({
     const [cursorZone, setCursorZone] = useState("PLOT"); // 'PLOT' | 'YAXIS' | 'SPLITTER'
     const tvMetricsRef = useRef(null);
     const chartBoxRef = useRef(null);
+    const toolbarRef = useRef(null);
     const [viewport, setViewport] = useState(() => {
-        if (typeof window === "undefined") return { boxW: 1240, winH: 800, narrow: false, chromeH: 56 };
+        if (typeof window === "undefined") return { boxW: 1240, winH: 800, narrow: false, chromeH: 56, toolbarH: 0 };
         const w = Number(window.innerWidth) || 1240;
-        return { boxW: w, winH: Number(window.innerHeight) || 800, narrow: w < 560, chromeH: 56 };
+        return { boxW: w, winH: Number(window.innerHeight) || 800, narrow: w < 560, chromeH: 56, toolbarH: 0 };
     });
     // Tela cheia do gráfico (preço + Fluxo Smart Money no mesmo card). Usa a Fullscreen API; sem ela
     // (iOS, por exemplo) cai para um card fixo cobrindo a janela. Esc sai nos dois casos.
@@ -487,7 +488,9 @@ function FluxoRealAsgChart({
             }
             // O estado de tela cheia segue o que o navegador reporta (ele pode sair sem avisar, p. ex. no redimensionamento).
             setIsFull(document.fullscreenElement === box || fullFallback);
-            setViewport({ boxW, winH, narrow: boxW < 560, chromeH });
+            // a leitura OHLC fica abaixo do gráfico: na tela cheia o gráfico cede a altura dela
+            const toolbarH = toolbarRef.current ? Math.round(toolbarRef.current.getBoundingClientRect().height) : 0;
+            setViewport({ boxW, winH, narrow: boxW < 560, chromeH, toolbarH });
         };
         measure();
         const raf = (typeof requestAnimationFrame !== "undefined") ? requestAnimationFrame(measure) : 0;
@@ -822,7 +825,7 @@ function FluxoRealAsgChart({
     const isNarrow = !isSideBySide && viewport.narrow;
     const width = Math.max(320, Math.round(viewport.boxW || (wideMode ? 1240 : 900)));
     const height = isFull
-        ? Math.max(360, Math.round(viewport.winH - viewport.chromeH))
+        ? Math.max(360, Math.round(viewport.winH - viewport.chromeH - (viewport.toolbarH || 0)))
         : isSideBySide
             ? 460
             : isNarrow
@@ -2592,99 +2595,6 @@ function FluxoRealAsgChart({
                             </span>
                         </button>
                     )}
-                </div>
-
-                {/* Direita (ou linha 2 dedicada no Lado a lado): Inspetor OHLC / Sinal focado + Exportações */}
-                <div style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 8,
-                    flexWrap: isSideBySide ? "nowrap" : "wrap",
-                    marginLeft: isSideBySide ? 0 : "auto",
-                    ...(isSideBySide ? { flex: "1 0 100%", minWidth: 0 } : {}),
-                }}>
-                    <div
-                        className="mw-mono"
-                        style={{
-                            display: isSideBySide ? "flex" : "inline-flex",
-                            alignItems: "center",
-                            gap: isSideBySide ? 8 : 10,
-                            flexWrap: isSideBySide ? "nowrap" : "wrap",
-                            width: isSideBySide ? "100%" : "auto",
-                            overflow: isSideBySide ? "hidden" : "visible",
-                            whiteSpace: isSideBySide ? "nowrap" : "normal",
-                            fontSize: isSideBySide ? 11.5 : 12,
-                            lineHeight: "16px",
-                            background: "var(--mw-chrome)",
-                            padding: "4px 10px",
-                            borderRadius: 6,
-                            border: "1px solid var(--mw-hairline)",
-                            color: "var(--mw-text-3)",
-                        }}
-                    >
-                        {focusedDiv ? (
-                            <>
-                                <span style={{ color: focusedDiv.type === "BULL_DIV" ? "var(--mw-pos)" : "var(--mw-neg)", fontWeight: 500 }}>
-                                    {opLabel(focusedDiv)} · {focusedDiv.type === "BULL_DIV" ? "Compra" : "Venda"} ({focusedDiv.anchorCode})
-                                </span>
-                                <span style={{ color: "var(--mw-text-2)" }}>{focusedDiv.currTime}</span>
-                                <span>
-                                    Preço <strong style={{ fontWeight: 500, color: "var(--mw-text-1)" }}>{fmtNum(focusedDiv.currPrice, dec)}</strong>
-                                </span>
-                                <span>
-                                    Fluxo {focusedDiv.type === "BULL_DIV" ? "F1→F2" : "T1→T2"}{" "}
-                                    <strong style={{ fontWeight: 500, color: focusedDiv.type === "BULL_DIV" ? "var(--mw-pos)" : "var(--mw-neg)" }}>
-                                        {fmtWaveCompact(focusedDiv.currWave - focusedDiv.prevWave)}
-                                    </strong>
-                                </span>
-                                {selectedDivId === focusedDiv.divId && !hoveredDivId && (
-                                    <button
-                                        type="button"
-                                        onClick={() => setSelectedDivId(null)}
-                                        title="Limpar seleção do sinal"
-                                        style={{
-                                            padding: "0 5px",
-                                            borderRadius: 4,
-                                            background: "var(--mw-raised)",
-                                            border: "1px solid var(--mw-hairline-strong)",
-                                            color: "var(--mw-text-2)",
-                                            fontSize: 11,
-                                            cursor: "pointer",
-                                        }}
-                                    >
-                                        ×
-                                    </button>
-                                )}
-                            </>
-                        ) : (
-                            <>
-                                <span style={{ color: "var(--mw-text-2)" }}>
-                                    {inspectedPt.is_prev_day ? `Ontem ${inspectedPt.time}` : inspectedPt.time}
-                                </span>
-                                <span>
-                                    A <strong style={{ fontWeight: 500, color: "var(--mw-text-1)" }}>{fmtNum(inspectedPt.open, dec)}</strong>
-                                </span>
-                                <span>
-                                    M <strong style={{ fontWeight: 500, color: "var(--mw-text-1)" }}>{fmtNum(inspectedPt.high, dec)}</strong>
-                                </span>
-                                <span>
-                                    m <strong style={{ fontWeight: 500, color: "var(--mw-text-1)" }}>{fmtNum(inspectedPt.low, dec)}</strong>
-                                </span>
-                                <span>
-                                    F <strong style={{ fontWeight: 500, color: "var(--mw-text-1)" }}>{fmtNum(inspectedPt.close, dec)}</strong>
-                                </span>
-                                {showNweLine && getNweLine(inspectedPt) > 0 && (
-                                    <span>
-                                        Gauss <strong style={{ fontWeight: 500, color: "var(--mw-accent-ink)" }}>{fmtNum(getNweLine(inspectedPt), dec)}</strong>
-                                    </span>
-                                )}
-                                <span>
-                                    Fluxo <strong style={{ fontWeight: 500, color: "var(--mw-flow)" }}>{fmtWaveCompact(inspectedSub?.smartSwingWave ?? 0)}</strong>
-                                </span>
-                            </>
-                        )}
-                    </div>
-
                 </div>
             </div>
 
@@ -5958,6 +5868,116 @@ function FluxoRealAsgChart({
                     </g>
                 )}
             </svg>
+
+            {/* ── Leitura OHLC e exportações: abaixo do gráfico (pedido do Breno em 14/12) ── */}
+            <div
+                ref={toolbarRef}
+                className="mw-chart-toolbar"
+                data-side={isSideBySide ? "true" : "false"}
+                style={{
+                    backgroundColor: "var(--mw-bg)",
+                    padding: isNarrow ? "10px 12px" : (isSideBySide ? "8px 14px" : "8px 20px"),
+                    borderTop: "1px solid var(--mw-hairline)",
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    flexWrap: "wrap",
+                    gap: isSideBySide ? "6px 8px" : 8,
+                }}
+            >
+                {/* Direita (ou linha 2 dedicada no Lado a lado): Inspetor OHLC / Sinal focado + Exportações */}
+                <div style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 8,
+                    flexWrap: isSideBySide ? "nowrap" : "wrap",
+                    marginLeft: isSideBySide ? 0 : "auto",
+                    ...(isSideBySide ? { flex: "1 0 100%", minWidth: 0 } : {}),
+                }}>
+                    <div
+                        className="mw-mono"
+                        style={{
+                            display: isSideBySide ? "flex" : "inline-flex",
+                            alignItems: "center",
+                            gap: isSideBySide ? 8 : 10,
+                            flexWrap: isSideBySide ? "nowrap" : "wrap",
+                            width: isSideBySide ? "100%" : "auto",
+                            overflow: isSideBySide ? "hidden" : "visible",
+                            whiteSpace: isSideBySide ? "nowrap" : "normal",
+                            fontSize: isSideBySide ? 11.5 : 12,
+                            lineHeight: "16px",
+                            background: "var(--mw-chrome)",
+                            padding: "4px 10px",
+                            borderRadius: 6,
+                            border: "1px solid var(--mw-hairline)",
+                            color: "var(--mw-text-3)",
+                        }}
+                    >
+                        {focusedDiv ? (
+                            <>
+                                <span style={{ color: focusedDiv.type === "BULL_DIV" ? "var(--mw-pos)" : "var(--mw-neg)", fontWeight: 500 }}>
+                                    {opLabel(focusedDiv)} · {focusedDiv.type === "BULL_DIV" ? "Compra" : "Venda"} ({focusedDiv.anchorCode})
+                                </span>
+                                <span style={{ color: "var(--mw-text-2)" }}>{focusedDiv.currTime}</span>
+                                <span>
+                                    Preço <strong style={{ fontWeight: 500, color: "var(--mw-text-1)" }}>{fmtNum(focusedDiv.currPrice, dec)}</strong>
+                                </span>
+                                <span>
+                                    Fluxo {focusedDiv.type === "BULL_DIV" ? "F1→F2" : "T1→T2"}{" "}
+                                    <strong style={{ fontWeight: 500, color: focusedDiv.type === "BULL_DIV" ? "var(--mw-pos)" : "var(--mw-neg)" }}>
+                                        {fmtWaveCompact(focusedDiv.currWave - focusedDiv.prevWave)}
+                                    </strong>
+                                </span>
+                                {selectedDivId === focusedDiv.divId && !hoveredDivId && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setSelectedDivId(null)}
+                                        title="Limpar seleção do sinal"
+                                        style={{
+                                            padding: "0 5px",
+                                            borderRadius: 4,
+                                            background: "var(--mw-raised)",
+                                            border: "1px solid var(--mw-hairline-strong)",
+                                            color: "var(--mw-text-2)",
+                                            fontSize: 11,
+                                            cursor: "pointer",
+                                        }}
+                                    >
+                                        ×
+                                    </button>
+                                )}
+                            </>
+                        ) : (
+                            <>
+                                <span style={{ color: "var(--mw-text-2)" }}>
+                                    {inspectedPt.is_prev_day ? `Ontem ${inspectedPt.time}` : inspectedPt.time}
+                                </span>
+                                <span>
+                                    A <strong style={{ fontWeight: 500, color: "var(--mw-text-1)" }}>{fmtNum(inspectedPt.open, dec)}</strong>
+                                </span>
+                                <span>
+                                    M <strong style={{ fontWeight: 500, color: "var(--mw-text-1)" }}>{fmtNum(inspectedPt.high, dec)}</strong>
+                                </span>
+                                <span>
+                                    m <strong style={{ fontWeight: 500, color: "var(--mw-text-1)" }}>{fmtNum(inspectedPt.low, dec)}</strong>
+                                </span>
+                                <span>
+                                    F <strong style={{ fontWeight: 500, color: "var(--mw-text-1)" }}>{fmtNum(inspectedPt.close, dec)}</strong>
+                                </span>
+                                {showNweLine && getNweLine(inspectedPt) > 0 && (
+                                    <span>
+                                        Gauss <strong style={{ fontWeight: 500, color: "var(--mw-accent-ink)" }}>{fmtNum(getNweLine(inspectedPt), dec)}</strong>
+                                    </span>
+                                )}
+                                <span>
+                                    Fluxo <strong style={{ fontWeight: 500, color: "var(--mw-flow)" }}>{fmtWaveCompact(inspectedSub?.smartSwingWave ?? 0)}</strong>
+                                </span>
+                            </>
+                        )}
+                    </div>
+
+                </div>
+            </div>
         </div>
     );
 }
