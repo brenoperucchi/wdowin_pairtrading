@@ -2114,12 +2114,12 @@ export default function SaasWelcomePortal({
                             <h1
                                 style={{
                                     margin: 0,
-                                    fontSize: "clamp(32px, 3.8vw, 44px)",
-                                    lineHeight: 1.12,
+                                    fontSize: "clamp(24px, 2.6vw, 30px)",
+                                    lineHeight: 1.2,
                                     fontWeight: 500,
                                     color: "#eef0f5",
                                     letterSpacing: "-0.025em",
-                                    maxWidth: "20ch",
+                                    maxWidth: "30ch",
                                 }}
                             >
                                 Exposição Gamma e fluxo institucional
@@ -2160,12 +2160,11 @@ export default function SaasWelcomePortal({
                 </section>
                 )}
 
-                {view === "" && <LearnCards />}
                 {view !== "" && <LearnSidebar view={view} />}
                 {view === "index" && <LearnIndex />}
 
                 {/* Faixa 2: Momento #1 — Anatomia Interativa GEX + Fluxo e Divergências */}
-                {view === "gex-regimes" && (
+                {(view === "" || view === "gex-regimes") && (
                 <section
                     id="regimes-gex"
                     ref={anatomyRef}
@@ -2228,7 +2227,7 @@ export default function SaasWelcomePortal({
                         </div>
                     </div>
 
-                    <div className="mw-anatomy-grid">
+                    <div className="mw-anatomy-grid" style={view === "" ? { gridTemplateColumns: "minmax(0, 1fr)" } : undefined}>
                         {/* Diagrama Vetorial Animado */}
                         <div
                             className="mw-anatomy-stage"
@@ -2598,7 +2597,7 @@ export default function SaasWelcomePortal({
                             </div>
                         </div>
 
-                        {/* Leitura Editorial Única Sincronizada com a Simulação */}
+                        {view === "gex-regimes" && (
                         <div
                             className="mw-anatomy-editorial"
                             style={{
@@ -2680,9 +2679,12 @@ export default function SaasWelcomePortal({
                                 </div>
                             </div>
                         </div>
+                        )}
                     </div>
                 </section>
                 )}
+
+                {view === "" && <LearnCards />}
 
                 {/* Faixa 2.5: Resumo Acumulado — Últimos 30 Pregões */}
                 {view === "recent-sessions" && (
