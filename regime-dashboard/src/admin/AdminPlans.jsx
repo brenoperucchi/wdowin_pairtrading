@@ -129,7 +129,7 @@ export default function AdminPlans() {
 
     return (
         <div style={{ minHeight: "100vh", background: "var(--mw-bg)", color: "var(--mw-text-1)", padding: "20px 16px" }}>
-            <div style={{ maxWidth: 900, margin: "0 auto", display: "grid", gap: 14 }}>
+            <div style={{ maxWidth: 1180, margin: "0 auto", display: "grid", gap: 14 }}>
                 <header style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
                     <h1 style={{ margin: 0, fontSize: 20 }}>Pagamentos · Planos</h1>
                     <span style={{ color: "var(--mw-text-2)", fontSize: 13, flex: 1, minWidth: 200 }}>Preço, textos da vitrine, destaque e promoção. O que você salvar aqui vale na hora na página de planos e no pagamento.</span>

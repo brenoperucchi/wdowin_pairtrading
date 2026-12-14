@@ -176,9 +176,9 @@ function AsaasConfig() {
 
     return (
         <div style={{ minHeight: "100vh", background: "var(--mw-bg)", color: "var(--mw-text-1)", padding: "20px 16px" }}>
-            <div style={{ maxWidth: 900, margin: "0 auto", display: "grid", gap: 14 }}>
+            <div style={{ maxWidth: 1180, margin: "0 auto", display: "grid", gap: 14 }}>
                 <header style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-                    <h1 style={{ fontSize: 22, margin: 0 }}>{TEXT.title}</h1>
+                    <h1 style={{ fontSize: 20, margin: 0 }}>{TEXT.title}</h1>
                     <Badge tone={env.tone} testId="asaas-env">{env.label}</Badge>
                     <span style={{ color: "var(--mw-text-2)", fontSize: 13, flex: 1, minWidth: 200 }}>{TEXT.subtitle}</span>
                     <button type="button" className="mw-btn mw-btn-secondary" data-testid="asaas-test" onClick={onTest} disabled={!!busy || !data?.fields?.asaas_api_key?.configured}>
@@ -403,7 +403,7 @@ export default function AdminAsaas() {
     const active = aba === "requisicoes" ? "requests" : "config";
     return (
         <div style={{ background: "var(--mw-bg)" }}>
-            <div role="tablist" aria-label="Seções da Asaas" style={{ display: "flex", gap: 6, maxWidth: 900, margin: "0 auto", padding: "14px 16px 0" }}>
+            <div role="tablist" aria-label="Seções da Asaas" style={{ display: "flex", gap: 6, maxWidth: 1180, margin: "0 auto", padding: "20px 16px 0" }}>
                 {TABS.map((t) => (
                     <button key={t.id} type="button" role="tab" aria-selected={active === t.id} data-testid={`asaas-tab-${t.id}`}
                         className={active === t.id ? "mw-btn mw-btn-primary" : "mw-btn mw-btn-secondary"}
@@ -413,9 +413,9 @@ export default function AdminAsaas() {
                 ))}
             </div>
             {active === "config" ? <AsaasConfig /> : (
-                <div style={{ minHeight: "100vh", padding: "14px 16px" }}>
-                    <div style={{ maxWidth: 900, margin: "0 auto", display: "grid", gap: 14 }}>
-                        <h1 style={{ fontSize: 22, margin: 0 }}>Pagamentos · Asaas · Requisições</h1>
+                <div style={{ minHeight: "100vh", padding: "14px 16px 20px" }}>
+                    <div style={{ maxWidth: 1180, margin: "0 auto", display: "grid", gap: 14 }}>
+                        <h1 style={{ fontSize: 20, margin: 0 }}>Pagamentos · Asaas · Requisições</h1>
                         <AsaasRequests />
                     </div>
                 </div>
