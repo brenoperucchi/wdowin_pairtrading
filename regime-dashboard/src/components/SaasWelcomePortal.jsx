@@ -2084,8 +2084,23 @@ export default function SaasWelcomePortal({
                     display: grid;
                     grid-template-columns: minmax(0, 1.32fr) minmax(340px, 400px);
                     gap: 32px;
-                    align-items: center;
+                    align-items: start;
                     padding: 16px 0 8px;
+                }
+                /* Topos alinhados: o titulo da coluna da esquerda e o "Planos" ficam na linha 1; o card do grafico e o card
+                   dos Planos comecam juntos na linha 2. Os wrappers viram display: contents para entrar na mesma grade. */
+                .mw-hero-left, #plans-card { display: contents; }
+                @media (min-width: 961px) {
+                    .mw-portal-hero { grid-template-rows: auto 1fr; row-gap: 16px; }
+                    .mw-hero-head { grid-column: 1; grid-row: 1; }
+                    .mw-anatomy-compact { grid-column: 1; grid-row: 2; }
+                    .mw-plans-head { grid-column: 2; grid-row: 1; align-self: end; }
+                    .mw-plans-box { grid-column: 2; grid-row: 2; align-self: start; }
+                }
+                @media (max-width: 960px) {
+                    .mw-portal-hero { row-gap: 16px; }
+                    .mw-hero-left { display: flex; flex-direction: column; gap: 16px; }
+                    #plans-card { display: flex; flex-direction: column; gap: 12px; }
                 }
                 /* Gráfico da anatomia dentro do hero: mais enxuto, sem o texto de apoio */
                 .mw-anatomy-compact {
@@ -2647,8 +2662,8 @@ export default function SaasWelcomePortal({
                 {/* Faixa 1: Hero Editorial Aberto + Card de Autenticação */}
                 {view === "" && (
                 <section className="mw-portal-hero">
-                    <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
-                        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                    <div className="mw-hero-left">
+                        <div className="mw-hero-head" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
                             <span style={{ fontFamily: FONT_MONO, fontSize: 12, color: "#7dd3fc" }}>
                                 Mapa de liquidez GEX · Fluxo Smart Money
                             </span>

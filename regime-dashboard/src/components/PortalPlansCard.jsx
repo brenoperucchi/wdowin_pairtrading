@@ -29,13 +29,13 @@ export default function PortalPlansCard({ trialLabel, acceptingTrials, onTrial, 
     const founders = data ? founderState(data.founders) : { show: false };
 
     return (
-        <aside id="plans-card" data-testid="portal-plans-card" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+        <aside id="plans-card" data-testid="portal-plans-card">
             {/* O título fica acima do card, alinhado com o título da coluna do gráfico */}
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
+            <div className="mw-plans-head" style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
                 <strong style={{ fontSize: "clamp(24px, 2.6vw, 30px)", lineHeight: 1.2, color: "#eef0f5", fontWeight: 500, letterSpacing: "-0.025em" }}>Planos</strong>
                 <span style={{ fontSize: 12, color: "#848da2" }}>cancele quando quiser</span>
             </div>
-            <div style={{ background: "#131720", border: "1px solid rgba(238, 240, 245, 0.1)", borderRadius: 12, padding: 24, display: "flex", flexDirection: "column", gap: 16 }}>
+            <div className="mw-plans-box" style={{ background: "#131720", border: "1px solid rgba(238, 240, 245, 0.1)", borderRadius: 12, padding: 24, display: "flex", flexDirection: "column", gap: 16 }}>
                 {founders.show && (
                     <div data-testid="portal-founders" style={{ display: "grid", gap: 6 }}>
                         <span style={{ fontSize: 12.5, color: "#a3a9b8" }}>{founders.headline}. {founders.detail} Fundadores mantêm o preço de hoje.</span>
