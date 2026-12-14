@@ -29,8 +29,9 @@ from urllib.parse import urlparse
 from cryptography.fernet import Fernet, InvalidToken
 
 from cloud_saas.billing.asaas import is_sandbox_key
-from cloud_saas.billing.plans import CYCLE_DAYS, PAID_PLANS, Plan, load_catalog
+from cloud_saas.billing.plans import CYCLE_DAYS, FEATURE_MAX, FEATURES_MAX, PAID_PLANS, PROMO_MAX, TAGLINE_MAX, Plan, load_catalog
 
+_PLAN_FIELDS = ("name", "cycle", "price_cents", "enabled", "tagline", "features", "highlight", "promo_label")
 SECRET_KEYS = ("asaas_api_key", "asaas_webhook_token")
 PUBLIC_KEYS = ("app_base_url", "plans_json")
 ALL_KEYS = SECRET_KEYS + PUBLIC_KEYS
@@ -220,16 +221,82 @@ class BillingSettings:
             if not isinstance(spec, dict):
                 raise SettingsError(f"Plano {k}: formato inválido.")
             cents = spec.get("price_cents")
-            if isinstance(cents, bool) or not isinstance(cents, (int, float)) or int(cents) != cents:
-                raise SettingsError(f"Plano {k}: o preço precisa ser um valor em centavos inteiro.")
-            cents = int(cents)
-            if not (_MIN_PRICE_CENTS <= cents <= _MAX_PRICE_CENTS):
-                raise SettingsError(f"Plano {k}: o preço deve ficar entre R$ 5,00 e R$ 10.000,00.")
+            entry: dict[str, Any] = {}
+            if cents is not None:
+                if isinstance(cents, bool) or not isinstance(cents, (int, float)) or int(cents) != cents:
+                    raise SettingsError(f"Plano {k}: o preço precisa ser um valor em centavos inteiro.")
+                cents = int(cents)
+                if not (_MIN_PRICE_CENTS <= cents <= _MAX_PRICE_CENTS):
+                    raise SettingsError(f"Plano {k}: o preço deve ficar entre R$ 5,00 e R$ 10.000,00.")
             cycle = str(spec.get("cycle") or "MONTHLY").strip().upper()
             if cycle not in CYCLE_DAYS:
                 raise SettingsError(f"Plano {k}: ciclo inválido ({cycle}).")
-            out[k] = {"name": str(spec.get("name") or k.upper())[:40], "price_cents": cents, "cycle": cycle}
+            entry = {"name": str(spec.get("name") or k.upper()).strip()[:40] or k.upper(), "cycle": cycle}
+            if cents is not None:
+                entry["price_cents"] = cents
+            if spec.get("enabled") is False:
+                entry["enabled"] = False
+            tagline = str(spec.get("tagline") or "").strip()
+            if len(tagline) > TAGLINE_MAX:
+                raise SettingsError(f"Plano {k}: a frase da vitrine passa de {TAGLINE_MAX} caracteres.")
+            if tagline:
+                entry["tagline"] = tagline
+            feats = spec.get("features")
+            if feats is not None:
+                if not isinstance(feats, list):
+                    raise SettingsError(f"Plano {k}: os itens precisam ser uma lista.")
+                feats = [str(f).strip() for f in feats if str(f).strip()]
+                if len(feats) > FEATURES_MAX or any(len(f) > FEATURE_MAX for f in feats):
+                    raise SettingsError(f"Plano {k}: no máximo {FEATURES_MAX} itens de até {FEATURE_MAX} caracteres.")
+                if feats:
+                    entry["features"] = feats
+            if spec.get("highlight") is True:
+                entry["highlight"] = True
+            promo = str(spec.get("promo_label") or "").strip()
+            if len(promo) > PROMO_MAX:
+                raise SettingsError(f"Plano {k}: o selo de promoção passa de {PROMO_MAX} caracteres.")
+            if promo:
+                entry["promo_label"] = promo
+            out[k] = entry
         return json.dumps(out, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+
+    # ── planos (tela Planos) ───────────────────────────────────────────────────
+
+    def plans_spec(self) -> dict[str, dict[str, Any]]:
+        """O que está guardado para cada plano (já normalizado), incluindo plano sem preço."""
+        try:
+            data = json.loads(self.get("plans_json") or "{}")
+        except ValueError:
+            return {}
+        return {k: dict(v) for k, v in data.items() if k in PAID_PLANS and isinstance(v, dict)} if isinstance(data, dict) else {}
+
+    def update_plan(self, key: str, patch: dict[str, Any], actor: str) -> None:
+        """Muda só os campos enviados de um plano. `price_cents: null` tira o preço (fora da venda)."""
+        k = str(key).strip().lower()
+        if k not in PAID_PLANS:
+            raise SettingsError(f"Plano desconhecido: {key}. Use {', '.join(PAID_PLANS)}.")
+        specs = self.plans_spec()
+        merged = {**specs.get(k, {}), **{f: v for f, v in patch.items() if f in _PLAN_FIELDS}}
+        if merged.get("price_cents") is None:
+            merged.pop("price_cents", None)
+        specs[k] = merged
+        if merged.get("highlight") is True:
+            for other in specs:
+                if other != k:
+                    specs[other].pop("highlight", None)   # só um plano em destaque
+        self.save("plans_json", json.dumps(specs), actor)
+
+    def reset_plan(self, key: str, actor: str) -> None:
+        """Remove o plano: sai da venda e perde preço e textos da vitrine."""
+        k = str(key).strip().lower()
+        if k not in PAID_PLANS:
+            raise SettingsError(f"Plano desconhecido: {key}.")
+        specs = self.plans_spec()
+        specs.pop(k, None)
+        if specs:
+            self.save("plans_json", json.dumps(specs), actor)
+        else:
+            self.clear("plans_json", actor)
 
     def save(self, key: str, value: str, actor: str) -> None:
         clean = self.validate(key, value)
@@ -256,8 +323,7 @@ class BillingSettings:
         for key in PUBLIC_KEYS:
             fields[key] = {"configured": bool(self.get(key)), "source": self.source(key), "value": self.get(key)}
         plans = {
-            p.key: {"name": p.name, "cycle": p.cycle, "price_cents": p.price_cents, "sellable": p.sellable}
-            for p in self.catalog().values()
+            p.key: plan_view(p) for p in self.catalog().values()
         }
         return {
             "fields": fields,
@@ -267,6 +333,15 @@ class BillingSettings:
             "unreadable": sorted(self.decrypt_errors),
             "webhook_url": f"{self.app_base_url}/webhooks/asaas",
         }
+
+
+def plan_view(p: Plan) -> dict[str, Any]:
+    """Plano como o painel e a vitrine enxergam."""
+    return {
+        "key": p.key, "name": p.name, "cycle": p.cycle, "price_cents": p.price_cents, "sellable": p.sellable,
+        "enabled": p.enabled, "tagline": p.tagline, "features": list(p.features),
+        "highlight": p.highlight, "promo_label": p.promo_label,
+    }
 
 
 class LiveCatalog(Mapping):

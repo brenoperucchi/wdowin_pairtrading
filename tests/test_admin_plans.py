@@ -1,0 +1,122 @@
+# -*- coding: utf-8 -*-
+"""Admin > Planos: catálogo no banco (preço, textos da vitrine, destaque, promoção) e reflexo na vitrine pública e no checkout."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+import os
+import tempfile
+import unittest
+
+from fastapi.testclient import TestClient
+
+from cloud_saas.app import create_app
+from tests.test_cloud_saas import _make_settings
+
+ADMIN = {"X-Admin-Key": "test-admin-api-key"}
+URL = "/api/v1/admin/billing/plans"
+
+
+class AdminPlansTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.app = create_app(replace(_make_settings(os.path.join(self._tmp.name, "t.db")), asaas_api_key="$aact_hmlg_x"))
+        self.client = TestClient(self.app)
+        self.db = self.app.state.db
+
+    def tearDown(self):
+        self.db.close()
+        self._tmp.cleanup()
+
+    def _put(self, key, body):
+        return self.client.put(f"{URL}/{key}", json=body, headers=ADMIN)
+
+    def _plan(self, key):
+        return next(p for p in self.client.get(URL, headers=ADMIN).json()["plans"] if p["key"] == key)
+
+    def test_requires_admin(self):
+        self.assertEqual(self.client.get(URL).status_code, 401)
+        self.assertEqual(self.client.put(f"{URL}/core", json={"enabled": False}).status_code, 401)
+        self.assertEqual(self.client.delete(f"{URL}/core").status_code, 401)
+
+    def test_lists_the_three_plans_off_sale_by_default(self):
+        r = self.client.get(URL, headers=ADMIN)
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual([p["key"] for p in r.json()["plans"]], ["core", "pro", "quant"])
+        self.assertFalse(any(p["sellable"] for p in r.json()["plans"]))
+        self.assertEqual(r.json()["founders"]["limit"], 100)
+
+    def test_edit_price_and_copy_reaches_public_page_and_checkout_catalog(self):
+        r = self._put("core", {"price_cents": 9999, "tagline": "O gráfico do dia", "features": ["Walls de WIN e WDO", "Radar de opções"],
+                               "highlight": True, "promo_label": "Black Friday"})
+        self.assertEqual(r.status_code, 200, r.text)
+        pub = {p["key"]: p for p in self.client.get("/api/v1/public/plans").json()["plans"]}
+        self.assertEqual((pub["core"]["price_cents"], pub["core"]["available"]), (9999, True))
+        self.assertEqual(pub["core"]["tagline"], "O gráfico do dia")
+        self.assertEqual(pub["core"]["features"], ["Walls de WIN e WDO", "Radar de opções"])
+        self.assertEqual((pub["core"]["highlight"], pub["core"]["promo_label"]), (True, "Black Friday"))
+        self.assertEqual(self.app.state.billing_settings.catalog()["core"].value, 99.99)
+
+    def test_partial_edit_keeps_the_other_fields(self):
+        self._put("pro", {"price_cents": 19999, "tagline": "Terminal completo"})
+        self._put("pro", {"promo_label": "Lançamento"})
+        p = self._plan("pro")
+        self.assertEqual((p["price_cents"], p["tagline"], p["promo_label"]), (19999, "Terminal completo", "Lançamento"))
+
+    def test_disable_takes_plan_off_sale_but_keeps_price(self):
+        self._put("core", {"price_cents": 9999})
+        self.assertTrue(self._plan("core")["sellable"])
+        self._put("core", {"enabled": False})
+        p = self._plan("core")
+        self.assertEqual((p["sellable"], p["enabled"], p["price_cents"]), (False, False, 9999))
+        pub = {x["key"]: x for x in self.client.get("/api/v1/public/plans").json()["plans"]}
+        self.assertFalse(pub["core"]["available"])
+        self._put("core", {"enabled": True})
+        self.assertTrue(self._plan("core")["sellable"])
+
+    def test_only_one_plan_is_highlighted(self):
+        self._put("core", {"price_cents": 9999, "highlight": True})
+        self._put("pro", {"price_cents": 19999, "highlight": True})
+        self.assertEqual({p["key"]: p["highlight"] for p in self.client.get(URL, headers=ADMIN).json()["plans"]},
+                         {"core": False, "pro": True, "quant": False})
+
+    def test_remove_resets_the_plan_and_leaves_the_others(self):
+        self._put("core", {"price_cents": 9999, "tagline": "x"})
+        self._put("pro", {"price_cents": 19999})
+        self.assertEqual(self.client.delete(f"{URL}/core", headers=ADMIN).status_code, 200)
+        core = self._plan("core")
+        self.assertEqual((core["sellable"], core["price_cents"], core["tagline"]), (False, None, ""))
+        self.assertTrue(self._plan("pro")["sellable"])
+
+    def test_clearing_the_price_takes_plan_off_sale(self):
+        self._put("core", {"price_cents": 9999})
+        self._put("core", {"price_cents": None})
+        self.assertFalse(self._plan("core")["sellable"])
+
+    def test_validation(self):
+        bad = [
+            ("core", {"price_cents": 100}), ("core", {"price_cents": 99999999}), ("core", {"cycle": "WEEKLY"}),
+            ("core", {"tagline": "x" * 121}), ("core", {"features": ["a"] * 9}), ("core", {"features": ["x" * 121]}),
+            ("core", {"promo_label": "x" * 31}), ("ouro", {"price_cents": 9999}),
+        ]
+        for key, body in bad:
+            with self.subTest(key=key, body=body):
+                self.assertEqual(self._put(key, body).status_code, 422)
+        self.assertEqual(self._put("core", {}).status_code, 422)
+        self.assertFalse(any(p["sellable"] for p in self.client.get(URL, headers=ADMIN).json()["plans"]))
+
+    def test_changes_are_audited(self):
+        self._put("core", {"price_cents": 9999})
+        audit = self.client.get(URL, headers=ADMIN).json()["audit"]
+        self.assertTrue(audit and audit[0]["key"] == "plans_json")
+
+    def test_old_asaas_screen_endpoint_still_saves_prices(self):
+        r = self.client.put("/api/v1/admin/billing/asaas", json={"plans": {"core": {"price_cents": 9700}}}, headers=ADMIN)
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(self._plan("core")["price_cents"], 9700)
+        self._put("core", {"tagline": "mantém"})
+        self.assertEqual(self._plan("core")["tagline"], "mantém")
+
+
+if __name__ == "__main__":
+    unittest.main()

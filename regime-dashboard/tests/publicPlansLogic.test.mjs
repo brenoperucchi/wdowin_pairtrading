@@ -54,3 +54,21 @@ test("botão Assinar leva ao wizard com o plano e a campanha; texto não promete
     assert.doesNotMatch(all, /robô|garant|lucro certo|sem risco/i);
     assert.match(DISCLAIMER, /indicador de apoio/);
 });
+
+test("texto e destaque vêm do servidor quando o admin preencheu; o fixo cobre o que ficou em branco", () => {
+    const cards = buildPlanCards([
+        { key: "core", name: "CORE", cycle: "MONTHLY", price_cents: 9999, available: true, tagline: "", features: [], highlight: true, promo_label: "Black Friday" },
+        { key: "pro", name: "Pro Plus", cycle: "MONTHLY", price_cents: 19999, available: true, tagline: "Novo texto", features: ["Item A"], highlight: false, promo_label: "" },
+    ]);
+    const core = cards.find((c) => c.key === "core");
+    const pro = cards.find((c) => c.key === "pro");
+    assert.equal(core.name, "Core");                        // nome padrão do servidor (CORE) não sobrescreve o texto da vitrine
+    assert.equal(core.features.length > 0, true);           // lista vazia: usa o texto fixo
+    assert.deepEqual([core.highlight, core.promoLabel], [true, "Black Friday"]);
+    assert.deepEqual([pro.name, pro.tagline, pro.features, pro.highlight], ["Pro Plus", "Novo texto", ["Item A"], false]);
+});
+
+test("sem destaque no servidor, vale o destaque padrão do texto fixo", () => {
+    const cards = buildPlanCards([{ key: "pro", name: "PRO", cycle: "MONTHLY", price_cents: 19999, available: true }]);
+    assert.equal(cards[0].highlight, true);
+});

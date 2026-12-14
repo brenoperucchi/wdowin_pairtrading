@@ -48,14 +48,21 @@ export function cycleLabel(cycle) {
     return cycle === "YEARLY" ? "/ano" : "/mês";
 }
 
-/** Planos na ordem da página, juntando o preço do servidor ao texto fixo. Plano desconhecido é ignorado. */
+/** Planos na ordem da página: preço e textos do servidor (tela Planos do admin); o texto fixo só entra onde o admin não preencheu. */
 export function buildPlanCards(apiPlans) {
     const byKey = Object.fromEntries((apiPlans || []).map((p) => [p.key, p]));
+    const serverPicksHighlight = (apiPlans || []).some((p) => p.highlight === true);
     return PLAN_ORDER.filter((k) => byKey[k]).map((k) => {
         const api = byKey[k];
+        const base = PLAN_COPY[k];
+        const named = api.name && String(api.name).trim() && api.name !== k.toUpperCase();
         return {
             key: k,
-            ...PLAN_COPY[k],
+            name: named ? api.name : base.name,
+            tagline: api.tagline || base.tagline,
+            features: Array.isArray(api.features) && api.features.length ? api.features : base.features,
+            highlight: serverPicksHighlight ? api.highlight === true : Boolean(base.highlight),
+            promoLabel: api.promo_label || "",
             price: formatPriceCents(api.price_cents),
             cycle: cycleLabel(api.cycle),
             available: Boolean(api.available) && Boolean(formatPriceCents(api.price_cents)),

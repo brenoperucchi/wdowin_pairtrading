@@ -38,7 +38,10 @@ function PlanCard({ plan }) {
     return (
         <article data-testid={`plan-${plan.key}`} style={{ ...card, display: "grid", gap: 12, alignContent: "start", borderColor: plan.highlight ? "var(--mw-accent)" : "var(--mw-hairline-strong)" }}>
             <div>
-                <h2 style={{ margin: 0, fontSize: 20 }}>{plan.name}</h2>
+                <h2 style={{ margin: 0, fontSize: 20, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                    {plan.name}
+                    {plan.promoLabel && <span data-testid={`plan-${plan.key}-promo`} style={{ fontSize: 11, fontWeight: 600, color: "var(--mw-accent-on)", background: "var(--mw-accent)", borderRadius: 999, padding: "2px 8px" }}>{plan.promoLabel}</span>}
+                </h2>
                 <p style={{ margin: "4px 0 0", fontSize: 13, color: "var(--mw-text-2)" }}>{plan.tagline}</p>
             </div>
             <div style={{ fontSize: 28, fontWeight: 600 }} data-testid={`plan-${plan.key}-price`}>

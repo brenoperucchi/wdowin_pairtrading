@@ -14,6 +14,7 @@ from typing import Optional
 
 PAID_PLANS = ("core", "pro", "quant")
 CYCLE_DAYS = {"MONTHLY": 30, "YEARLY": 365}
+TAGLINE_MAX, FEATURE_MAX, FEATURES_MAX, PROMO_MAX = 120, 120, 8, 30
 
 
 @dataclass(frozen=True)
@@ -22,6 +23,11 @@ class Plan:
     name: str
     cycle: str = "MONTHLY"
     price_cents: Optional[int] = None
+    enabled: bool = True           # desligado = fora da venda, mesmo com preço
+    tagline: str = ""              # frase curta da vitrine
+    features: tuple[str, ...] = ()  # itens da vitrine ("Walls de WIN e WDO no gráfico do dia")
+    highlight: bool = False        # plano em destaque na vitrine
+    promo_label: str = ""          # selo de promoção ("Black Friday"); só rótulo, o desconto vem depois
 
     @property
     def days(self) -> int:
@@ -29,7 +35,7 @@ class Plan:
 
     @property
     def sellable(self) -> bool:
-        return bool(self.price_cents and self.price_cents > 0)
+        return bool(self.enabled and self.price_cents and self.price_cents > 0)
 
     @property
     def value(self) -> Optional[float]:
@@ -57,7 +63,15 @@ def load_catalog(plans_json: str = "") -> dict[str, Plan]:
             cycle = "MONTHLY"
         cents = spec.get("price_cents")
         cents = int(cents) if isinstance(cents, (int, float)) and not isinstance(cents, bool) and cents > 0 else None
-        catalog[key] = Plan(key=key, name=str(spec.get("name") or key.upper())[:40], cycle=cycle, price_cents=cents)
+        feats = spec.get("features")
+        catalog[key] = Plan(
+            key=key, name=str(spec.get("name") or key.upper())[:40], cycle=cycle, price_cents=cents,
+            enabled=spec.get("enabled") is not False,
+            tagline=str(spec.get("tagline") or "")[:TAGLINE_MAX],
+            features=tuple(str(f)[:FEATURE_MAX] for f in feats[:FEATURES_MAX]) if isinstance(feats, list) else (),
+            highlight=spec.get("highlight") is True,
+            promo_label=str(spec.get("promo_label") or "")[:PROMO_MAX],
+        )
     return catalog
 
 

@@ -54,7 +54,7 @@ export default function PortalPlansCard({ trialLabel, acceptingTrials, onTrial, 
                                 style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, padding: "10px 12px", borderRadius: 8, textDecoration: "none", color: "#eef0f5", background: "#0a0c12", border: `1px solid ${p.highlight ? "#7dd3fc" : "rgba(238, 240, 245, 0.08)"}` }}
                             >
                                 <span style={{ display: "grid" }}>
-                                    <span style={{ fontSize: 14, fontWeight: 500 }}>{p.name}</span>
+                                    <span style={{ fontSize: 14, fontWeight: 500 }}>{p.name}{p.promoLabel && <span style={{ marginLeft: 8, fontSize: 10.5, fontWeight: 600, color: "#070a10", background: "#38bdf8", borderRadius: 999, padding: "1px 7px" }}>{p.promoLabel}</span>}</span>
                                     <span style={{ fontSize: 12, color: "#848da2" }}>{p.tagline}</span>
                                 </span>
                                 <span style={{ fontFamily: FONT_MONO, fontSize: 13, whiteSpace: "nowrap", color: p.available ? "#eef0f5" : "#848da2" }}>

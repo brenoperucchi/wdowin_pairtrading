@@ -50,7 +50,7 @@ from cloud_saas.billing.checkout import (
 )
 from cloud_saas.billing.plans import FOUNDERS_LIMIT, PAID_PLANS, founders_summary
 from cloud_saas.billing.transmissions import TransmissionRecorder, dump, parse_row, safe_headers
-from cloud_saas.billing.settings import ALL_KEYS, SECRET_KEYS, BillingSettings, LiveCatalog, SettingsError, last4
+from cloud_saas.billing.settings import ALL_KEYS, SECRET_KEYS, BillingSettings, LiveCatalog, SettingsError, last4, plan_view
 from cloud_saas.config import Settings
 from cloud_saas.database import brt_today_str, compute_days_left, create_database, utc_today_str
 from cloud_saas.marketing import register_marketing
@@ -168,6 +168,18 @@ class AsaasSettingsBody(BaseModel):
     app_base_url: Optional[str] = None
     plans: Optional[dict[str, Any]] = None
     confirm_production: bool = False
+
+
+class PlanPatch(BaseModel):
+    """Campos de um plano na tela Planos. Só o que vier é alterado; `price_cents: null` tira o preço."""
+    name: Optional[str] = None
+    cycle: Optional[str] = None
+    price_cents: Optional[int] = None
+    enabled: Optional[bool] = None
+    tagline: Optional[str] = None
+    features: Optional[list[str]] = None
+    highlight: Optional[bool] = None
+    promo_label: Optional[str] = None
 
 
 class CheckoutRequest(BaseModel):
@@ -1779,7 +1791,11 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             "ok": True,
             "founders": founders,
             "plans": [
-                {"key": p.key, "name": p.name, "cycle": p.cycle, "price_cents": p.price_cents if p.sellable else None, "available": p.sellable}
+                {
+                    "key": p.key, "name": p.name, "cycle": p.cycle, "price_cents": p.price_cents if p.sellable else None,
+                    "available": p.sellable, "tagline": p.tagline, "features": list(p.features),
+                    "highlight": p.highlight, "promo_label": p.promo_label,
+                }
                 for p in plan_catalog.values()
             ],
         }
@@ -2095,6 +2111,45 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         out["warnings"] = warnings
         out["saved"] = sorted(updates)
         return out
+
+    # ── Planos: catálogo (preço, textos da vitrine, destaque, promoção) ───────────
+
+    def _plans_view() -> dict[str, Any]:
+        try:
+            founders = founders_summary(db.list_billing_customers())
+        except Exception:
+            founders = None
+        return {
+            "ok": True,
+            "plans": [plan_view(p) for p in plan_catalog.values()],
+            "founders": founders,
+            "audit": [r for r in db.list_billing_settings_audit(30) if r.get("key") == "plans_json"],
+        }
+
+    @app.get("/api/v1/admin/billing/plans", dependencies=[Depends(_admin_key_or_session)])
+    def admin_plans_get():
+        return _plans_view()
+
+    @app.put("/api/v1/admin/billing/plans/{key}")
+    def admin_plans_put(key: str, body: PlanPatch, actor: str = Depends(_admin_key_or_session)):
+        patch = body.model_dump(exclude_unset=True)
+        if not patch:
+            raise ApiRuleError(422, "NOTHING_TO_SAVE", "Nada para salvar.")
+        try:
+            billing_settings.update_plan(key, patch, actor)
+        except SettingsError as exc:
+            raise ApiRuleError(422, "INVALID_SETTING", str(exc))
+        _public_plans_cache["data"] = None   # a vitrine pública enxerga a mudança na hora
+        return _plans_view()
+
+    @app.delete("/api/v1/admin/billing/plans/{key}")
+    def admin_plans_reset(key: str, actor: str = Depends(_admin_key_or_session)):
+        try:
+            billing_settings.reset_plan(key, actor)
+        except SettingsError as exc:
+            raise ApiRuleError(422, "INVALID_SETTING", str(exc))
+        _public_plans_cache["data"] = None
+        return _plans_view()
 
     @app.post("/api/v1/admin/billing/asaas/webhook-token")
     def admin_asaas_generate_token(actor: str = Depends(_admin_key_or_session)):

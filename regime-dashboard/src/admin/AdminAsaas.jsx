@@ -2,27 +2,29 @@ import { useCallback, useEffect, useState } from "react";
 import { adminCall } from "./adminApi";
 import { formatDateTime } from "./paymentsLogic";
 import { useUrlParam } from "../utils/urlState";
+import { hrefForRoute } from "../routes";
 import {
-    CYCLES, PLAN_LABEL, PLAN_ORDER, SECRET_LABEL, SOURCE_LABEL,
+    SECRET_LABEL, SOURCE_LABEL,
     REQUEST_FILTERS, auditLine, buildSaveBody, directionLabel, environmentLabel, errorMessage, isDirty, isProductionKey,
-    outcomeInfo, plansToDraft, requestTitle, requestsUrl,
+    outcomeInfo, requestTitle, requestsUrl,
 } from "./asaasLogic";
 
 // Pagamentos > Asaas (somente plano admin). Caminho /admin/payments/asaas.
-// Toda a configuração da Asaas é feita aqui: chave da API, token do webhook, endereço do site e preços dos
-// planos. Valores salvos valem na hora (sem reiniciar o serviço) e mandam sobre o .env do servidor.
+// Toda a configuração da Asaas é feita aqui: chave da API, token do webhook e endereço do site (os planos ficam
+// em Pagamentos > Planos). Valores salvos valem na hora (sem reiniciar o serviço) e mandam sobre o .env do servidor.
 // Os segredos nunca voltam para o navegador: a tela só mostra se está configurado, de onde vem e o final.
 
 const TONE = { ok: "var(--mw-pos)", warn: "var(--mw-flip)", neg: "var(--mw-neg)", info: "var(--mw-accent)", muted: "var(--mw-text-3)" };
 const card = { background: "var(--mw-card)", border: "1px solid var(--mw-hairline)", borderRadius: 10, padding: 14 };
 const fieldLabel = { display: "grid", gap: 4, fontSize: 12, color: "var(--mw-text-3)", fontWeight: 600 };
 const input = { height: 34, boxSizing: "border-box", padding: "0 10px", borderRadius: 6, border: "1px solid var(--mw-hairline-strong)", background: "var(--mw-bg)", color: "var(--mw-text-1)", fontSize: 13, width: "100%" };
+
 const th = { textAlign: "left", fontSize: 12, color: "var(--mw-text-3)", fontWeight: 600, padding: "6px 8px", whiteSpace: "nowrap" };
 const td = { padding: "8px", fontSize: 13, borderTop: "1px solid var(--mw-hairline)", verticalAlign: "middle" };
 
 const TEXT = {
     title: "Pagamentos · Asaas",
-    subtitle: "Chave, token do webhook, endereço do site e preços dos planos. O que você salvar aqui vale na hora.",
+    subtitle: "Chave, token do webhook e endereço do site. O que você salvar aqui vale na hora.",
     loading: "Carregando…",
     test: "Testar conexão",
     testing: "Testando…",
@@ -45,7 +47,8 @@ const TEXT = {
     webhookTitle: "Webhook",
     webhookHelp: "No painel da Asaas, em Integrações > Webhooks, cadastre esta URL, use o token acima e envie os eventos de cobrança (PAYMENT_*) e de assinatura (SUBSCRIPTION_*).",
     plansTitle: "Planos e preços",
-    plansHelp: "Plano sem preço não é vendido. Valores entre R$ 5,00 e R$ 10.000,00.",
+    plansMoved: "Os planos, os preços e as promoções agora ficam em",
+    plansLink: "Pagamentos > Planos.",
     history: "Histórico de mudanças",
     noHistory: "Nenhuma mudança registrada ainda.",
 };
@@ -102,14 +105,12 @@ function AsaasConfig() {
     const [loading, setLoading] = useState(true);
     const [busy, setBusy] = useState("");
     const [form, setForm] = useState({ asaas_api_key: "", asaas_webhook_token: "", app_base_url: "" });
-    const [plansDraft, setPlansDraft] = useState({});
     const [needProd, setNeedProd] = useState(false);
     const [prodOk, setProdOk] = useState(false);
     const [generated, setGenerated] = useState("");
 
     const apply = useCallback((res) => {
         setData(res);
-        setPlansDraft(plansToDraft(res.plans));
         setForm({ asaas_api_key: "", asaas_webhook_token: "", app_base_url: res.fields?.app_base_url?.value || "" });
         setNeedProd(false);
         setProdOk(false);
@@ -125,10 +126,9 @@ function AsaasConfig() {
         return () => { alive = false; };
     }, [apply]);
 
-    const savedPlans = data?.plans || {};
     // O endereço do site conta como "preenchido" só quando mudou em relação ao salvo.
     const formForSave = { ...form, app_base_url: form.app_base_url === (data?.fields?.app_base_url?.value || "") ? "" : form.app_base_url };
-    const dirty = data ? isDirty({ form: formForSave, plansDraft, savedPlans }) : false;
+    const dirty = data ? isDirty({ form: formForSave, plansDraft: {}, savedPlans: {} }) : false;
     const env = environmentLabel(data?.environment);
     const pastingProd = isProductionKey(form.asaas_api_key);
 
@@ -147,7 +147,7 @@ function AsaasConfig() {
     };
 
     const onSave = () => run("save", async () => {
-        const built = buildSaveBody({ form: formForSave, plansDraft, savedPlans, confirmProduction: prodOk });
+        const built = buildSaveBody({ form: formForSave, plansDraft: {}, savedPlans: {}, confirmProduction: prodOk });
         if (built.error) { setNotice(built.error === "Nada para salvar." ? TEXT.nothing : ""); if (built.error !== "Nada para salvar.") setError(built.error); return; }
         const res = await adminCall("/billing/asaas", { method: "PUT", body: JSON.stringify(built.body) });
         apply(res);
@@ -240,32 +240,11 @@ function AsaasConfig() {
                     <span style={{ fontSize: 12, color: "var(--mw-text-3)" }}>{TEXT.webhookHelp}</span>
                 </section>
 
-                <section style={card} data-testid="asaas-plans">
+                <section style={card} data-testid="asaas-plans-moved">
                     <strong style={{ fontSize: 13 }}>{TEXT.plansTitle}</strong>
-                    <p style={{ margin: "4px 0 8px", fontSize: 12, color: "var(--mw-text-3)" }}>{TEXT.plansHelp}</p>
-                    <table style={{ width: "100%", borderCollapse: "collapse" }}>
-                        <thead><tr><th style={th}>Plano</th><th style={th}>Valor (R$)</th><th style={th}>Ciclo</th><th style={th}>Situação</th></tr></thead>
-                        <tbody>
-                            {PLAN_ORDER.map((key) => {
-                                const d = plansDraft[key] || { price: "", cycle: "MONTHLY" };
-                                const sellable = !!savedPlans[key]?.sellable;
-                                return (
-                                    <tr key={key} data-testid={`asaas-plan-${key}`}>
-                                        <td style={td}><strong>{PLAN_LABEL[key]}</strong></td>
-                                        <td style={{ ...td, width: 160 }}>
-                                            <input style={input} inputMode="decimal" placeholder="97,00" aria-label={`Valor do plano ${PLAN_LABEL[key]}`} data-testid={`asaas-plan-${key}-price`} value={d.price} onChange={(e) => setPlansDraft((p) => ({ ...p, [key]: { ...d, price: e.target.value } }))} />
-                                        </td>
-                                        <td style={{ ...td, width: 140 }}>
-                                            <select className="mw-select" aria-label={`Ciclo do plano ${PLAN_LABEL[key]}`} data-testid={`asaas-plan-${key}-cycle`} value={d.cycle} onChange={(e) => setPlansDraft((p) => ({ ...p, [key]: { ...d, cycle: e.target.value } }))}>
-                                                {CYCLES.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
-                                            </select>
-                                        </td>
-                                        <td style={td}><Badge tone={sellable ? "ok" : "muted"}>{sellable ? "À venda" : "Fora de venda"}</Badge></td>
-                                    </tr>
-                                );
-                            })}
-                        </tbody>
-                    </table>
+                    <p style={{ margin: "4px 0 0", fontSize: 12, color: "var(--mw-text-3)" }}>
+                        {TEXT.plansMoved} <a href={hrefForRoute("adminPlans")} style={{ color: "var(--mw-accent)" }}>{TEXT.plansLink}</a>
+                    </p>
                 </section>
 
                 <div style={{ display: "flex", gap: 10, alignItems: "center" }}>

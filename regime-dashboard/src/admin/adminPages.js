@@ -17,6 +17,7 @@ export const ADMIN_PAGES = [
     { key: "marketing", label: "Publicações", route: "adminMarketing", group: "Marketing" },
     { key: "marketingCreate", label: "Criar", route: "adminMarketingCreate", group: "Marketing" },
     { key: "payments", label: "Visão geral", route: "adminPayments", group: "Pagamentos" },
+    { key: "plans", label: "Planos", route: "adminPlans", group: "Pagamentos" },
     { key: "paymentsAsaas", label: "Asaas", route: "adminPaymentsAsaas", group: "Pagamentos" },
 ];
 
