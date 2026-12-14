@@ -334,19 +334,13 @@ export function CleanChartSection({
             {/* PANE DE PREÇO CLIPPADA */}
             <g clipPath={`url(#${clipPrefix}-price)`}>
                 {/* Zonas de interesse de reversão (caixas em volta das Walls W2/W3, W1 de reserva): verde = suporte, vermelho = resistência */}
-                {zoneLabels.map(({ i, b, yTop, yBot, text, spot }) => {
+                {zoneLabels.map(({ i, b, yTop, yBot }) => {
                     const sup = b.side === "support";
                     const boxH = Math.max(6, yBot - yTop);
                     const base = sup ? "76, 195, 138" : "229, 72, 77";
                     return (
                         <g key={`rev-${i}`} data-testid="card-reversal-zone">
                             <rect x={plotLeft} y={yTop} width={plotW} height={boxH} rx="3" fill={`rgba(${base}, ${b.isLocalFallback ? 0.08 : 0.13})`} stroke={`rgba(${base}, ${b.isLocalFallback ? 0.42 : 0.6})`} strokeWidth="1.2" strokeDasharray={b.isLocalFallback ? "4,4" : "7,4"} />
-                            {spot && (
-                                <g data-testid="card-reversal-label">
-                                    <rect x={spot.x} y={spot.y} width={spot.w} height={spot.h} rx="5" fill="rgba(10, 14, 24, 0.9)" stroke={`rgba(${base}, 0.6)`} strokeWidth="1" />
-                                    <text x={spot.x + 8} y={spot.y + 15} fill={`rgb(${base})`} fontSize={h >= 700 ? 13 : 11.5} fontWeight="600" fontFamily={FONT_MONO}>{text}</text>
-                                </g>
-                            )}
                         </g>
                     );
                 })}
@@ -614,6 +608,16 @@ export function CleanChartSection({
                             >
                                 {pillTxt}
                             </text>
+                        </g>
+                    );
+                })}
+                {/* Etiquetas das zonas de reversão: por cima dos candles, da régua e dos marcadores (o lugar já foi escolhido sem colisão) */}
+                {zoneLabels.filter((z) => z.spot).map(({ i: zi, b, text, spot }) => {
+                    const base = b.side === "support" ? "76, 195, 138" : "229, 72, 77";
+                    return (
+                        <g key={`rev-label-${zi}`} data-testid="card-reversal-label">
+                            <rect x={spot.x} y={spot.y} width={spot.w} height={spot.h} rx="5" fill="rgba(10, 14, 24, 0.94)" stroke={`rgba(${base}, 0.7)`} strokeWidth="1" />
+                            <text x={spot.x + 8} y={spot.y + 15} fill={`rgb(${base})`} fontSize={h >= 700 ? 13 : 11.5} fontWeight="600" fontFamily={FONT_MONO}>{text}</text>
                         </g>
                     );
                 })}

@@ -79,7 +79,8 @@ class Api:
 
     def _call(self, method: str, path: str, body=None, raw: Optional[bytes] = None, ctype: str = "application/json"):
         data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
-        headers = {"Content-Type": ctype, "X-Device-FP": "mw-marketing-bot"}
+        # O Cloudflare na frente do site barra o User-Agent padrão do urllib (erro 1010): identifica o robô.
+        headers = {"Content-Type": ctype, "X-Device-FP": "mw-marketing-bot", "User-Agent": "magicwalls-marketing-bot/1.0"}
         if self.token:
             headers["Authorization"] = "Bearer " + self.token
         req = urllib.request.Request(self.base + path, data=data, method=method, headers=headers)
