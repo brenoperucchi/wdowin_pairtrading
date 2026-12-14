@@ -47,8 +47,9 @@ test("contador da Lista de Fundadores", () => {
     assert.equal(founderState(null).show, false);
 });
 
-test("botão Assinar leva à assinatura com o plano; texto não promete resultado", () => {
-    assert.equal(subscribeHref("pro"), "/subscription?plan=pro");
+test("botão Assinar leva ao wizard com o plano e a campanha; texto não promete resultado", () => {
+    assert.equal(subscribeHref("pro"), "/subscribe?plan=pro");
+    assert.equal(subscribeHref("pro", "", "?utm_source=ig&x=1"), "/subscribe?plan=pro&utm_source=ig");
     const all = JSON.stringify(PLAN_COPY) + DISCLAIMER;
     assert.doesNotMatch(all, /robô|garant|lucro certo|sem risco/i);
     assert.match(DISCLAIMER, /indicador de apoio/);

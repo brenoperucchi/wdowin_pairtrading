@@ -86,7 +86,10 @@ export function founderState(f) {
     };
 }
 
-/** Endereço do botão Assinar: a tela de assinatura (que pede login) já com o plano escolhido. */
-export function subscribeHref(key, base = "") {
-    return `${base}/subscription?plan=${encodeURIComponent(key)}`;
+/** Endereço do botão Assinar: o wizard de assinatura (conta, depois pagamento), já com o plano e a campanha. */
+export function subscribeHref(key, base = "", search = "") {
+    const q = new URLSearchParams({ plan: key });
+    const from = new URLSearchParams(search || "");
+    for (const k of ["utm_source", "utm_medium", "utm_campaign", "ref"]) if (from.get(k)) q.set(k, from.get(k).slice(0, 120));
+    return `${base}/subscribe?${q.toString()}`;
 }

@@ -52,6 +52,7 @@ class Settings:
     day_snapshot_ttl_sec: int = 2592000
     trial_mode: str = "open"
     trial_days: int = 15
+    signup_trial_days: int = 0  # dias de acesso grátis para quem se cadastra pelo fluxo de assinatura (0 = nenhum)
     trial_max_active: int = 50
     trial_max_per_ip_24h: int = 3
     trial_max_per_fp_30d: int = 2
@@ -81,6 +82,7 @@ class Settings:
         raw_trial_mode = os.environ.get("MW_TRIAL_MODE", "open").strip().lower()
         trial_mode = raw_trial_mode if raw_trial_mode in ("open", "invite_only", "paused") else "open"
         trial_days = max(1, min(90, _env_int("MW_TRIAL_DAYS", 15)))
+        signup_trial_days = max(0, min(30, _env_int("MW_SIGNUP_TRIAL_DAYS", 0)))
         trial_max_active = max(0, _env_int("MW_TRIAL_MAX_ACTIVE", 50))
         trial_max_per_ip_24h = max(0, _env_int("MW_TRIAL_MAX_PER_IP_24H", 3))
         trial_max_per_fp_30d = max(0, _env_int("MW_TRIAL_MAX_PER_FP_30D", 2))
@@ -112,6 +114,7 @@ class Settings:
             store_backend=(os.environ.get("MW_STORE_BACKEND", "auto").strip().lower() or "auto"),
             trial_mode=trial_mode,
             trial_days=trial_days,
+            signup_trial_days=signup_trial_days,
             trial_max_active=trial_max_active,
             trial_max_per_ip_24h=trial_max_per_ip_24h,
             trial_max_per_fp_30d=trial_max_per_fp_30d,

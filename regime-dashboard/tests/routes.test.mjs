@@ -9,7 +9,7 @@ test("cada rota tem um caminho em inglês e a leitura volta à mesma chave", () 
         assert.equal(routeKeyFromPathname(path, ""), key);
     }
     assert.deepEqual(Object.values(ROUTE_PATHS).sort(), [
-        "/", "/admin", "/admin/marketing", "/admin/marketing/create", "/admin/payments", "/admin/payments/asaas", "/admin/users", "/manual", "/morning-video", "/plans",
+        "/", "/admin", "/admin/marketing", "/admin/marketing/create", "/admin/payments", "/admin/payments/asaas", "/admin/users", "/manual", "/morning-video", "/plans", "/subscribe",
         "/subscription", "/subscription/success", "/subscription/cancelled", "/subscription/expired",
     ].sort());
 });
@@ -62,7 +62,7 @@ test("URL editada à mão nunca quebra: enum e data inválidos caem no padrão",
 
 test("só as telas de assinatura contam como rota de cobrança (a sessão restrita não abre outras)", () => {
     for (const key of Object.keys(ROUTE_PATHS)) {
-        assert.equal(isBillingRoute(key), key.startsWith("subscri"), key);
+        assert.equal(isBillingRoute(key), key.startsWith("subscription"), key);
     }
     assert.equal(isBillingRoute("notFound"), false);
 });

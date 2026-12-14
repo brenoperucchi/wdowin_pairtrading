@@ -128,6 +128,22 @@ class TrialRegisterRequest(BaseModel):
     ref: str = ""
 
 
+class SignupRequest(BaseModel):
+    """Cadastro de quem vai assinar (wizard de assinatura). Não depende do modo nem da capacidade do teste grátis."""
+    full_name: str
+    email: str
+    phone: str
+    password: str
+    accept_terms: bool = False
+    terms_version: str = ""
+    device_fp: str = "browser-default"
+    plan: str = ""
+    utm_source: str = ""
+    utm_medium: str = ""
+    utm_campaign: str = ""
+    ref: str = ""
+
+
 class WaitlistRequest(BaseModel):
     full_name: str = ""
     email: str
@@ -990,6 +1006,113 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             "token_type": "bearer",
             "session_id": sid,
             "user": _sanitize_user_public(user, cfg.terms_version),
+        }
+
+    @app.post("/auth/signup")
+    def signup_for_checkout(req: SignupRequest, request: Request):
+        """Conta de quem clicou em Assinar. Nunca recusa por causa do teste grátis (pausado, só convite, vagas cheias):
+        o cadastro não pode quebrar a compra. A conta nasce sem acesso (só as telas de assinatura) e o plano escolhido
+        é só registrado. Sem Turnstile de propósito: uma conta sem plano não dá acesso a nada, e o limite por IP segura abuso."""
+        client_ip = _extract_client_ip(request)
+        if not _bump_ip_rate_limit("signup", client_ip, limit=15):
+            raise ApiRuleError(429, "RATE_LIMITED", "Muitas tentativas. Tente de novo mais tarde.")
+
+        full_name = req.full_name.strip()
+        if len(full_name) < 3:
+            raise ApiRuleError(400, "INVALID_NAME", "Informe seu nome completo (mínimo 3 caracteres).")
+        clean_email = req.email.strip().lower()
+        if not is_valid_email(clean_email):
+            raise ApiRuleError(400, "INVALID_EMAIL", "Informe um e-mail válido.")
+        if is_disposable_email_domain(clean_email):
+            raise ApiRuleError(400, "DISPOSABLE_EMAIL_NOT_ALLOWED", "Use um e-mail permanente; endereços temporários não são aceitos.")
+        norm_phone = normalize_br_phone(req.phone)
+        if not norm_phone:
+            raise ApiRuleError(400, "INVALID_PHONE", "Informe um WhatsApp brasileiro válido com DDD (ex.: (11) 99999-9999).")
+        if len(req.password or "") < 8:
+            raise ApiRuleError(400, "WEAK_PASSWORD", "A senha deve ter pelo menos 8 caracteres.")
+        req_terms = (req.terms_version or cfg.terms_version).strip()
+        if not req.accept_terms or req_terms != cfg.terms_version:
+            raise ApiRuleError(400, "TERMS_REQUIRED", "É obrigatório aceitar os Termos de Uso para criar a conta.")
+
+        canon_email = canonicalize_email(clean_email)
+        existing_user = (
+            db.get_user_by_email(clean_email)
+            or db.get_user_by_email(canon_email)
+            or db.get_user_by_canonical_email(canon_email)
+            or db.get_user_by_phone(norm_phone)
+        )
+        if existing_user is not None:
+            raise ApiRuleError(409, "ACCOUNT_EXISTS", "Já existe uma conta com este e-mail ou WhatsApp. Use a aba Entrar.")
+
+        ua = request.headers.get("user-agent", "")
+        plan_intent = (req.plan or "").strip().lower()
+        plan_intent = plan_intent if plan_intent in PAID_PLANS else ""
+        acq_source = (req.utm_source or req.ref or "checkout").strip()[:120]
+        acq_meta = {
+            k: v
+            for k, v in {
+                "utm_source": req.utm_source.strip()[:120],
+                "utm_medium": req.utm_medium.strip()[:120],
+                "utm_campaign": req.utm_campaign.strip()[:120],
+                "ref": req.ref.strip()[:120],
+                "plan_intent": plan_intent,
+            }.items()
+            if v
+        }
+        user = db.create_trial_user(
+            email=clean_email,
+            email_canonical=canon_email,
+            password=req.password,
+            full_name=full_name,
+            phone=norm_phone,
+            trial_days=cfg.signup_trial_days,
+            terms_version=cfg.terms_version,
+            ip=client_ip,
+            user_agent=ua,
+            acquisition_source=acq_source,
+            acquisition_meta=acq_meta,
+            gateway="signup_checkout",
+            external_sub_id="",
+        )
+
+        sid = secrets.token_urlsafe(24)
+        db.set_active_session(user["id"], sid, client_ip, req.device_fp, user_agent=ua)
+        store.set_json(
+            f"sess:{user['id']}",
+            {"sid": sid, "ip": client_ip, "device_fp": req.device_fp, "created_at": int(time.time())},
+            ttl_sec=cfg.jwt_ttl_sec,
+        )
+        _invalidate_user_cache(user["id"])
+        _invalidate_trial_config_cache()
+        db.log_audit(
+            user_id=user["id"],
+            event_type="SIGNUP_FOR_CHECKOUT",
+            ip=client_ip,
+            device_fp=req.device_fp,
+            user_agent=ua,
+            details={"plan_intent": plan_intent, "source": acq_source, "trial_days": cfg.signup_trial_days},
+        )
+        notify_admin_telegram(
+            cfg.telegram_bot_token,
+            cfg.telegram_chat_id,
+            f"[NOVA CONTA PARA ASSINAR] {full_name} · {clean_email} · plano: {plan_intent or '-'} · origem: {acq_source}",
+        )
+        token = create_access_token(
+            jwt_secret=cfg.jwt_secret,
+            user_id=user["id"],
+            email=user["email"],
+            plan=user["plan"],
+            session_id=sid,
+            ttl_sec=cfg.jwt_ttl_sec,
+        )
+        return {
+            "ok": True,
+            "access_token": token,
+            "token_type": "bearer",
+            "session_id": sid,
+            "user": _sanitize_user_public(user, cfg.terms_version),
+            # sem acesso aos gráficos até pagar: o front abre só as telas de assinatura
+            **({"restricted": "TRIAL_EXPIRED"} if cfg.signup_trial_days <= 0 else {}),
         }
 
     @app.post("/api/v1/public/waitlist")

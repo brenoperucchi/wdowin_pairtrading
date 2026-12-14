@@ -47,7 +47,7 @@ function PlanCard({ plan }) {
                 {plan.features.map((f) => <li key={f}>{f}</li>)}
             </ul>
             {plan.available ? (
-                <a className="mw-btn mw-btn-primary" data-testid={`plan-${plan.key}-cta`} href={subscribeHref(plan.key, appBasePath())} style={{ textAlign: "center", textDecoration: "none" }}>Assinar {plan.name}</a>
+                <a className="mw-btn mw-btn-primary" data-testid={`plan-${plan.key}-cta`} href={subscribeHref(plan.key, appBasePath(), typeof window !== "undefined" ? window.location.search : "")} style={{ textAlign: "center", textDecoration: "none" }}>Assinar {plan.name}</a>
             ) : (
                 <span className="mw-btn mw-btn-secondary" aria-disabled="true" style={{ textAlign: "center", opacity: 0.6 }}>Disponível em breve</span>
             )}

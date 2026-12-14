@@ -9,6 +9,7 @@ export const ROUTE_PATHS = {
     manual: "/manual",
     morningVideo: "/morning-video",
     plans: "/plans",
+    subscribe: "/subscribe",
     admin: "/admin",
     adminMarketing: "/admin/marketing",
     adminMarketingCreate: "/admin/marketing/create",

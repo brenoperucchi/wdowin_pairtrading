@@ -5,6 +5,7 @@ import MorningWallsVideoModal from './components/MorningWallsVideoModal.jsx'
 import SaasAuthGate from './components/SaasAuthGate.jsx'
 import { CheckoutResultScreen, SubscriptionScreen } from './billing/SubscriptionScreen.jsx'
 import PublicPlans from './billing/PublicPlans.jsx'
+import Subscribe from './billing/Subscribe.jsx'
 import MarketingAdmin from './components/MarketingAdmin.jsx'
 import AdminPublications from './admin/AdminPublications.jsx'
 import { ADMIN_SCREENS } from './admin/adminScreens.jsx'
@@ -91,6 +92,8 @@ ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     {routeKey === 'plans' ? (
       <PublicPlans />
+    ) : routeKey === 'subscribe' ? (
+      <Subscribe />
     ) : saasEnabled ? (
       <SaasAuthGate>{pickScreen()}</SaasAuthGate>
     ) : routeKey === 'notFound' ? (

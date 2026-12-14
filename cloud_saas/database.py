@@ -1337,7 +1337,7 @@ class SQLiteDatabase(BaseDatabase):
         clean_canon = (email_canonical or canonicalize_email(clean_email)).strip().lower()
         now_dt = datetime.now(timezone.utc).replace(microsecond=0)
         now = now_dt.isoformat()
-        expires_at = (now_dt + timedelta(days=max(1, int(trial_days)))).isoformat()
+        expires_at = ((now_dt + timedelta(days=int(trial_days))) if int(trial_days) > 0 else (now_dt - timedelta(seconds=1))).isoformat()  # 0 dia: nasce sem acesso (só assinar)
         meta_json = json.dumps(acquisition_meta or {}, ensure_ascii=False, separators=(",", ":"))
         clean_ip = _clean_ip(ip)
         clean_ua = _clean_ua(user_agent)
@@ -2270,7 +2270,7 @@ class SupabaseRestDatabase(BaseDatabase):
         clean_canon = (email_canonical or canonicalize_email(clean_email)).strip().lower()
         now_dt = datetime.now(timezone.utc).replace(microsecond=0)
         now = now_dt.isoformat()
-        expires_at = (now_dt + timedelta(days=max(1, int(trial_days)))).isoformat()
+        expires_at = ((now_dt + timedelta(days=int(trial_days))) if int(trial_days) > 0 else (now_dt - timedelta(seconds=1))).isoformat()  # 0 dia: nasce sem acesso (só assinar)
         clean_ip = _clean_ip(ip)
         clean_ua = _clean_ua(user_agent)
 
