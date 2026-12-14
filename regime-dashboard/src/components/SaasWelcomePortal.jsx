@@ -1521,6 +1521,528 @@ export default function SaasWelcomePortal({
             </aside>
     );
 
+    // Anatomia do método: na página inicial ela mora no hero, ao lado dos Planos (o gráfico é o que importa e
+    // precisa aparecer na primeira tela); na página de aprendizado continua como seção própria.
+    const anatomySection = (
+                <section
+                    id="regimes-gex"
+                    ref={anatomyRef}
+                    className={`mw-section-card${view === "" ? " mw-anatomy-compact" : ""}`}
+                    style={{
+                        background: "#131720",
+                        border: "1px solid rgba(238, 240, 245, 0.08)",
+                        borderRadius: 16,
+                        padding: 24,
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 24,
+                    }}
+                >
+                    <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 16, flexWrap: "wrap" }}>
+                        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                            <h2 style={{ margin: 0, fontSize: 20, fontWeight: 500, color: "#eef0f5", letterSpacing: "-0.015em" }}>
+                                Anatomia do método: GEX e Fluxo Smart Money na prática
+                            </h2>
+                            <p className="mw-anatomy-sub" style={{ margin: 0, fontSize: 14, color: "#a3a9b8" }}>
+                                Simulação contínua do pregão mostrando o avanço do fluxo institucional e a formação das divergências nas Walls
+                            </p>
+                        </div>
+
+                        <div
+                            role="tablist"
+                            aria-label="Seletor de regime Gamma"
+                            className="mw-regime-tabs"
+                            style={{
+                                display: "inline-flex",
+                                background: "#0a0c12",
+                                border: "1px solid rgba(238, 240, 245, 0.08)",
+                                borderRadius: 8,
+                                padding: 4,
+                                gap: 4,
+                            }}
+                        >
+                            <button
+                                type="button"
+                                role="tab"
+                                data-testid="regime-tab-positive"
+                                aria-selected={regimeMode === "positive"}
+                                onClick={() => handleRegimeChange("positive")}
+                                className="mw-p-tab"
+                            >
+                                <span style={{ width: 6, height: 6, borderRadius: "50%", background: "#4cc38a", pointerEvents: "none" }} />
+                                <span style={{ pointerEvents: "none" }}>Gamma positivo</span>
+                            </button>
+                            <button
+                                type="button"
+                                role="tab"
+                                data-testid="regime-tab-negative"
+                                aria-selected={regimeMode === "negative"}
+                                onClick={() => handleRegimeChange("negative")}
+                                className="mw-p-tab"
+                            >
+                                <span style={{ width: 6, height: 6, borderRadius: "50%", background: "#e5484d", pointerEvents: "none" }} />
+                                <span style={{ pointerEvents: "none" }}>Gamma negativo</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div className="mw-anatomy-grid" style={view === "" ? { gridTemplateColumns: "minmax(0, 1fr)" } : undefined}>
+                        {/* Diagrama Vetorial Animado */}
+                        <div
+                            className="mw-anatomy-stage"
+                            style={{
+                                background: "#0e1118",
+                                border: "1px solid rgba(238, 240, 245, 0.08)",
+                                borderRadius: 8,
+                                padding: 16,
+                                display: "flex",
+                                flexDirection: "column",
+                                gap: 12,
+                                minWidth: 0,
+                            }}
+                        >
+                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                                <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                                    <span style={{ fontFamily: FONT_MONO, fontSize: 12, color: "#848da2" }}>
+                                        Simulação M5 · WINFUT
+                                    </span>
+                                    <span
+                                        data-testid="anatomy-sim-clock"
+                                        style={{
+                                            padding: "2px 8px",
+                                            borderRadius: 6,
+                                            background: "#131720",
+                                            border: "1px solid rgba(238, 240, 245, 0.1)",
+                                            fontFamily: FONT_MONO,
+                                            fontSize: 12,
+                                            fontVariantNumeric: "tabular-nums",
+                                            color: "#eef0f5",
+                                        }}
+                                    >
+                                        {activeCandle.time} BRT
+                                    </span>
+                                </div>
+                                <span
+                                    style={{
+                                        padding: "2px 8px",
+                                        borderRadius: 6,
+                                        background: activeRegime.softBg,
+                                        color: activeRegime.accent,
+                                        fontFamily: FONT_MONO,
+                                        fontSize: 12,
+                                        fontWeight: 500,
+                                    }}
+                                >
+                                    {activeRegime.badge}
+                                </span>
+                            </div>
+
+                            <svg
+                                viewBox="0 0 600 400"
+                                width="100%"
+                                style={{ display: "block", height: "auto" }}
+                                role="img"
+                                aria-label="Simulação animada de Escada GEX e Divergências no Fluxo Smart Money ao longo do pregão"
+                            >
+                                {/* Escada GEX */}
+                                <rect x="6" y="12" width="154" height="252" rx="6" fill="#131720" stroke="#232836" />
+                                <text x="16" y="34" fill="#a3a9b8" fontSize="11" fontWeight="500" fontFamily={FONT_SANS}>
+                                    Escada GEX
+                                </text>
+
+                                {/* Área de candles */}
+                                <rect x="170" y="12" width="424" height="252" rx="6" fill="#0e1118" stroke="#232836" />
+
+                                {/* Área Fluxo Smart Money */}
+                                <rect x="170" y="276" width="424" height="114" rx="6" fill="#0e1118" stroke="#232836" />
+                                <text x="182" y="294" fill="#7dd3fc" fontSize="11" fontWeight="500" fontFamily={FONT_SANS}>
+                                    Fluxo Smart Money · Divergências
+                                </text>
+                                <line x1="178" y1="332" x2="586" y2="332" stroke="#232836" strokeDasharray="3 3" />
+
+                                {/* Níveis da Escada + Linhas */}
+                                {activeRegime.ladderBars.map((lvl) => {
+                                    const isFocusLvl = lvl.label === activeTimeline.level;
+                                    return (
+                                        <g key={lvl.label}>
+                                            <text
+                                                x="16"
+                                                y={lvl.y - 6}
+                                                fill={isFocusLvl ? "#eef0f5" : "#848da2"}
+                                                fontSize="10.5"
+                                                fontWeight={isFocusLvl ? "500" : "400"}
+                                                fontFamily={FONT_SANS}
+                                            >
+                                                {lvl.label}
+                                            </text>
+                                            <text x="150" y={lvl.y - 6} textAnchor="end" fill={lvl.color} fontSize="10.5" fontWeight="500" fontFamily={FONT_MONO}>
+                                                {lvl.price}
+                                            </text>
+                                            <rect x="16" y={lvl.y} width="134" height={isFocusLvl ? 5 : 4} rx="2" fill="#1b212e" />
+                                            <rect x="16" y={lvl.y} width={lvl.w} height={isFocusLvl ? 5 : 4} rx="2" fill={lvl.color} fillOpacity={isFocusLvl ? 1 : 0.72} />
+
+                                            <line
+                                                x1="176"
+                                                y1={lvl.y}
+                                                x2="586"
+                                                y2={lvl.y}
+                                                stroke={lvl.color}
+                                                strokeOpacity={isFocusLvl ? 0.75 : lvl.isRef ? 0.5 : 0.36}
+                                                strokeWidth={isFocusLvl ? "1.5" : lvl.isRef ? "1.2" : "1"}
+                                                strokeDasharray={lvl.dashed ? "5 4" : lvl.isRef ? "2 3" : "4 4"}
+                                            />
+                                        </g>
+                                    );
+                                })}
+
+                                {/* Cursor vertical de avanço do pregão */}
+                                <line
+                                    x1={cursorX}
+                                    y1="20"
+                                    x2={cursorX}
+                                    y2="258"
+                                    stroke="#38bdf8"
+                                    strokeOpacity="0.3"
+                                    strokeWidth="1"
+                                    strokeDasharray="2 3"
+                                />
+                                <line
+                                    x1={cursorX}
+                                    y1="280"
+                                    x2={cursorX}
+                                    y2="386"
+                                    stroke="#38bdf8"
+                                    strokeOpacity="0.3"
+                                    strokeWidth="1"
+                                    strokeDasharray="2 3"
+                                />
+
+                                {/* Rastro sutil da curva completa futura no Fluxo */}
+                                <path
+                                    d={activeRegime.flowPath}
+                                    fill="none"
+                                    stroke="#38bdf8"
+                                    strokeOpacity="0.12"
+                                    strokeWidth="1.25"
+                                    strokeDasharray="2 4"
+                                />
+
+                                {/* Candles progressivos até currentIdx */}
+                                {activeRegime.candles.slice(0, currentIdx + 1).map((cd, idx) => {
+                                    const isLatest = idx === currentIdx && currentIdx < maxCandleIdx;
+                                    const interpC = isLatest ? cd.o + (cd.c - cd.o) * barFrac : cd.c;
+                                    const interpH = isLatest ? cd.o + (cd.h - cd.o) * barFrac : cd.h;
+                                    const interpL = isLatest ? cd.o + (cd.l - cd.o) * barFrac : cd.l;
+                                    const topWick = Math.min(interpH, cd.o, interpC);
+                                    const botWick = Math.max(interpL, cd.o, interpC);
+                                    const bullish = interpC < cd.o;
+                                    const topBody = Math.min(cd.o, interpC);
+                                    const bodyH = Math.max(4, Math.abs(interpC - cd.o));
+                                    const fill = isLatest ? "#cbd5e1" : bullish ? "#9aa5b6" : "#475266";
+                                    const pinY = cd.pinPos === "top" ? cd.h - 14 : cd.l + 15;
+                                    const showPin = Boolean(cd.pin) && (!isLatest || barFrac >= 0.55);
+
+                                    return (
+                                        <g key={cd.time}>
+                                            <line x1={cd.x} y1={topWick} x2={cd.x} y2={botWick} stroke={fill} strokeWidth="1.5" />
+                                            <rect x={cd.x - 5} y={topBody} width="10" height={bodyH} rx="1.5" fill={fill} />
+                                            {showPin && (
+                                                <g>
+                                                    {idx === currentIdx && (
+                                                        <circle
+                                                            cx={cd.x}
+                                                            cy={pinY}
+                                                            r="9.5"
+                                                            fill="none"
+                                                            stroke={cd.pinTone}
+                                                            strokeWidth="1.5"
+                                                            className="mw-pin-ring"
+                                                        />
+                                                    )}
+                                                    <circle cx={cd.x} cy={pinY} r="9.5" fill="#131720" stroke={cd.pinTone} strokeWidth="1.5" />
+                                                    <text
+                                                        x={cd.x}
+                                                        y={pinY + 3.5}
+                                                        textAnchor="middle"
+                                                        fill={cd.pinTone}
+                                                        fontSize="10.5"
+                                                        fontWeight="600"
+                                                        fontFamily={FONT_MONO}
+                                                    >
+                                                        {cd.pin}
+                                                    </text>
+                                                </g>
+                                            )}
+                                        </g>
+                                    );
+                                })}
+
+                                {/* Linhas de divergência reveladas no gatilho */}
+                                {activeRegime.divergences
+                                    .filter((div) => currentIdx >= div.triggerIdx)
+                                    .map((div) => (
+                                        <g key={div.id}>
+                                            <line
+                                                x1={div.priceLine.x1}
+                                                y1={div.priceLine.y1}
+                                                x2={div.priceLine.x2}
+                                                y2={div.priceLine.y2}
+                                                stroke={div.tone}
+                                                strokeWidth="1.75"
+                                                strokeDasharray="4 3"
+                                            />
+                                            <circle cx={div.priceLine.x1} cy={div.priceLine.y1} r="2.8" fill={div.tone} />
+                                            <circle cx={div.priceLine.x2} cy={div.priceLine.y2} r="2.8" fill={div.tone} />
+
+                                            <line
+                                                x1={div.flowLine.x1}
+                                                y1={div.flowLine.y1}
+                                                x2={div.flowLine.x2}
+                                                y2={div.flowLine.y2}
+                                                stroke={div.tone}
+                                                strokeWidth="1.8"
+                                                strokeDasharray="4 3"
+                                            />
+                                            <circle cx={div.flowLine.x1} cy={div.flowLine.y1} r="3" fill={div.tone} />
+                                            <text
+                                                x={div.labelX}
+                                                y={div.labelY}
+                                                textAnchor={div.anchor}
+                                                fill={div.tone}
+                                                fontSize="10.5"
+                                                fontWeight="500"
+                                                fontFamily={FONT_MONO}
+                                            >
+                                                {div.label}
+                                            </text>
+                                        </g>
+                                    ))}
+
+                                {/* Curva progressiva Fluxo Smart Money */}
+                                {activeFlowPath && (
+                                    <path
+                                        d={activeFlowPath}
+                                        fill="none"
+                                        stroke="#38bdf8"
+                                        strokeWidth="2"
+                                        strokeLinecap="round"
+                                        strokeLinejoin="round"
+                                    />
+                                )}
+
+                                {/* Ponto vivo na extremidade da curva de fluxo */}
+                                <circle
+                                    cx={cursorX}
+                                    cy={cursorFlowY}
+                                    r="3.5"
+                                    fill="#38bdf8"
+                                    stroke="#0e1118"
+                                    strokeWidth="1.2"
+                                    className="mw-cursor-dot"
+                                />
+
+                                {activeRegime.flowPins
+                                    .filter((fp) => currentIdx >= fp.triggerIdx)
+                                    .map((fp) => (
+                                        <g key={fp.label}>
+                                            <line x1={fp.x} y1="276" x2={fp.x} y2="388" stroke={fp.tone} strokeOpacity="0.28" strokeDasharray="3 3" />
+                                            {currentIdx === fp.triggerIdx && (
+                                                <circle
+                                                    cx={fp.x}
+                                                    cy={fp.y}
+                                                    r="8"
+                                                    fill="none"
+                                                    stroke={fp.tone}
+                                                    strokeWidth="1.4"
+                                                    className="mw-pin-ring"
+                                                />
+                                            )}
+                                            <circle cx={fp.x} cy={fp.y} r="8" fill="#131720" stroke={fp.tone} strokeWidth="1.5" />
+                                            <text x={fp.x} y={fp.y + 3.5} textAnchor="middle" fill={fp.tone} fontSize="10" fontWeight="600" fontFamily={FONT_MONO}>
+                                                {fp.label}
+                                            </text>
+                                        </g>
+                                    ))}
+                            </svg>
+
+                            {/* Barra de telemetria + controles da simulação */}
+                            <div
+                                style={{
+                                    display: "flex",
+                                    alignItems: "center",
+                                    justifyContent: "space-between",
+                                    gap: 12,
+                                    flexWrap: "wrap",
+                                    paddingTop: 10,
+                                    borderTop: "1px solid rgba(238, 240, 245, 0.08)",
+                                }}
+                            >
+                                <div style={{ display: "flex", flexDirection: "column", gap: 8, flex: "1 1 260px", minWidth: 0, width: "100%" }}>
+                                    <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8 }}>
+                                        <span
+                                            data-testid="anatomy-sim-status"
+                                            style={{
+                                                fontSize: 12.5,
+                                                lineHeight: 1.4,
+                                                fontWeight: 500,
+                                                color: activeTimeline.tone,
+                                                minWidth: 0,
+                                            }}
+                                        >
+                                            {activeTimeline.text}
+                                        </span>
+                                        <span style={{ fontFamily: FONT_MONO, fontSize: 11.5, color: "#848da2", fontVariantNumeric: "tabular-nums", flexShrink: 0, whiteSpace: "nowrap" }}>
+                                            {currentIdx + 1}/{maxCandleIdx + 1}
+                                        </span>
+                                    </div>
+
+                                    <div
+                                        style={{
+                                            display: "grid",
+                                            gridTemplateColumns: `repeat(${activeRegime.candles.length}, minmax(0, 1fr))`,
+                                            gap: 3,
+                                        }}
+                                        aria-label="Linha do tempo do pregão ilustrativo"
+                                    >
+                                        {activeRegime.candles.map((cd, idx) => {
+                                            const active = idx <= currentIdx;
+                                            const barTone = cd.pin ? cd.pinTone : active ? "#38bdf8" : "#1b212e";
+                                            return (
+                                                <button
+                                                    key={cd.time}
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setSimPlaying(false);
+                                                        setSimProgress(idx);
+                                                    }}
+                                                    title={cd.pin ? `${cd.time} BRT · Sinal #${cd.pin}` : `${cd.time} BRT`}
+                                                    aria-label={`Ir para barra ${cd.time}${cd.pin ? ` (Sinal #${cd.pin})` : ""}`}
+                                                    style={{
+                                                        height: cd.pin ? 7 : 4,
+                                                        alignSelf: "center",
+                                                        borderRadius: 2,
+                                                        border: "none",
+                                                        padding: 0,
+                                                        background: barTone,
+                                                        opacity: active ? 1 : 0.45,
+                                                        cursor: "pointer",
+                                                    }}
+                                                />
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+
+                                <div className="mw-anatomy-controls" style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
+                                    <button
+                                        type="button"
+                                        data-testid="anatomy-sim-toggle"
+                                        onClick={() => setSimPlaying((p) => !p)}
+                                        className="mw-p-btn-secondary"
+                                        style={{ height: 30, padding: "0 11px", fontFamily: FONT_MONO, fontSize: 12 }}
+                                    >
+                                        {simPlaying ? "Pausar" : "Simular"}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        data-testid="anatomy-sim-replay"
+                                        onClick={handleReplayAnatomy}
+                                        className="mw-p-btn-secondary"
+                                        style={{ height: 30, padding: "0 11px", fontFamily: FONT_MONO, fontSize: 12 }}
+                                    >
+                                        Reiniciar
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                        {view === "gex-regimes" && (
+                        <div
+                            className="mw-anatomy-editorial"
+                            style={{
+                                background: "#0e1118",
+                                border: "1px solid rgba(238, 240, 245, 0.08)",
+                                borderLeft: `2px solid ${activeRegime.accent}`,
+                                borderRadius: 8,
+                                padding: 20,
+                                display: "flex",
+                                flexDirection: "column",
+                                justifyContent: "space-between",
+                                gap: 16,
+                                minWidth: 0,
+                            }}
+                        >
+                            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                                <span style={{ fontFamily: FONT_MONO, fontSize: 12, color: activeRegime.accent }}>
+                                    {activeRegime.shortLabel}
+                                </span>
+                            </div>
+
+                            <div style={{ display: "flex", flexDirection: "column", gap: 16, flex: 1 }}>
+                                <div
+                                    style={{
+                                        display: "flex",
+                                        flexDirection: "column",
+                                        gap: 4,
+                                        paddingLeft: 10,
+                                        borderLeft: `2px solid ${activeTimeline.layer === 1 ? activeRegime.accent : "transparent"}`,
+                                        transition: "border-color 220ms var(--p-ease)",
+                                    }}
+                                >
+                                    <div style={{ fontSize: 13, fontWeight: 500, color: activeTimeline.layer === 1 ? "#eef0f5" : "#a3a9b8" }}>
+                                        01 · Mecânica do regime Gamma
+                                    </div>
+                                    <p style={{ margin: 0, fontSize: 13, lineHeight: 1.55, color: "#a3a9b8" }}>
+                                        {activeRegime.hedgeMechanic}
+                                    </p>
+                                </div>
+
+                                <div
+                                    style={{
+                                        borderTop: "1px solid rgba(238, 240, 245, 0.08)",
+                                        paddingTop: 16,
+                                        display: "flex",
+                                        flexDirection: "column",
+                                        gap: 4,
+                                        paddingLeft: 10,
+                                        borderLeft: `2px solid ${activeTimeline.layer === 2 ? activeRegime.accent : "transparent"}`,
+                                        transition: "border-color 220ms var(--p-ease)",
+                                    }}
+                                >
+                                    <div style={{ fontSize: 13, fontWeight: 500, color: activeTimeline.layer === 2 ? "#eef0f5" : "#a3a9b8" }}>
+                                        02 · Comportamento estatístico nas Walls
+                                    </div>
+                                    <p style={{ margin: 0, fontSize: 13, lineHeight: 1.55, color: "#a3a9b8" }}>
+                                        {activeRegime.wallBehavior}
+                                    </p>
+                                </div>
+
+                                <div
+                                    style={{
+                                        borderTop: "1px solid rgba(238, 240, 245, 0.08)",
+                                        paddingTop: 16,
+                                        display: "flex",
+                                        flexDirection: "column",
+                                        gap: 4,
+                                        paddingLeft: 10,
+                                        borderLeft: `2px solid ${activeTimeline.layer === 3 ? activeRegime.accent : "transparent"}`,
+                                        transition: "border-color 220ms var(--p-ease)",
+                                    }}
+                                >
+                                    <div style={{ fontSize: 13, fontWeight: 500, color: activeTimeline.layer === 3 ? "#eef0f5" : "#a3a9b8" }}>
+                                        03 · Divergência no Fluxo Smart Money
+                                    </div>
+                                    <p style={{ margin: 0, fontSize: 13, lineHeight: 1.55, color: "#a3a9b8" }}>
+                                        {activeRegime.flowReading}
+                                    </p>
+                                </div>
+                            </div>
+                        </div>
+                        )}
+                    </div>
+                </section>
+    );
+
     return (
         <div
             className="mw-portal-root"
@@ -1561,10 +2083,17 @@ export default function SaasWelcomePortal({
                 .mw-portal-hero {
                     display: grid;
                     grid-template-columns: minmax(0, 1.32fr) minmax(340px, 400px);
-                    gap: 48px;
-                    align-items: center;
-                    padding: 24px 0 8px;
+                    gap: 32px;
+                    align-items: start;
+                    padding: 16px 0 8px;
                 }
+                /* Gráfico da anatomia dentro do hero: mais enxuto, sem o texto de apoio */
+                .mw-anatomy-compact {
+                    padding: 14px !important;
+                    gap: 10px !important;
+                }
+                .mw-anatomy-compact h2 { font-size: 15px !important; }
+                .mw-anatomy-compact .mw-anatomy-sub { display: none; }
                 .mw-specs-strip {
                     display: grid;
                     grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -2137,12 +2666,26 @@ export default function SaasWelcomePortal({
                             >
                                 Exposição Gamma e fluxo institucional
                             </h1>
-
-                            <p style={{ margin: 0, fontSize: 15, lineHeight: 1.6, color: "#a3a9b8", maxWidth: "56ch" }}>
-                                O Magic Walls mapeia diariamente, assim que os dados oficiais ficam disponíveis, as zonas de defesa e aceleração para o índice futuro (WIN) e o dólar futuro (WDO), combinando os níveis de Walls com a leitura de divergências no Fluxo Smart Money ao longo do pregão.
-                            </p>
                         </div>
 
+                        {anatomySection}
+                    </div>
+
+                    {/* Card de Acesso / Ativação Trial 15 dias */}
+                    <PortalPlansCard
+                        trialLabel={acceptingTrials ? `Testar ${trialDays} dias` : "Lista de espera"}
+                        acceptingTrials={acceptingTrials}
+                        onTrial={goToTrialForm}
+                        onLogin={openLogin}
+                    />
+                </section>
+                )}
+
+                {view === "" && (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+                        <p style={{ margin: 0, fontSize: 15, lineHeight: 1.6, color: "#a3a9b8", maxWidth: "72ch" }}>
+                                O Magic Walls mapeia diariamente, assim que os dados oficiais ficam disponíveis, as zonas de defesa e aceleração para o índice futuro (WIN) e o dólar futuro (WDO), combinando os níveis de Walls com a leitura de divergências no Fluxo Smart Money ao longo do pregão.
+                            </p>
                         <div className="mw-specs-strip">
                             {HERO_SPECS.map((spec) => (
                                 <div key={spec.label} style={{ display: "flex", flexDirection: "column", gap: 4 }}>
@@ -2162,539 +2705,12 @@ export default function SaasWelcomePortal({
                             ))}
                         </div>
                     </div>
-
-                    {/* Card de Acesso / Ativação Trial 15 dias */}
-                    <PortalPlansCard
-                        trialLabel={acceptingTrials ? `Testar ${trialDays} dias` : "Lista de espera"}
-                        acceptingTrials={acceptingTrials}
-                        onTrial={goToTrialForm}
-                        onLogin={openLogin}
-                    />
-                </section>
                 )}
 
                 {view !== "" && <LearnSidebar view={view} />}
 
                 {/* Faixa 2: Momento #1 — Anatomia Interativa GEX + Fluxo e Divergências */}
-                {(view === "" || view === "gex-regimes") && (
-                <section
-                    id="regimes-gex"
-                    ref={anatomyRef}
-                    className="mw-section-card"
-                    style={{
-                        background: "#131720",
-                        border: "1px solid rgba(238, 240, 245, 0.08)",
-                        borderRadius: 16,
-                        padding: 24,
-                        display: "flex",
-                        flexDirection: "column",
-                        gap: 24,
-                    }}
-                >
-                    <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 16, flexWrap: "wrap" }}>
-                        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                            <h2 style={{ margin: 0, fontSize: 20, fontWeight: 500, color: "#eef0f5", letterSpacing: "-0.015em" }}>
-                                Anatomia do método: GEX e Fluxo Smart Money na prática
-                            </h2>
-                            <p style={{ margin: 0, fontSize: 14, color: "#a3a9b8" }}>
-                                Simulação contínua do pregão mostrando o avanço do fluxo institucional e a formação das divergências nas Walls
-                            </p>
-                        </div>
-
-                        <div
-                            role="tablist"
-                            aria-label="Seletor de regime Gamma"
-                            className="mw-regime-tabs"
-                            style={{
-                                display: "inline-flex",
-                                background: "#0a0c12",
-                                border: "1px solid rgba(238, 240, 245, 0.08)",
-                                borderRadius: 8,
-                                padding: 4,
-                                gap: 4,
-                            }}
-                        >
-                            <button
-                                type="button"
-                                role="tab"
-                                data-testid="regime-tab-positive"
-                                aria-selected={regimeMode === "positive"}
-                                onClick={() => handleRegimeChange("positive")}
-                                className="mw-p-tab"
-                            >
-                                <span style={{ width: 6, height: 6, borderRadius: "50%", background: "#4cc38a", pointerEvents: "none" }} />
-                                <span style={{ pointerEvents: "none" }}>Gamma positivo</span>
-                            </button>
-                            <button
-                                type="button"
-                                role="tab"
-                                data-testid="regime-tab-negative"
-                                aria-selected={regimeMode === "negative"}
-                                onClick={() => handleRegimeChange("negative")}
-                                className="mw-p-tab"
-                            >
-                                <span style={{ width: 6, height: 6, borderRadius: "50%", background: "#e5484d", pointerEvents: "none" }} />
-                                <span style={{ pointerEvents: "none" }}>Gamma negativo</span>
-                            </button>
-                        </div>
-                    </div>
-
-                    <div className="mw-anatomy-grid" style={view === "" ? { gridTemplateColumns: "minmax(0, 1fr)" } : undefined}>
-                        {/* Diagrama Vetorial Animado */}
-                        <div
-                            className="mw-anatomy-stage"
-                            style={{
-                                background: "#0e1118",
-                                border: "1px solid rgba(238, 240, 245, 0.08)",
-                                borderRadius: 8,
-                                padding: 16,
-                                display: "flex",
-                                flexDirection: "column",
-                                gap: 12,
-                                minWidth: 0,
-                            }}
-                        >
-                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                                <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                                    <span style={{ fontFamily: FONT_MONO, fontSize: 12, color: "#848da2" }}>
-                                        Simulação M5 · WINFUT
-                                    </span>
-                                    <span
-                                        data-testid="anatomy-sim-clock"
-                                        style={{
-                                            padding: "2px 8px",
-                                            borderRadius: 6,
-                                            background: "#131720",
-                                            border: "1px solid rgba(238, 240, 245, 0.1)",
-                                            fontFamily: FONT_MONO,
-                                            fontSize: 12,
-                                            fontVariantNumeric: "tabular-nums",
-                                            color: "#eef0f5",
-                                        }}
-                                    >
-                                        {activeCandle.time} BRT
-                                    </span>
-                                </div>
-                                <span
-                                    style={{
-                                        padding: "2px 8px",
-                                        borderRadius: 6,
-                                        background: activeRegime.softBg,
-                                        color: activeRegime.accent,
-                                        fontFamily: FONT_MONO,
-                                        fontSize: 12,
-                                        fontWeight: 500,
-                                    }}
-                                >
-                                    {activeRegime.badge}
-                                </span>
-                            </div>
-
-                            <svg
-                                viewBox="0 0 600 400"
-                                width="100%"
-                                style={{ display: "block", height: "auto" }}
-                                role="img"
-                                aria-label="Simulação animada de Escada GEX e Divergências no Fluxo Smart Money ao longo do pregão"
-                            >
-                                {/* Escada GEX */}
-                                <rect x="6" y="12" width="154" height="252" rx="6" fill="#131720" stroke="#232836" />
-                                <text x="16" y="34" fill="#a3a9b8" fontSize="11" fontWeight="500" fontFamily={FONT_SANS}>
-                                    Escada GEX
-                                </text>
-
-                                {/* Área de candles */}
-                                <rect x="170" y="12" width="424" height="252" rx="6" fill="#0e1118" stroke="#232836" />
-
-                                {/* Área Fluxo Smart Money */}
-                                <rect x="170" y="276" width="424" height="114" rx="6" fill="#0e1118" stroke="#232836" />
-                                <text x="182" y="294" fill="#7dd3fc" fontSize="11" fontWeight="500" fontFamily={FONT_SANS}>
-                                    Fluxo Smart Money · Divergências
-                                </text>
-                                <line x1="178" y1="332" x2="586" y2="332" stroke="#232836" strokeDasharray="3 3" />
-
-                                {/* Níveis da Escada + Linhas */}
-                                {activeRegime.ladderBars.map((lvl) => {
-                                    const isFocusLvl = lvl.label === activeTimeline.level;
-                                    return (
-                                        <g key={lvl.label}>
-                                            <text
-                                                x="16"
-                                                y={lvl.y - 6}
-                                                fill={isFocusLvl ? "#eef0f5" : "#848da2"}
-                                                fontSize="10.5"
-                                                fontWeight={isFocusLvl ? "500" : "400"}
-                                                fontFamily={FONT_SANS}
-                                            >
-                                                {lvl.label}
-                                            </text>
-                                            <text x="150" y={lvl.y - 6} textAnchor="end" fill={lvl.color} fontSize="10.5" fontWeight="500" fontFamily={FONT_MONO}>
-                                                {lvl.price}
-                                            </text>
-                                            <rect x="16" y={lvl.y} width="134" height={isFocusLvl ? 5 : 4} rx="2" fill="#1b212e" />
-                                            <rect x="16" y={lvl.y} width={lvl.w} height={isFocusLvl ? 5 : 4} rx="2" fill={lvl.color} fillOpacity={isFocusLvl ? 1 : 0.72} />
-
-                                            <line
-                                                x1="176"
-                                                y1={lvl.y}
-                                                x2="586"
-                                                y2={lvl.y}
-                                                stroke={lvl.color}
-                                                strokeOpacity={isFocusLvl ? 0.75 : lvl.isRef ? 0.5 : 0.36}
-                                                strokeWidth={isFocusLvl ? "1.5" : lvl.isRef ? "1.2" : "1"}
-                                                strokeDasharray={lvl.dashed ? "5 4" : lvl.isRef ? "2 3" : "4 4"}
-                                            />
-                                        </g>
-                                    );
-                                })}
-
-                                {/* Cursor vertical de avanço do pregão */}
-                                <line
-                                    x1={cursorX}
-                                    y1="20"
-                                    x2={cursorX}
-                                    y2="258"
-                                    stroke="#38bdf8"
-                                    strokeOpacity="0.3"
-                                    strokeWidth="1"
-                                    strokeDasharray="2 3"
-                                />
-                                <line
-                                    x1={cursorX}
-                                    y1="280"
-                                    x2={cursorX}
-                                    y2="386"
-                                    stroke="#38bdf8"
-                                    strokeOpacity="0.3"
-                                    strokeWidth="1"
-                                    strokeDasharray="2 3"
-                                />
-
-                                {/* Rastro sutil da curva completa futura no Fluxo */}
-                                <path
-                                    d={activeRegime.flowPath}
-                                    fill="none"
-                                    stroke="#38bdf8"
-                                    strokeOpacity="0.12"
-                                    strokeWidth="1.25"
-                                    strokeDasharray="2 4"
-                                />
-
-                                {/* Candles progressivos até currentIdx */}
-                                {activeRegime.candles.slice(0, currentIdx + 1).map((cd, idx) => {
-                                    const isLatest = idx === currentIdx && currentIdx < maxCandleIdx;
-                                    const interpC = isLatest ? cd.o + (cd.c - cd.o) * barFrac : cd.c;
-                                    const interpH = isLatest ? cd.o + (cd.h - cd.o) * barFrac : cd.h;
-                                    const interpL = isLatest ? cd.o + (cd.l - cd.o) * barFrac : cd.l;
-                                    const topWick = Math.min(interpH, cd.o, interpC);
-                                    const botWick = Math.max(interpL, cd.o, interpC);
-                                    const bullish = interpC < cd.o;
-                                    const topBody = Math.min(cd.o, interpC);
-                                    const bodyH = Math.max(4, Math.abs(interpC - cd.o));
-                                    const fill = isLatest ? "#cbd5e1" : bullish ? "#9aa5b6" : "#475266";
-                                    const pinY = cd.pinPos === "top" ? cd.h - 14 : cd.l + 15;
-                                    const showPin = Boolean(cd.pin) && (!isLatest || barFrac >= 0.55);
-
-                                    return (
-                                        <g key={cd.time}>
-                                            <line x1={cd.x} y1={topWick} x2={cd.x} y2={botWick} stroke={fill} strokeWidth="1.5" />
-                                            <rect x={cd.x - 5} y={topBody} width="10" height={bodyH} rx="1.5" fill={fill} />
-                                            {showPin && (
-                                                <g>
-                                                    {idx === currentIdx && (
-                                                        <circle
-                                                            cx={cd.x}
-                                                            cy={pinY}
-                                                            r="9.5"
-                                                            fill="none"
-                                                            stroke={cd.pinTone}
-                                                            strokeWidth="1.5"
-                                                            className="mw-pin-ring"
-                                                        />
-                                                    )}
-                                                    <circle cx={cd.x} cy={pinY} r="9.5" fill="#131720" stroke={cd.pinTone} strokeWidth="1.5" />
-                                                    <text
-                                                        x={cd.x}
-                                                        y={pinY + 3.5}
-                                                        textAnchor="middle"
-                                                        fill={cd.pinTone}
-                                                        fontSize="10.5"
-                                                        fontWeight="600"
-                                                        fontFamily={FONT_MONO}
-                                                    >
-                                                        {cd.pin}
-                                                    </text>
-                                                </g>
-                                            )}
-                                        </g>
-                                    );
-                                })}
-
-                                {/* Linhas de divergência reveladas no gatilho */}
-                                {activeRegime.divergences
-                                    .filter((div) => currentIdx >= div.triggerIdx)
-                                    .map((div) => (
-                                        <g key={div.id}>
-                                            <line
-                                                x1={div.priceLine.x1}
-                                                y1={div.priceLine.y1}
-                                                x2={div.priceLine.x2}
-                                                y2={div.priceLine.y2}
-                                                stroke={div.tone}
-                                                strokeWidth="1.75"
-                                                strokeDasharray="4 3"
-                                            />
-                                            <circle cx={div.priceLine.x1} cy={div.priceLine.y1} r="2.8" fill={div.tone} />
-                                            <circle cx={div.priceLine.x2} cy={div.priceLine.y2} r="2.8" fill={div.tone} />
-
-                                            <line
-                                                x1={div.flowLine.x1}
-                                                y1={div.flowLine.y1}
-                                                x2={div.flowLine.x2}
-                                                y2={div.flowLine.y2}
-                                                stroke={div.tone}
-                                                strokeWidth="1.8"
-                                                strokeDasharray="4 3"
-                                            />
-                                            <circle cx={div.flowLine.x1} cy={div.flowLine.y1} r="3" fill={div.tone} />
-                                            <text
-                                                x={div.labelX}
-                                                y={div.labelY}
-                                                textAnchor={div.anchor}
-                                                fill={div.tone}
-                                                fontSize="10.5"
-                                                fontWeight="500"
-                                                fontFamily={FONT_MONO}
-                                            >
-                                                {div.label}
-                                            </text>
-                                        </g>
-                                    ))}
-
-                                {/* Curva progressiva Fluxo Smart Money */}
-                                {activeFlowPath && (
-                                    <path
-                                        d={activeFlowPath}
-                                        fill="none"
-                                        stroke="#38bdf8"
-                                        strokeWidth="2"
-                                        strokeLinecap="round"
-                                        strokeLinejoin="round"
-                                    />
-                                )}
-
-                                {/* Ponto vivo na extremidade da curva de fluxo */}
-                                <circle
-                                    cx={cursorX}
-                                    cy={cursorFlowY}
-                                    r="3.5"
-                                    fill="#38bdf8"
-                                    stroke="#0e1118"
-                                    strokeWidth="1.2"
-                                    className="mw-cursor-dot"
-                                />
-
-                                {activeRegime.flowPins
-                                    .filter((fp) => currentIdx >= fp.triggerIdx)
-                                    .map((fp) => (
-                                        <g key={fp.label}>
-                                            <line x1={fp.x} y1="276" x2={fp.x} y2="388" stroke={fp.tone} strokeOpacity="0.28" strokeDasharray="3 3" />
-                                            {currentIdx === fp.triggerIdx && (
-                                                <circle
-                                                    cx={fp.x}
-                                                    cy={fp.y}
-                                                    r="8"
-                                                    fill="none"
-                                                    stroke={fp.tone}
-                                                    strokeWidth="1.4"
-                                                    className="mw-pin-ring"
-                                                />
-                                            )}
-                                            <circle cx={fp.x} cy={fp.y} r="8" fill="#131720" stroke={fp.tone} strokeWidth="1.5" />
-                                            <text x={fp.x} y={fp.y + 3.5} textAnchor="middle" fill={fp.tone} fontSize="10" fontWeight="600" fontFamily={FONT_MONO}>
-                                                {fp.label}
-                                            </text>
-                                        </g>
-                                    ))}
-                            </svg>
-
-                            {/* Barra de telemetria + controles da simulação */}
-                            <div
-                                style={{
-                                    display: "flex",
-                                    alignItems: "center",
-                                    justifyContent: "space-between",
-                                    gap: 12,
-                                    flexWrap: "wrap",
-                                    paddingTop: 10,
-                                    borderTop: "1px solid rgba(238, 240, 245, 0.08)",
-                                }}
-                            >
-                                <div style={{ display: "flex", flexDirection: "column", gap: 8, flex: "1 1 260px", minWidth: 0, width: "100%" }}>
-                                    <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8 }}>
-                                        <span
-                                            data-testid="anatomy-sim-status"
-                                            style={{
-                                                fontSize: 12.5,
-                                                lineHeight: 1.4,
-                                                fontWeight: 500,
-                                                color: activeTimeline.tone,
-                                                minWidth: 0,
-                                            }}
-                                        >
-                                            {activeTimeline.text}
-                                        </span>
-                                        <span style={{ fontFamily: FONT_MONO, fontSize: 11.5, color: "#848da2", fontVariantNumeric: "tabular-nums", flexShrink: 0, whiteSpace: "nowrap" }}>
-                                            {currentIdx + 1}/{maxCandleIdx + 1}
-                                        </span>
-                                    </div>
-
-                                    <div
-                                        style={{
-                                            display: "grid",
-                                            gridTemplateColumns: `repeat(${activeRegime.candles.length}, minmax(0, 1fr))`,
-                                            gap: 3,
-                                        }}
-                                        aria-label="Linha do tempo do pregão ilustrativo"
-                                    >
-                                        {activeRegime.candles.map((cd, idx) => {
-                                            const active = idx <= currentIdx;
-                                            const barTone = cd.pin ? cd.pinTone : active ? "#38bdf8" : "#1b212e";
-                                            return (
-                                                <button
-                                                    key={cd.time}
-                                                    type="button"
-                                                    onClick={() => {
-                                                        setSimPlaying(false);
-                                                        setSimProgress(idx);
-                                                    }}
-                                                    title={cd.pin ? `${cd.time} BRT · Sinal #${cd.pin}` : `${cd.time} BRT`}
-                                                    aria-label={`Ir para barra ${cd.time}${cd.pin ? ` (Sinal #${cd.pin})` : ""}`}
-                                                    style={{
-                                                        height: cd.pin ? 7 : 4,
-                                                        alignSelf: "center",
-                                                        borderRadius: 2,
-                                                        border: "none",
-                                                        padding: 0,
-                                                        background: barTone,
-                                                        opacity: active ? 1 : 0.45,
-                                                        cursor: "pointer",
-                                                    }}
-                                                />
-                                            );
-                                        })}
-                                    </div>
-                                </div>
-
-                                <div className="mw-anatomy-controls" style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
-                                    <button
-                                        type="button"
-                                        data-testid="anatomy-sim-toggle"
-                                        onClick={() => setSimPlaying((p) => !p)}
-                                        className="mw-p-btn-secondary"
-                                        style={{ height: 30, padding: "0 11px", fontFamily: FONT_MONO, fontSize: 12 }}
-                                    >
-                                        {simPlaying ? "Pausar" : "Simular"}
-                                    </button>
-                                    <button
-                                        type="button"
-                                        data-testid="anatomy-sim-replay"
-                                        onClick={handleReplayAnatomy}
-                                        className="mw-p-btn-secondary"
-                                        style={{ height: 30, padding: "0 11px", fontFamily: FONT_MONO, fontSize: 12 }}
-                                    >
-                                        Reiniciar
-                                    </button>
-                                </div>
-                            </div>
-                        </div>
-
-                        {view === "gex-regimes" && (
-                        <div
-                            className="mw-anatomy-editorial"
-                            style={{
-                                background: "#0e1118",
-                                border: "1px solid rgba(238, 240, 245, 0.08)",
-                                borderLeft: `2px solid ${activeRegime.accent}`,
-                                borderRadius: 8,
-                                padding: 20,
-                                display: "flex",
-                                flexDirection: "column",
-                                justifyContent: "space-between",
-                                gap: 16,
-                                minWidth: 0,
-                            }}
-                        >
-                            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                                <span style={{ fontFamily: FONT_MONO, fontSize: 12, color: activeRegime.accent }}>
-                                    {activeRegime.shortLabel}
-                                </span>
-                            </div>
-
-                            <div style={{ display: "flex", flexDirection: "column", gap: 16, flex: 1 }}>
-                                <div
-                                    style={{
-                                        display: "flex",
-                                        flexDirection: "column",
-                                        gap: 4,
-                                        paddingLeft: 10,
-                                        borderLeft: `2px solid ${activeTimeline.layer === 1 ? activeRegime.accent : "transparent"}`,
-                                        transition: "border-color 220ms var(--p-ease)",
-                                    }}
-                                >
-                                    <div style={{ fontSize: 13, fontWeight: 500, color: activeTimeline.layer === 1 ? "#eef0f5" : "#a3a9b8" }}>
-                                        01 · Mecânica do regime Gamma
-                                    </div>
-                                    <p style={{ margin: 0, fontSize: 13, lineHeight: 1.55, color: "#a3a9b8" }}>
-                                        {activeRegime.hedgeMechanic}
-                                    </p>
-                                </div>
-
-                                <div
-                                    style={{
-                                        borderTop: "1px solid rgba(238, 240, 245, 0.08)",
-                                        paddingTop: 16,
-                                        display: "flex",
-                                        flexDirection: "column",
-                                        gap: 4,
-                                        paddingLeft: 10,
-                                        borderLeft: `2px solid ${activeTimeline.layer === 2 ? activeRegime.accent : "transparent"}`,
-                                        transition: "border-color 220ms var(--p-ease)",
-                                    }}
-                                >
-                                    <div style={{ fontSize: 13, fontWeight: 500, color: activeTimeline.layer === 2 ? "#eef0f5" : "#a3a9b8" }}>
-                                        02 · Comportamento estatístico nas Walls
-                                    </div>
-                                    <p style={{ margin: 0, fontSize: 13, lineHeight: 1.55, color: "#a3a9b8" }}>
-                                        {activeRegime.wallBehavior}
-                                    </p>
-                                </div>
-
-                                <div
-                                    style={{
-                                        borderTop: "1px solid rgba(238, 240, 245, 0.08)",
-                                        paddingTop: 16,
-                                        display: "flex",
-                                        flexDirection: "column",
-                                        gap: 4,
-                                        paddingLeft: 10,
-                                        borderLeft: `2px solid ${activeTimeline.layer === 3 ? activeRegime.accent : "transparent"}`,
-                                        transition: "border-color 220ms var(--p-ease)",
-                                    }}
-                                >
-                                    <div style={{ fontSize: 13, fontWeight: 500, color: activeTimeline.layer === 3 ? "#eef0f5" : "#a3a9b8" }}>
-                                        03 · Divergência no Fluxo Smart Money
-                                    </div>
-                                    <p style={{ margin: 0, fontSize: 13, lineHeight: 1.55, color: "#a3a9b8" }}>
-                                        {activeRegime.flowReading}
-                                    </p>
-                                </div>
-                            </div>
-                        </div>
-                        )}
-                    </div>
-                </section>
-                )}
+                {view === "gex-regimes" && anatomySection}
 
                 {view === "" && <LearnCards />}
 
