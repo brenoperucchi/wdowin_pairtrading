@@ -2589,7 +2589,7 @@ export default function SaasWelcomePortal({
                     </a>
 
                     <nav className="mw-nav-links" aria-label="Navegação técnica">
-                        <a href={hrefForRoute(LEARN_DEFAULT_ROUTE_KEY)} className="mw-p-nav-link" aria-current={view !== "" ? "page" : undefined} data-testid="portal-nav-learn">Conheça</a>
+                        <a href={hrefForRoute(LEARN_DEFAULT_ROUTE_KEY)} className="mw-p-nav-link" aria-current={view !== "" ? "page" : undefined} data-testid="portal-nav-learn" hidden>Conheça</a>
                         <a href={`${appBasePath()}/plans`} className="mw-p-nav-link" data-testid="portal-nav-plans">Planos</a>
                     </nav>
 
@@ -2727,10 +2727,11 @@ export default function SaasWelcomePortal({
                 {/* Faixa 2: Momento #1 — Anatomia Interativa GEX + Fluxo e Divergências */}
                 {view === "gex-regimes" && anatomySection}
 
-                {view === "" && <LearnCards />}
+                {/* Cartões "Conheça": as seções agora aparecem direto na página principal; ficam ocultos (não removidos) caso volte a precisar. */}
+                {view === "" && <div hidden><LearnCards /></div>}
 
                 {/* Faixa 2.5: Resumo Acumulado — Últimos 30 Pregões */}
-                {view === "recent-sessions" && (
+                {(view === "recent-sessions" || view === "") && (
                 <section
                     id="resultados-30d"
                     ref={statsRef}
@@ -2964,7 +2965,7 @@ export default function SaasWelcomePortal({
                 )}
 
                 {/* Faixa 3: Momento #2 — Prints de Dias Reais (Destaque Assimétrico + Par) */}
-                {view === "real-days" && (
+                {(view === "real-days" || view === "") && (
                 <section id="dias-reais" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
                     <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
                         <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
@@ -3240,7 +3241,7 @@ export default function SaasWelcomePortal({
                 )}
 
                 {/* Faixa 6: Perguntas Frequentes (Accordion Único Dividido por Hairlines) */}
-                {view === "faq" && (
+                {(view === "faq" || view === "") && (
                 <section id="faq" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
                     <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                         <h2 style={{ margin: 0, fontSize: 22, fontWeight: 500, color: "#eef0f5", letterSpacing: "-0.015em" }}>
