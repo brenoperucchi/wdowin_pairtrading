@@ -7,7 +7,7 @@ import {
     formatPtsLabel,
     formatSessionDateBr,
 } from "../../utils/instagramSignalMetrics";
-import { captionBody, finalCaption } from "../../utils/marketingCaption";
+import { captionBody, finalCaption, placeClosing } from "../../utils/marketingCaption";
 import {
     CARD_DIMENSIONS,
     DEFAULT_CARD_PREFS,
@@ -448,7 +448,7 @@ function CardPanel({ asset, etapa1, prefs, onSave, disabled, posts, appState, ru
             const res = BRIDGE_BASE ? await fetch(`${BRIDGE_BASE}/suggest`, payload) : await authFetch(`${API}/caption`, payload);
             const data = await res.json().catch(() => ({}));
             if (!res.ok || !data.variant_b) throw new Error(data.detail || `HTTP ${res.status}`);
-            setTones((prev) => ({ ...prev, [tone]: { state: "ready", text: finalCaption(data.variant_b, "end_of_day", asset) } }));
+            setTones((prev) => ({ ...prev, [tone]: { state: "ready", text: finalCaption(placeClosing(data.variant_b, data.closing), "end_of_day", asset) } }));
         } catch (err) {
             const offline = err instanceof TypeError;
             setTones((prev) => ({ ...prev, [tone]: { state: "error", text: offline ? T.bridgeDown : String(err?.message || err) } }));

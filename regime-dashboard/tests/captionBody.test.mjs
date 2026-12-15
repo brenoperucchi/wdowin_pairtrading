@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { captionBody, finalCaption, DISCLAIMER } from "../src/utils/marketingCaption.js";
+import { captionBody, finalCaption, placeClosing, DISCLAIMER } from "../src/utils/marketingCaption.js";
 
 const RAW = "Magic Walls — Resumo do pregão · Mini-Índice (WIN) (Qui, 26/11/2026)\n\n• #1 · 11:35 · X Venda (175.105) → +1.325 pts\n\nTotal: 1 sinais.";
 
@@ -26,4 +26,21 @@ test("captionBody tira o aviso com emoji do painel e aceita texto sem aviso", ()
 test("legenda de outro tipo (manhã) também volta ao corpo", () => {
     const full = finalCaption("Walls de hoje no WIN.", "morning", "WIN");
     assert.equal(captionBody(full), "Walls de hoje no WIN.");
+});
+
+const STUDY = "Estudo quantitativo de caráter estritamente educacional. Não constitui recomendação de investimento.";
+const CLOSE = "Abra o painel e veja cada sinal. 👀";
+
+test("placeClosing põe o fechamento antes do aviso 'Estudo quantitativo'", () => {
+    const b = `Gancho.\n\nResumo\n@magicwallsb3\n\n${STUDY}`;
+    const out = placeClosing(`${b}\n\n${CLOSE}`, CLOSE);
+    assert.equal(out, `Gancho.\n\nResumo\n@magicwallsb3\n\n${CLOSE}\n\n${STUDY}`);
+});
+
+test("placeClosing não mexe quando não há aviso no texto ou o fechamento não está no fim", () => {
+    const semAviso = `Gancho.\n\nResumo\n\n${CLOSE}`;
+    assert.equal(placeClosing(semAviso, CLOSE), semAviso);
+    const outro = `Gancho.\n\n${STUDY}\n\nOutro final`;
+    assert.equal(placeClosing(outro, CLOSE), outro);
+    assert.equal(placeClosing(outro, ""), outro);
 });

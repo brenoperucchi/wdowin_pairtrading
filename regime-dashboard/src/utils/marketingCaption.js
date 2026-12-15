@@ -31,3 +31,20 @@ export function captionBody(caption) {
         .filter((i) => i >= 0);
     return (cuts.length ? text.slice(0, Math.min(...cuts)) : text).trim();
 }
+
+const STUDY_NOTICE_START = "Estudo quantitativo de caráter";
+
+/**
+ * Posição do fechamento da IA: o servidor o cola no fim do texto, mas ali o corpo ainda traz o aviso
+ * "Estudo quantitativo…" do painel e o convite ficaria no meio dos avisos legais. Aqui ele passa a vir
+ * logo antes desse aviso (depois do resumo e da divulgação). Sem o aviso no texto, fica onde está.
+ */
+export function placeClosing(variantB, closing) {
+    const text = String(variantB || "");
+    const tail = String(closing || "").trim();
+    if (!tail || !text.endsWith(tail)) return text;
+    const rest = text.slice(0, text.length - tail.length).trimEnd();
+    const at = rest.indexOf(STUDY_NOTICE_START);
+    if (at < 0) return text;
+    return `${rest.slice(0, at).trimEnd()}\n\n${tail}\n\n${rest.slice(at)}`;
+}
