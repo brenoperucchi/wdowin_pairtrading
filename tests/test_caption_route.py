@@ -151,6 +151,52 @@ class CaptionRouteTests(MarketingBase):
         self.assertEqual(r.json()["notices"], r.json()["notice_defaults"])
 
 
+class InstagramSettingsTests(MarketingBase):
+    URL = "/api/v1/admin/marketing/instagram"
+    TOKEN = "EAAtesteDoTokenInstagram" + "x" * 30 + "FIM1"
+
+    def test_sem_login_admin_recusa(self):
+        self.assertIn(self.client.get(self.URL).status_code, (401, 403))
+        pro = self._login("pro3@test.local", "pro")
+        self.assertEqual(self.client.get(self.URL, headers=pro).status_code, 403)
+        self.assertEqual(self.client.put(self.URL, json={"token": self.TOKEN}, headers=pro).status_code, 403)
+
+    def test_salva_cifrado_nunca_devolve_o_token_e_o_canal_passa_a_usar(self):
+        antes = self.client.get(self.URL, headers=self.hdr).json()
+        self.assertFalse(antes["token"]["configured"])
+        r = self.client.put(self.URL, json={"token": self.TOKEN, "user_id": "17841422373577562"}, headers=self.hdr)
+        self.assertEqual(r.status_code, 200, r.text)
+        data = r.json()
+        self.assertTrue(data["token"]["configured"])
+        self.assertEqual(data["token"]["source"], "painel")
+        self.assertEqual(data["token"]["last4"], "FIM1")
+        self.assertEqual(data["user_id"]["value"], "17841422373577562")
+        self.assertNotIn(self.TOKEN, r.text)
+        self.assertNotIn(self.TOKEN, self.client.get(self.URL, headers=self.hdr).text)
+        # no banco fica cifrado
+        stored = self.app.state.db.get_billing_settings()["meta_ig_token"]
+        self.assertTrue(stored["is_secret"])
+        self.assertNotIn(self.TOKEN, stored["value"])
+        # o canal do Instagram passa a estar configurado
+        st = self.client.get("/api/v1/admin/marketing/status", headers=self.hdr).json()
+        self.assertTrue(st["channels"]["instagram"]["configured"])
+        # o evento de auditoria não leva o valor
+        ev = str(self.client.get("/api/v1/admin/marketing/posts", headers=self.hdr).json())
+        self.assertNotIn(self.TOKEN, ev)
+
+    def test_valores_invalidos_sao_recusados(self):
+        for body in ({"token": "curto"}, {"token": "a b " + "x" * 50}, {"user_id": "abc"}, {}):
+            r = self.client.put(self.URL, json=body, headers=self.hdr)
+            self.assertEqual(r.status_code, 422, body)
+
+    def test_remover_volta_ao_ambiente(self):
+        self.client.put(self.URL, json={"token": self.TOKEN}, headers=self.hdr)
+        r = self.client.delete(self.URL + "/token", headers=self.hdr)
+        self.assertEqual(r.status_code, 200)
+        self.assertFalse(r.json()["token"]["configured"])
+        self.assertEqual(self.client.delete(self.URL + "/outro", headers=self.hdr).status_code, 404)
+
+
 if __name__ == "__main__":
     unittest.main()
 

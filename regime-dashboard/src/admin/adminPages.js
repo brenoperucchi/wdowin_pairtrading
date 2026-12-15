@@ -22,6 +22,7 @@ export const ADMIN_PAGES = [
     { key: "payments", label: "Visão geral", route: "adminPayments", group: "Pagamentos" },
     { key: "plans", label: "Planos", route: "adminPlans", group: "Pagamentos" },
     { key: "paymentsAsaas", label: "Asaas", route: "adminPaymentsAsaas", group: "Pagamentos" },
+    { key: "settingsInstagram", label: "Instagram", route: "adminSettingsInstagram", group: "Configurações" },
 ];
 
 /** Seções da área administrativa (tudo menos os gráficos): os itens do sidebar. */

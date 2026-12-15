@@ -36,6 +36,11 @@ SECRET_KEYS = ("asaas_api_key", "asaas_webhook_token")
 PUBLIC_KEYS = ("app_base_url", "plans_json", "trial_days")
 TRIAL_DAYS_MIN, TRIAL_DAYS_MAX = 1, 30
 ALL_KEYS = SECRET_KEYS + PUBLIC_KEYS
+# Instagram (Marketing > Configurações > Instagram): ficam na mesma tabela e com a mesma cifra, mas fora da tela da Asaas.
+IG_SECRET_KEYS = ("meta_ig_token",)
+IG_PUBLIC_KEYS = ("meta_ig_user_id",)
+IG_KEYS = IG_SECRET_KEYS + IG_PUBLIC_KEYS
+_IG_TOKEN_RE = re.compile(r"^[A-Za-z0-9_\-.]{40,800}$")
 
 _CACHE_SEC = 3.0
 _API_KEY_RE = re.compile(r"^\$aact_[A-Za-z0-9_\-:=.$]{20,}$")
@@ -131,6 +136,8 @@ class BillingSettings:
             "app_base_url": getattr(c, "app_base_url", ""),
             "plans_json": getattr(c, "plans_json", ""),
             "trial_days": str(getattr(c, "trial_days", "") or ""),
+            "meta_ig_token": os.environ.get("MW_META_IG_TOKEN", "").strip(),
+            "meta_ig_user_id": os.environ.get("MW_META_IG_USER_ID", "").strip(),
         }.get(key, "") or ""
 
     def _panel_value(self, key: str) -> str:
@@ -215,6 +222,12 @@ class BillingSettings:
             if not re.fullmatch(r"\d{1,3}", v) or not (TRIAL_DAYS_MIN <= int(v) <= TRIAL_DAYS_MAX):
                 raise SettingsError(f"O teste grátis precisa ter de {TRIAL_DAYS_MIN} a {TRIAL_DAYS_MAX} dias.")
             v = str(int(v))
+        elif key == "meta_ig_token":
+            if not _IG_TOKEN_RE.match(v):
+                raise SettingsError("O token do Instagram não pode ter espaços nem quebras de linha e precisa estar completo (copie de novo).")
+        elif key == "meta_ig_user_id":
+            if not re.fullmatch(r"\d{5,25}", v):
+                raise SettingsError("O ID da conta do Instagram tem só números (ex.: 17841422373577562).")
         else:
             raise SettingsError("Campo desconhecido.")
         return v
@@ -319,18 +332,27 @@ class BillingSettings:
 
     def save(self, key: str, value: str, actor: str) -> None:
         clean = self.validate(key, value)
-        secret = key in SECRET_KEYS
+        secret = key in SECRET_KEYS or key in IG_SECRET_KEYS
         stored = self._fernet.encrypt(clean.encode("utf-8")).decode("utf-8") if secret else clean
         self._db.put_billing_setting(key, stored, secret, actor)
         self._db.add_billing_settings_audit(key, "alterada", actor, f"final {last4(clean)}" if secret else "")
         self.invalidate()
 
     def clear(self, key: str, actor: str) -> None:
-        if key not in ALL_KEYS:
+        if key not in ALL_KEYS and key not in IG_KEYS:
             raise SettingsError("Campo desconhecido.")
         self._db.delete_billing_setting(key)
         self._db.add_billing_settings_audit(key, "removida", actor, "volta a valer o ambiente do servidor")
         self.invalidate()
+
+    def instagram_view(self) -> dict[str, Any]:
+        """Instagram para a tela de configurações: o token nunca volta, só se existe, de onde vem e os 4 últimos caracteres."""
+        token = self.get("meta_ig_token")
+        return {
+            "token": {"configured": bool(token), "source": self.source("meta_ig_token"), "last4": last4(token)},
+            "user_id": {"configured": bool(self.get("meta_ig_user_id")), "source": self.source("meta_ig_user_id"), "value": self.get("meta_ig_user_id")},
+            "unreadable": [k for k in IG_KEYS if k in self.decrypt_errors],
+        }
 
     # ── visão para o painel ────────────────────────────────────────────────────
 

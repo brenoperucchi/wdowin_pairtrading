@@ -57,6 +57,11 @@ class SwitchBody(BaseModel):
     enabled: bool
 
 
+class InstagramSettingsBody(BaseModel):
+    token: Optional[str] = None
+    user_id: Optional[str] = None
+
+
 def _now_iso() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
@@ -88,6 +93,7 @@ def register_marketing(
     *,
     store: Optional[MarketingStore] = None,
     channel_factory: Optional[Callable[[], dict]] = None,
+    settings: Any = None,   # BillingSettings: token e ID do Instagram salvos no painel valem mais que o ambiente
     runner: Optional[Callable[[Callable[[], None]], None]] = None,
 ) -> MarketingStore:
     runner = runner or _default_runner  # resolvido na hora do registro (permite trocar o executor nos testes)
@@ -99,10 +105,12 @@ def register_marketing(
     def _channels() -> dict:
         if channel_factory is not None:
             return channel_factory()
+        ig_id = settings.get("meta_ig_user_id") if settings is not None else os.environ.get("MW_META_IG_USER_ID", "")
+        ig_token = settings.get("meta_ig_token") if settings is not None else os.environ.get("MW_META_IG_TOKEN", "")
         return {
             "instagram": InstagramChannel(
-                os.environ.get("MW_META_IG_USER_ID", ""),
-                os.environ.get("MW_META_IG_TOKEN", ""),
+                ig_id,
+                ig_token,
                 os.environ.get("MW_META_GRAPH_VERSION", "v26.0"),
             )
         }
@@ -177,6 +185,42 @@ def register_marketing(
         store.set_switch("enabled", "1" if body.enabled else "0")
         store.add_event("-", _actor(user), "switch", {"enabled": body.enabled})
         return {"ok": True, "enabled": body.enabled}
+
+    @router.get("/instagram")
+    def instagram_settings(_user: dict = Depends(auth_admin)):
+        if settings is None:
+            _problem(404, "SETTINGS_UNAVAILABLE", "Configuração pelo painel indisponível.")
+        return {"ok": True, **settings.instagram_view()}
+
+    @router.put("/instagram")
+    def instagram_settings_save(body: InstagramSettingsBody, user: dict = Depends(human_admin)):
+        if settings is None:
+            _problem(404, "SETTINGS_UNAVAILABLE", "Configuração pelo painel indisponível.")
+        from cloud_saas.billing.settings import SettingsError
+        changed = []
+        try:
+            for field, key in (("user_id", "meta_ig_user_id"), ("token", "meta_ig_token")):
+                raw = getattr(body, field)
+                if raw is not None and raw.strip():
+                    settings.save(key, raw, _actor(user))
+                    changed.append(field)
+        except SettingsError as exc:
+            _problem(422, "INSTAGRAM_SETTINGS_INVALID", str(exc))
+        if not changed:
+            _problem(422, "NOTHING_TO_SAVE", "Preencha o token ou o ID da conta.")
+        store.add_event("-", _actor(user), "instagram_settings", {"fields": changed})   # nunca o valor
+        return {"ok": True, **settings.instagram_view()}
+
+    @router.delete("/instagram/{field}")
+    def instagram_settings_clear(field: str, user: dict = Depends(human_admin)):
+        if settings is None:
+            _problem(404, "SETTINGS_UNAVAILABLE", "Configuração pelo painel indisponível.")
+        key = {"token": "meta_ig_token", "user_id": "meta_ig_user_id"}.get(field)
+        if key is None:
+            _problem(404, "UNKNOWN_FIELD", "Campo desconhecido.")
+        settings.clear(key, _actor(user))
+        store.add_event("-", _actor(user), "instagram_settings_clear", {"field": field})
+        return {"ok": True, **settings.instagram_view()}
 
     @router.get("/channels/{channel}/check")
     def check_channel(channel: str, _user: dict = Depends(human_admin)):

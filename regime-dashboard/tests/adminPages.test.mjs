@@ -5,8 +5,8 @@ import { ROUTE_PATHS } from "../src/routes.js";
 
 test("administrador vê Gráficos, Logins, Marketing (Publicações e Criar) e Pagamentos, nessa ordem", () => {
     const pages = visibleAdminPages({ saasEnabled: true, user: { plan: "admin" } });
-    assert.deepEqual(pages.map((p) => p.key), ["charts", "users", "performance", "marketing", "marketingPreview", "marketingCreate", "marketingTexts", "payments", "plans", "paymentsAsaas"]);
-    assert.deepEqual(ADMIN_SECTIONS.map((p) => p.key), ["users", "performance", "marketing", "marketingPreview", "marketingCreate", "marketingTexts", "payments", "plans", "paymentsAsaas"]);
+    assert.deepEqual(pages.map((p) => p.key), ["charts", "users", "performance", "marketing", "marketingPreview", "marketingCreate", "marketingTexts", "payments", "plans", "paymentsAsaas", "settingsInstagram"]);
+    assert.deepEqual(ADMIN_SECTIONS.map((p) => p.key), ["users", "performance", "marketing", "marketingPreview", "marketingCreate", "marketingTexts", "payments", "plans", "paymentsAsaas", "settingsInstagram"]);
 });
 
 test("usuário comum, sem login ou plano vazio não vê nenhuma página administrativa", () => {
@@ -71,8 +71,8 @@ test('o item "Administração" da barra fica ativo em /admin e em qualquer tela 
 
 test("Marketing e Pagamentos são grupos; os demais itens não têm grupo", () => {
     const groups = Object.fromEntries(ADMIN_PAGES.map((p) => [p.key, p.group || ""]));
-    assert.deepEqual(groups, { charts: "", users: "", performance: "", marketing: "Marketing", marketingPreview: "Marketing", marketingCreate: "Marketing", marketingTexts: "Marketing", payments: "Pagamentos", plans: "Pagamentos", paymentsAsaas: "Pagamentos" });
+    assert.deepEqual(groups, { charts: "", users: "", performance: "", marketing: "Marketing", marketingPreview: "Marketing", marketingCreate: "Marketing", marketingTexts: "Marketing", payments: "Pagamentos", plans: "Pagamentos", paymentsAsaas: "Pagamentos", settingsInstagram: "Configurações" });
     // Itens do mesmo grupo ficam juntos (o sidebar abre o rótulo quando o grupo muda).
     const seq = ADMIN_SECTIONS.map((p) => p.group || "");
-    assert.equal(seq.join("|"), ["", "", "Marketing", "Marketing", "Marketing", "Marketing", "Pagamentos", "Pagamentos", "Pagamentos"].join("|"));
+    assert.equal(seq.join("|"), ["", "", "Marketing", "Marketing", "Marketing", "Marketing", "Pagamentos", "Pagamentos", "Pagamentos", "Configurações"].join("|"));
 });

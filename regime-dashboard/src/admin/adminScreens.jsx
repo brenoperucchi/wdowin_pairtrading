@@ -8,6 +8,7 @@ import AdminPublications from "./AdminPublications.jsx";
 import AdminPreview from "./AdminPreview.jsx";
 import AdminPerformance from "./AdminPerformance.jsx";
 import AdminCaptionTexts from "./AdminCaptionTexts.jsx";
+import AdminInstagramSettings from "./AdminInstagramSettings.jsx";
 
 // Componente de cada tela de ADMIN_PAGES (por key). "charts" é o painel raiz e não entra aqui.
 // "home" é a raiz da área administrativa (/admin), que não é item da barra.
@@ -22,4 +23,5 @@ export const ADMIN_SCREENS = {
     payments: AdminPayments,
     plans: AdminPlans,
     paymentsAsaas: AdminAsaas,
+    settingsInstagram: AdminInstagramSettings,
 };

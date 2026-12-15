@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { adminCall } from "./adminApi";
 import { formatDateTime } from "./paymentsLogic";
+import { captionBody, configureNotices, finalCaption, placeClosing } from "../utils/marketingCaption";
 
 // Marketing > Textos da legenda (somente plano admin). Caminho /admin/marketing/texts.
 // Aqui se edita o que é texto: os avisos que entram no fim de toda legenda e o estilo de cada tom da IA.
@@ -26,7 +27,9 @@ const TEXT = {
     edited: "editado",
     loading: "Carregando…",
     test: "Testar com os textos salvos",
-    testHint: "Cole uma legenda original, escolha o tom e veja o gancho e o fechamento que a IA escreve. Salve antes para testar o que mudou.",
+    testHint: "Cole a legenda original do dia, escolha o tom e veja a legenda completa como ela sai na publicação: gancho, resumo, fechamento, avisos e hashtags. Salve antes para testar o que mudou.",
+    testFull: "Legenda completa",
+    testParts: "Escrito pela IA",
     testBody: "Legenda original",
     testGo: "Gerar",
     testing: "Gerando…",
@@ -36,7 +39,22 @@ const TEXT = {
     mustKeep: "Este aviso precisa conter a frase: ",
 };
 
-const SAMPLE = "Magic Walls — Resumo do pregão · Mini-Índice (WIN) (Seg, 14/12/2026)\n\n• C1 · 11:15 · XW Compra (164.185) → maior movimento a favor (hipotético) +585 pts\n• V2 · 11:50 · W Venda (164.455) → Stop -330 pts (164.785 às 12:00)\n• C3 · 15:00 · X Compra (163.580) → maior movimento a favor (hipotético) +670 pts [maior do dia]\n\nTotal: 3 sinais (2 andaram ≥150 pts a favor · 1 stop (-330 pts)) · Soma a favor, hipotética: +925 pts";
+const SAMPLE = [
+    "Magic Walls — Resumo do pregão · Mini-Índice (WIN) (Seg, 14/12/2026)",
+    "",
+    "• C1 · 11:15 · XW Compra (164.185) → maior movimento a favor (hipotético) +585 pts",
+    "• V2 · 11:50 · W Venda (164.455) → Stop -330 pts (164.785 às 12:00)",
+    "• C3 · 15:00 · X Compra (163.580) → maior movimento a favor (hipotético) +670 pts [maior do dia]",
+    "",
+    "Maior movimento a favor (hipotético): +670 pts (C3 às 15:00)",
+    "Total: 3 sinais (2 andaram ≥150 pts a favor · 1 stop (-330 pts)) · Soma a favor, hipotética (soma dos maiores movimentos, não é resultado de conta): +925 pts",
+    "Critério: stop atrás do extremo do pivô (+15 pts, mínimo 100 pts da entrada) · proteção após +150 pts a favor.",
+    "",
+    "Terminal GEX + Fluxo Smart Money: www.magicwalls.com.br",
+    "@magicwallsb3",
+    "",
+    "Estudo quantitativo de caráter estritamente educacional. Não constitui recomendação de investimento.",
+].join("\n");
 
 const card = { background: "var(--mw-card)", border: "1px solid var(--mw-hairline)", borderRadius: 10, padding: 14, display: "grid", gap: 10 };
 const area = { width: "100%", boxSizing: "border-box", padding: "8px 10px", borderRadius: 6, border: "1px solid var(--mw-hairline-strong)", background: "var(--mw-bg)", color: "var(--mw-text-1)", fontSize: 13, fontFamily: "inherit", resize: "vertical" };
@@ -76,8 +94,10 @@ export default function AdminCaptionTexts() {
     const runTest = async () => {
         setTestBusy(true); setTestOut(null); setError("");
         try {
-            const res = await adminCall("/marketing/caption", { method: "POST", body: JSON.stringify({ body: testBody, asset: "WIN", tone: testTone }) });
-            setTestOut(res);
+            // mesmo caminho do Estúdio: o corpo vai sem os avisos fixos e a legenda final é montada aqui, com os avisos salvos
+            const res = await adminCall("/marketing/caption", { method: "POST", body: JSON.stringify({ body: captionBody(testBody), asset: "WIN", tone: testTone }) });
+            configureNotices(data.notices);
+            setTestOut({ ...res, full: finalCaption(placeClosing(res.variant_b, res.closing), "end_of_day", "WIN") });
         } catch (e) { setError(String(e.message || e)); } finally { setTestBusy(false); }
     };
 
@@ -148,9 +168,14 @@ export default function AdminCaptionTexts() {
                                 <button type="button" className="mw-btn mw-btn-primary" disabled={testBusy || !testBody.trim()} onClick={runTest} data-testid="texts-test-go">{testBusy ? TEXT.testing : TEXT.testGo}</button>
                             </div>
                             {testOut && (
-                                <div data-testid="texts-test-out" style={{ display: "grid", gap: 6, fontSize: 13 }}>
+                                <div data-testid="texts-test-out" style={{ display: "grid", gap: 8, fontSize: 13 }}>
+                                    <div style={small}>{TEXT.testParts}:</div>
                                     <div><strong>{TEXT.hook}:</strong> {testOut.hook}</div>
                                     <div><strong>{TEXT.closing}:</strong> {testOut.closing}</div>
+                                    <label style={{ display: "grid", gap: 4 }}>
+                                        <span style={{ fontSize: 13, fontWeight: 600 }}>{TEXT.testFull}</span>
+                                        <textarea style={area} rows={22} readOnly value={testOut.full} data-testid="texts-test-full" />
+                                    </label>
                                 </div>
                             )}
                         </section>
