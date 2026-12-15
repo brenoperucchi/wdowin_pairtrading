@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import OptionsMontageSimulator from "./OptionsMontageSimulator";
 
 const QUICK_SYMBOLS = ["PETR4", "VALE3", "BOVA11", "BBAS3", "BBDC4", "ITUB4", "B3SA3", "MGLU3", "ABEV3", "CSAN3"];
 const PAPER_STORAGE_KEY = "mw_options_radar_paper_v1";
@@ -318,7 +319,8 @@ function formatOrderTicket(setupObj, symbol, expiry, sizing) {
     const legsTxt = (setupObj.legs || [])
         .map((l) => `  ${l.action === "BUY" ? "COMPRA" : "VENDA"} ${fmtInt(sizing.lot)} ${l.ticker} (${l.type} K=${fmtBrl(l.strike)}) @ R$ ${fmtBrl(l.price)}`)
         .join("\n");
-    const tpTxt = setupObj.tp_target_debit ? `R$ ${fmtBrl(setupObj.tp_target_debit)}/op (TP 50%)` : "—";
+    const tpLbl = setupObj.id === "BT_BULL_CALL_OTM_15_35DU" ? "TP +100%" : "TP 50%";
+    const tpTxt = setupObj.tp_target_debit ? `R$ ${fmtBrl(setupObj.tp_target_debit)}/op (${tpLbl})` : "—";
     const slTxt = setupObj.sl_target_debit ? ` | Stop: R$ ${fmtBrl(setupObj.sl_target_debit)}/op (-50%)` : "";
     return [
         `[${setupObj.short_label || setupObj.name}] ${symbol} · Venc. ${fmtDateBr(expiry)} (${setupObj.bdays ?? "—"} du)`,
@@ -466,7 +468,12 @@ function StrategyPayoffCanvas({ strategy, spot }) {
     );
 }
 
-export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
+export default function OptionsStrategyRadarPanel({
+    apiBase = "",
+    authFetch,
+    simpleMode = true,
+    onChangeSimpleMode,
+}) {
     const fetcher = authFetch || fetch;
 
     const [symbol, setSymbol] = useState("PETR4");
@@ -477,6 +484,25 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
     const [definedRiskOnly, setDefinedRiskOnly] = useState(false);
     const [fitFilter, setFitFilter] = useState("ALL"); // ALL | ACTIONABLE
     const [showScreener, setShowScreener] = useState(true);
+    const [showGuide, setShowGuide] = useState(false);
+    const [showBankrollCfg, setShowBankrollCfg] = useState(false);
+    const [showFullScreener, setShowFullScreener] = useState(false);
+    const [showTechDetails, setShowTechDetails] = useState(false);
+    const [showAllStrategies, setShowAllStrategies] = useState(false);
+
+    const oppsSectionRef = useRef(null);
+    const journalSectionRef = useRef(null);
+    const strategiesSectionRef = useRef(null);
+    const [simSelectionKey, setSimSelectionKey] = useState("");
+    const [simModalOpen, setSimModalOpen] = useState(false);
+    const [simOverrideCtx, setSimOverrideCtx] = useState(null);
+    const scrollToSection = (ref) => {
+        try {
+            ref?.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+        } catch {
+            // ignore scroll errors
+        }
+    };
 
     const [data, setData] = useState(null);
     const [loading, setLoading] = useState(true);
@@ -986,7 +1012,7 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
         return list.filter((op) => op.id !== "BT_LONG_STRADDLE_35DU");
     }, [screener, cockpitCfg.includeStraddle]);
 
-    const visibleStrategies = useMemo(() => {
+    const allFilteredStrategies = useMemo(() => {
         if (!data?.strategies) return [];
         return data.strategies.filter((s) => {
             if (definedRiskOnly && !s.defined_risk) return false;
@@ -995,13 +1021,13 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
         });
     }, [data, definedRiskOnly, fitFilter]);
 
-    const maxOiBar = useMemo(() => {
-        if (!data?.oi_view?.length) return 1;
-        return Math.max(
-            1,
-            ...data.oi_view.map((r) => Math.max(r.ce_oi || 0, r.pe_oi || 0))
-        );
-    }, [data]);
+    const visibleStrategies = useMemo(() => {
+        if (!simpleMode || showAllStrategies || fitFilter === "ACTIONABLE") {
+            return allFilteredStrategies;
+        }
+        const actionable = allFilteredStrategies.filter((s) => s.fit === "recommended" || s.fit === "viable");
+        return actionable.length > 0 ? actionable : allFilteredStrategies.slice(0, 4);
+    }, [allFilteredStrategies, simpleMode, showAllStrategies, fitFilter]);
 
     const priceLookup = useMemo(() => {
         const m = new Map();
@@ -1014,6 +1040,61 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
         return m;
     }, [data]);
 
+    const journalOverview = useMemo(() => {
+        let withBook = 0;
+        let totalLiq = 0;
+        let withMid = 0;
+        let totalMid = 0;
+        let totalEntryBrl = 0;
+        let alerts = 0;
+        const byMode = {
+            REAL: { count: 0, liq: 0, mid: 0, withBook: 0, withMid: 0 },
+            PAPER: { count: 0, liq: 0, mid: 0, withBook: 0, withMid: 0 },
+            AUTO_RADAR: { count: 0, liq: 0, mid: 0, withBook: 0, withMid: 0 },
+        };
+        mergedOpenTrades.forEach((pt) => {
+            const mtm = computeConservativeMtm(pt, liveQuotes, priceLookup, data);
+            const modeKey = byMode[pt.mode] ? pt.mode : "PAPER";
+            byMode[modeKey].count += 1;
+            totalEntryBrl += Math.abs(Number(pt.netEntry || 0)) * Number(pt.lot || 0);
+            if (mtm.pnlLiqBrl !== null && mtm.pnlLiqBrl !== undefined) {
+                withBook += 1;
+                totalLiq += Number(mtm.pnlLiqBrl);
+                byMode[modeKey].withBook += 1;
+                byMode[modeKey].liq += Number(mtm.pnlLiqBrl);
+            }
+            if (mtm.pnlMidBrl !== null && mtm.pnlMidBrl !== undefined) {
+                withMid += 1;
+                totalMid += Number(mtm.pnlMidBrl);
+                byMode[modeKey].withMid += 1;
+                byMode[modeKey].mid += Number(mtm.pnlMidBrl);
+            }
+            const hitTp = mtm.liqUnit !== null && pt.tpTargetDebit && mtm.liqUnit >= pt.tpTargetDebit;
+            const hitSl = mtm.liqUnit !== null && pt.slTargetDebit && mtm.liqUnit <= pt.slTargetDebit;
+            const hitDeadline = pt.exitDeadlineDate && getTodayBrtIso() >= pt.exitDeadlineDate;
+            if (hitTp || hitSl || hitDeadline) alerts += 1;
+        });
+        return {
+            openCount: mergedOpenTrades.length,
+            closedCount: mergedClosedTrades.length,
+            withBook,
+            totalLiq: Number(totalLiq.toFixed(2)),
+            withMid,
+            totalMid: Number(totalMid.toFixed(2)),
+            totalEntryBrl: Number(totalEntryBrl.toFixed(2)),
+            alerts,
+            byMode,
+        };
+    }, [mergedOpenTrades, mergedClosedTrades, liveQuotes, priceLookup, data]);
+
+    const maxOiBar = useMemo(() => {
+        if (!data?.oi_view?.length) return 1;
+        return Math.max(
+            1,
+            ...data.oi_view.map((r) => Math.max(r.ce_oi || 0, r.pe_oi || 0))
+        );
+    }, [data]);
+
     const visibleJournalOpen = useMemo(() => {
         if (journalFilter === "ALL") return mergedOpenTrades;
         return mergedOpenTrades.filter((p) => (p.mode || "PAPER") === journalFilter);
@@ -1024,25 +1105,231 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
         return mergedClosedTrades.filter((p) => (p.mode || "PAPER") === journalFilter);
     }, [mergedClosedTrades, journalFilter]);
 
+    const visibleOpenSummary = useMemo(() => {
+        let withBook = 0;
+        let totalLiq = 0;
+        let withMid = 0;
+        let totalMid = 0;
+        let entryBrl = 0;
+        visibleJournalOpen.forEach((pt) => {
+            const mtm = computeConservativeMtm(pt, liveQuotes, priceLookup, data);
+            entryBrl += Math.abs(Number(pt.netEntry || 0)) * Number(pt.lot || 0);
+            if (mtm.pnlLiqBrl !== null && mtm.pnlLiqBrl !== undefined) {
+                withBook += 1;
+                totalLiq += Number(mtm.pnlLiqBrl);
+            }
+            if (mtm.pnlMidBrl !== null && mtm.pnlMidBrl !== undefined) {
+                withMid += 1;
+                totalMid += Number(mtm.pnlMidBrl);
+            }
+        });
+        return {
+            count: visibleJournalOpen.length,
+            withBook,
+            totalLiq: Number(totalLiq.toFixed(2)),
+            withMid,
+            totalMid: Number(totalMid.toFixed(2)),
+            entryBrl: Number(entryBrl.toFixed(2)),
+        };
+    }, [visibleJournalOpen, liveQuotes, priceLookup, data]);
+
     const viewStyle = VIEW_META[data?.view] || VIEW_META.neutral;
     const srcStyle = sourceBadge(data?.data_source);
     const gaugeLeftPct = data ? Math.max(4, Math.min(96, ((Number(data.dir_norm || 0) + 1) / 2) * 100)) : 50;
     const safeLot = Math.max(1, Number(lot) || 100);
     const todayIso = getTodayBrtIso();
 
+    const effectiveFullScreener = !simpleMode ? showScreener : showFullScreener;
+    const effectiveShowTech = !simpleMode || showTechDetails;
+    const effectiveBankrollExpanded = !simpleMode || showBankrollCfg;
+
+    const topActiveOpp = visibleOpportunities[0] || null;
+    const topNearOpp = visibleNearOpportunities[0] || null;
+    const topDefinedStrat = useMemo(() => {
+        if (!data?.strategies?.length) return null;
+        return (
+            data.strategies.find((s) => s.defined_risk && (s.fit === "recommended" || s.fit === "viable")) ||
+            data.strategies.find((s) => s.defined_risk) ||
+            data.strategies[0]
+        );
+    }, [data]);
+
+    const simOptionsList = useMemo(() => {
+        const list = [];
+        (data?.validated_setups || []).forEach((vs) => {
+            if (!vs?.legs?.length) return;
+            list.push({
+                simKey: `VS:${vs.id}`,
+                group: "Setups Validados (4A)",
+                key: vs.id,
+                setupId: vs.id,
+                name: vs.name,
+                unit: "DEBIT",
+                net: Number(vs.debit || 0),
+                net_mid: Number(vs.net_mid ?? vs.debit ?? 0),
+                spread_cost_unit: Number(vs.spread_cost_unit || 0),
+                book_status: vs.book_status,
+                book_executable: vs.book_executable,
+                book_reason: vs.book_reason,
+                tpTargetDebit: vs.tp_target_debit,
+                slTargetDebit: vs.sl_target_debit,
+                exitDeadlineDate: vs.exit_deadline_date,
+                exitRule: vs.exit_rule,
+                legs: vs.legs,
+            });
+        });
+        (data?.strategies || []).forEach((st) => {
+            if (!st?.legs?.length) return;
+            list.push({
+                simKey: `ST:${st.key}`,
+                group: "Estratégias Ranqueadas",
+                key: st.key,
+                setupId: st.key,
+                name: st.name,
+                unit: st.unit || "DEBIT",
+                net: Number(st.net || 0),
+                net_mid: Number(st.net_mid ?? st.net ?? 0),
+                spread_cost_unit: Number(st.spread_cost_unit || 0),
+                book_status: st.book_status,
+                book_executable: st.book_executable,
+                book_reason: st.book_reason,
+                tpTargetDebit: null,
+                slTargetDebit: null,
+                exitDeadlineDate: null,
+                exitRule: null,
+                legs: st.legs,
+            });
+        });
+        return list;
+    }, [data]);
+
+    const selectedSimItem = useMemo(() => {
+        if (!simOptionsList.length) return null;
+        const found = simOptionsList.find((o) => o.simKey === simSelectionKey);
+        if (found) return found;
+        const firstActiveVs = (data?.validated_setups || []).find((v) => v.status === "ACTIVE" && v.legs?.length);
+        if (firstActiveVs) {
+            const m = simOptionsList.find((o) => o.simKey === `VS:${firstActiveVs.id}`);
+            if (m) return m;
+        }
+        if (topDefinedStrat) {
+            const m = simOptionsList.find((o) => o.simKey === `ST:${topDefinedStrat.key}`);
+            if (m) return m;
+        }
+        return simOptionsList[0];
+    }, [simOptionsList, simSelectionKey, data, topDefinedStrat]);
+
+    const handleSimulateItem = (simKey) => {
+        setSimOverrideCtx(null);
+        setSimSelectionKey(simKey);
+        setSimModalOpen(true);
+    };
+
+    const handleSimulateOpportunity = (op, suggestedLot) => {
+        if (!op) return;
+        if (op.symbol === data?.symbol && op.expiry === data?.expiry) {
+            handleSimulateItem(`VS:${op.id}`);
+            return;
+        }
+        setSimOverrideCtx({
+            symbol: op.symbol,
+            expiry: op.expiry,
+            bdays: op.bdays,
+            spot: op.spot,
+            atmIv: op.atm_iv,
+            selicRate: data?.selic_rate || 0.1475,
+            defaultLot: suggestedLot || lot,
+            item: {
+                simKey: `OP:${op.symbol}:${op.id}:${op.expiry}`,
+                group: "Oportunidade Validada (4A)",
+                key: op.id,
+                setupId: op.id,
+                name: op.name,
+                unit: "DEBIT",
+                net: Number(op.debit || 0),
+                net_mid: Number(op.net_mid ?? op.debit ?? 0),
+                spread_cost_unit: Number(op.spread_cost_unit || 0),
+                book_status: op.book_status,
+                book_executable: op.book_executable,
+                book_reason: op.book_reason,
+                tpTargetDebit: op.tp_target_debit,
+                slTargetDebit: op.sl_target_debit,
+                exitDeadlineDate: op.exit_deadline_date,
+                exitRule: op.exit_rule,
+                legs: op.legs,
+                vrp: op.vrp,
+                ivRank: op.iv_rank60,
+                dataSource: op.data_source,
+            },
+        });
+        setSimModalOpen(true);
+    };
+
+    const handleRegisterSimulated = (item, simLotVal, simNetVal) => {
+        if (!item) return;
+        const ctx = simOverrideCtx;
+        const targetSym = ctx?.symbol || data?.symbol;
+        if (!targetSym) return;
+        setSimModalOpen(false);
+        handleRegisterPosition(
+            {
+                key: item.key,
+                setupId: item.setupId,
+                symbol: targetSym,
+                expiry: ctx?.expiry || data?.expiry,
+                bdays: ctx?.bdays ?? data?.bdays,
+                spotEntry: ctx?.spot ?? data?.spot,
+                ivEntry: ctx?.atmIv ?? data?.atm_iv,
+                vrpEntry: item.vrp ?? data?.vrp,
+                ivRankEntry: item.ivRank ?? data?.iv_rank60,
+                dataSource: item.dataSource || data?.data_source,
+                bookStatus: item.book_status,
+                bookExecutable: item.book_executable,
+                bookReason: item.book_reason,
+                netMid: item.net_mid,
+                spreadCostUnit: item.spread_cost_unit,
+                name: item.name,
+                unit: item.unit,
+                net: simNetVal,
+                tpTargetDebit: item.tpTargetDebit,
+                slTargetDebit: item.slTargetDebit,
+                exitDeadlineDate: item.exitDeadlineDate,
+                exitRule: item.exitRule,
+                legs: item.legs,
+            },
+            simLotVal
+        );
+    };
+
+    const spotWallPct = useMemo(() => {
+        if (!data || !data.support || !data.resistance || data.resistance <= data.support) return 50;
+        const pct = ((Number(data.spot) - Number(data.support)) / (Number(data.resistance) - Number(data.support))) * 100;
+        return Math.max(4, Math.min(96, pct));
+    }, [data]);
+
+    const emRangeBounds = useMemo(() => {
+        if (!data || !data.spot || !data.em_pct) return null;
+        const sVal = Number(data.spot);
+        const f = Number(data.em_pct) / 100;
+        return {
+            low: sVal * (1 - f),
+            high: sVal * (1 + f),
+        };
+    }, [data]);
+
     return (
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
             {/* Barra de Controles */}
-            <section className="mw-card" style={{ padding: "12px 16px", display: "flex", flexDirection: "column", gap: 12 }}>
+            <section className="mw-card" style={{ padding: "12px 16px", display: "flex", flexDirection: "column", gap: 10 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
                     <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                         <div style={{ display: "flex", alignItems: "center", gap: 8, borderLeft: "2px solid var(--mw-accent)", paddingLeft: 10 }}>
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                                 <path d="M3 3v18h18" />
                                 <path d="m19 9-5 5-4-4-3 3" />
                             </svg>
                             <span style={{ fontSize: 14, fontWeight: 600, color: "var(--mw-text-1)" }}>
-                                Radar de Estratégias de Opções · B3
+                                Radar de Opções · B3
                             </span>
                         </div>
 
@@ -1111,7 +1398,7 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
                                 {srcStyle.label}
                             </span>
                         )}
-                        {data?.oi_date && (
+                        {!simpleMode && data?.oi_date && (
                             <span className="mw-mono" style={{ fontSize: 11, color: "var(--mw-text-3)" }}>
                                 OI B3: {fmtDateBr(data.oi_date)}
                             </span>
@@ -1142,56 +1429,116 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
                             </select>
                         </label>
 
-                        <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--mw-text-2)" }}>
-                            <span>Lote base</span>
-                            <input
-                                type="number"
-                                min={1}
-                                step={100}
-                                value={lot}
-                                onChange={(e) => setLot(Math.max(1, Number(e.target.value) || 100))}
-                                className="mw-mono"
-                                style={{
-                                    width: 78,
-                                    height: 30,
-                                    padding: "0 8px",
-                                    borderRadius: 6,
-                                    border: "1px solid var(--mw-hairline)",
-                                    background: "var(--mw-chrome)",
-                                    color: "var(--mw-text-1)",
-                                    fontSize: 12,
-                                }}
-                            />
-                        </label>
+                        {!simpleMode && (
+                            <>
+                                <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--mw-text-2)" }}>
+                                    <span>Lote base</span>
+                                    <input
+                                        type="number"
+                                        min={1}
+                                        step={100}
+                                        value={lot}
+                                        onChange={(e) => setLot(Math.max(1, Number(e.target.value) || 100))}
+                                        className="mw-mono"
+                                        style={{
+                                            width: 78,
+                                            height: 30,
+                                            padding: "0 8px",
+                                            borderRadius: 6,
+                                            border: "1px solid var(--mw-hairline)",
+                                            background: "var(--mw-chrome)",
+                                            color: "var(--mw-text-1)",
+                                            fontSize: 12,
+                                        }}
+                                    />
+                                </label>
 
-                        <button
-                            type="button"
-                            className="mw-btn mw-btn-secondary"
-                            data-active={definedRiskOnly ? "true" : "false"}
-                            onClick={() => setDefinedRiskOnly((v) => !v)}
-                        >
-                            Somente risco travado
-                        </button>
+                                <button
+                                    type="button"
+                                    className="mw-btn mw-btn-secondary"
+                                    data-active={definedRiskOnly ? "true" : "false"}
+                                    onClick={() => setDefinedRiskOnly((v) => !v)}
+                                >
+                                    Somente risco travado
+                                </button>
 
-                        <button
-                            type="button"
-                            className="mw-btn mw-btn-secondary"
-                            data-active={autoRefresh ? "true" : "false"}
-                            onClick={() => setAutoRefresh((v) => !v)}
-                        >
-                            Auto 60s
-                        </button>
+                                <button
+                                    type="button"
+                                    className="mw-btn mw-btn-secondary"
+                                    data-active={autoRefresh ? "true" : "false"}
+                                    onClick={() => setAutoRefresh((v) => !v)}
+                                >
+                                    Auto 60s
+                                </button>
+                            </>
+                        )}
                     </div>
 
                     <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                        {typeof onChangeSimpleMode === "function" && (
+                            <div className="mw-track" title="Alternar entre leitura guiada (Simples) e todos os parâmetros técnicos (Pro)">
+                                {[
+                                    { id: true, label: "Simples" },
+                                    { id: false, label: "Pro" },
+                                ].map((opt) => (
+                                    <button
+                                        key={String(opt.id)}
+                                        type="button"
+                                        className="mw-btn"
+                                        data-active={simpleMode === opt.id ? "true" : "false"}
+                                        onClick={() => onChangeSimpleMode(opt.id)}
+                                    >
+                                        {simpleMode === opt.id && <span className="mw-dot-accent" />}
+                                        <span>{opt.label}</span>
+                                    </button>
+                                ))}
+                            </div>
+                        )}
+
                         <button
                             type="button"
                             className="mw-btn mw-btn-secondary"
-                            data-active={showScreener ? "true" : "false"}
-                            onClick={() => setShowScreener((v) => !v)}
+                            data-active={showGuide ? "true" : "false"}
+                            onClick={() => setShowGuide((v) => !v)}
                         >
-                            Screener Top 10
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                <circle cx="12" cy="12" r="10" />
+                                <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+                                <path d="M12 17h.01" />
+                            </svg>
+                            <span>{showGuide ? "Fechar guia" : "Como funciona"}</span>
                         </button>
+
+                        {selectedSimItem && (
+                            <button
+                                type="button"
+                                className="mw-btn mw-btn-secondary"
+                                style={{ borderColor: "rgba(56, 189, 248, 0.45)", color: "#7dd3fc" }}
+                                onClick={() => {
+                                    setSimOverrideCtx(null);
+                                    setSimModalOpen(true);
+                                }}
+                            >
+                                Simulador
+                            </button>
+                        )}
+
+                        {!simpleMode && (
+                            <>
+                                <button
+                                    type="button"
+                                    className="mw-btn mw-btn-secondary"
+                                    data-active={showScreener ? "true" : "false"}
+                                    onClick={() => setShowScreener((v) => !v)}
+                                >
+                                    Screener Top 10
+                                </button>
+                                <button type="button" className="mw-btn mw-btn-secondary" onClick={() => window.print()}>
+                                    Exportar PDF
+                                </button>
+                            </>
+                        )}
+
                         <button
                             type="button"
                             className="mw-btn mw-btn-secondary"
@@ -1205,22 +1552,393 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
                         >
                             {loading ? "Atualizando..." : "Atualizar"}
                         </button>
-                        <button type="button" className="mw-btn mw-btn-secondary" onClick={() => window.print()}>
-                            Exportar PDF
-                        </button>
                     </div>
                 </div>
             </section>
 
-            {/* Seção A: Cockpit de Banca & Teto Operacional */}
-            <section className="mw-card" style={{ padding: "14px 16px", borderLeft: "2px solid #4cc38a", display: "flex", flexDirection: "column", gap: 12 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
-                    <div>
-                        <h2 style={{ fontSize: 14, fontWeight: 600, color: "var(--mw-text-1)" }}>
-                            Cockpit de Banca &amp; Teto Operacional ({cockpitCfg.maxTotalSlots} posições · máx. {cockpitCfg.maxPerSymbol}/ativo)
-                        </h2>
-                        <span style={{ fontSize: 12, color: "var(--mw-text-3)" }}>
-                            Modelo 4A validado (sem BOVA11 na ATM 5du) · dimensionamento automático em múltiplos de 100 opções
+            {/* Guia Rápido para Iniciantes (Colapsável) */}
+            {showGuide && (
+                <section className="mw-card" style={{ padding: "14px 16px", borderLeft: "2px solid #38bdf8", display: "flex", flexDirection: "column", gap: 12 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                        <div>
+                            <h2 style={{ fontSize: 14, fontWeight: 600, color: "var(--mw-text-1)" }}>
+                                Como ler o Radar de Opções em 3 passos
+                            </h2>
+                            <span style={{ fontSize: 12, color: "var(--mw-text-3)" }}>
+                                Feito para bater o olho, entender o risco máximo e evitar preços sem liquidez no book
+                            </span>
+                        </div>
+                        <button type="button" className="mw-btn mw-btn-secondary" onClick={() => setShowGuide(false)}>
+                            Ocultar
+                        </button>
+                    </div>
+
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 10 }}>
+                        {[
+                            [
+                                "1 · Olhe os Gatilhos Prontos (4A)",
+                                "O sistema varre os 10 ativos mais líquidos e testa 4 regras validadas em backtest (2023–2026). Só sobe para 'Pronto' o que passou nos filtros de preço, volatilidade e prazo.",
+                            ],
+                            [
+                                "2 · Confira o selo BOOK OK",
+                                "Em opções B3, preço 'Mid' ou 'Último' engana. Só considere operar quando todas as pernas tiverem oferta de compra e venda ativa no book (BOOK OK), pagando no Ask e vendendo no Bid.",
+                            ],
+                            [
+                                "3 · Acompanhe no Diário Zero-Repintura",
+                                "Gatilhos ativos com BOOK OK entram em AUTO no servidor com preço congelado. O P&L atual sempre simula quanto você receberia se zerasse na pedra agora (sem lucro fantasma).",
+                            ],
+                        ].map(([title, desc]) => (
+                            <div key={title} style={{ padding: "10px 12px", borderRadius: 8, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)" }}>
+                                <div style={{ fontSize: 12.5, fontWeight: 600, color: "var(--mw-accent-ink)", marginBottom: 4 }}>{title}</div>
+                                <div style={{ fontSize: 11.5, color: "var(--mw-text-2)", lineHeight: 1.5 }}>{desc}</div>
+                            </div>
+                        ))}
+                    </div>
+
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 8 }}>
+                        {[
+                            ["Put Wall / Call Wall", "Strikes com maior concentração de Puts (suporte provável) e Calls (resistência provável)."],
+                            ["Mov. Esperado", "Oscilação que o preço das opções já embute até o vencimento escolhido."],
+                            ["BOOK OK vs Ref. Mid", "BOOK OK mede montagem real na pedra; Mid é só a média teórica entre compra e venda."],
+                            ["VRP e IV Rank", "VRP negativo = opções baratas frente ao movimento recente; positivo = prêmio caro."],
+                        ].map(([term, exp]) => (
+                            <div key={term} style={{ padding: "7px 10px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)", fontSize: 11 }}>
+                                <span style={{ color: "var(--mw-text-1)", fontWeight: 600 }}>{term}: </span>
+                                <span style={{ color: "var(--mw-text-3)" }}>{exp}</span>
+                            </div>
+                        ))}
+                    </div>
+                </section>
+            )}
+
+            {/* Bloco 1: Resumo em 1 Olhar (3 Cards de Decisão) */}
+            <section style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(290px, 1fr))", gap: 12 }}>
+                {/* Card A: O que está pronto agora */}
+                <div
+                    className="mw-card"
+                    style={{
+                        padding: 14,
+                        borderLeft: `2px solid ${visibleOpportunities.length > 0 ? "#4cc38a" : "#38bdf8"}`,
+                        display: "flex",
+                        flexDirection: "column",
+                        justifyContent: "space-between",
+                        gap: 10,
+                    }}
+                >
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
+                        <div>
+                            <div style={{ fontSize: 11, color: "var(--mw-text-3)" }}>Scanner 10 ativos · Agora</div>
+                            <div
+                                className="mw-mono"
+                                style={{
+                                    fontSize: 21,
+                                    fontWeight: 600,
+                                    color: visibleOpportunities.length > 0 ? "#4cc38a" : "var(--mw-text-1)",
+                                    marginTop: 2,
+                                }}
+                            >
+                                {visibleOpportunities.length > 0
+                                    ? `${visibleOpportunities.length} gatilho(s) pronto(s)`
+                                    : screenerLoading
+                                    ? "Escaneando mercado..."
+                                    : "Nenhum gatilho pronto"}
+                            </div>
+                        </div>
+                        <button type="button" className="mw-btn mw-btn-secondary" onClick={() => scrollToSection(oppsSectionRef)}>
+                            Ver lista
+                        </button>
+                    </div>
+
+                    {topActiveOpp ? (
+                        <div style={{ padding: "8px 10px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)", fontSize: 11.5 }}>
+                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+                                <span className="mw-mono" style={{ fontWeight: 600, color: "var(--mw-text-1)" }}>
+                                    #1 {topActiveOpp.symbol} · {topActiveOpp.short_label}
+                                </span>
+                                <span
+                                    className="mw-mono"
+                                    style={{
+                                        fontSize: 10,
+                                        color: bookBadgeMeta(topActiveOpp.book_status).color,
+                                        background: bookBadgeMeta(topActiveOpp.book_status).bg,
+                                        border: `1px solid ${bookBadgeMeta(topActiveOpp.book_status).border}`,
+                                        padding: "1px 6px",
+                                        borderRadius: 4,
+                                    }}
+                                >
+                                    {bookBadgeMeta(topActiveOpp.book_status).label}
+                                </span>
+                            </div>
+                            <div className="mw-mono" style={{ fontSize: 11, color: "var(--mw-text-2)", marginTop: 4 }}>
+                                Montagem no book: <strong style={{ fontWeight: 500, color: "var(--mw-accent-ink)" }}>R$ {fmtBrl(topActiveOpp.debit)}/op</strong> · Venc. {fmtDateBr(topActiveOpp.expiry).slice(0, 5)} ({topActiveOpp.bdays} du)
+                            </div>
+                        </div>
+                    ) : (
+                        <div style={{ padding: "8px 10px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)", fontSize: 11.5, color: "var(--mw-text-2)", lineHeight: 1.45 }}>
+                            {topNearOpp ? (
+                                <>
+                                    <span style={{ color: "#d4a259", fontWeight: 500 }}>{visibleNearOpportunities.length} quase pronto(s): </span>
+                                    mais próximo é <strong className="mw-mono" style={{ fontWeight: 500, color: "var(--mw-text-1)" }}>{topNearOpp.symbol}</strong> ({topNearOpp.short_label}).
+                                </>
+                            ) : (
+                                "Nenhum setup 4A atingiu todos os filtros neste momento."
+                            )}
+                        </div>
+                    )}
+                </div>
+
+                {/* Card B: Raio-X direto do ativo selecionado */}
+                <div
+                    className="mw-card"
+                    style={{
+                        padding: 14,
+                        borderLeft: `2px solid ${viewStyle.color}`,
+                        display: "flex",
+                        flexDirection: "column",
+                        justifyContent: "space-between",
+                        gap: 10,
+                    }}
+                >
+                    {data ? (
+                        <>
+                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
+                                <div>
+                                    <div style={{ fontSize: 11, color: "var(--mw-text-3)" }}>
+                                        Raio-X · {data.symbol} (R$ {fmtBrl(data.spot)})
+                                    </div>
+                                    <div style={{ fontSize: 18, fontWeight: 600, color: viewStyle.color, marginTop: 2 }}>
+                                        {data.view_label}
+                                    </div>
+                                    {emRangeBounds && (
+                                        <div className="mw-mono" style={{ fontSize: 11, color: "var(--mw-text-2)", marginTop: 2 }}>
+                                            Faixa esperada ±{fmtBrl(data.em_pct, 1)}%: R$ {fmtBrl(emRangeBounds.low)} a R$ {fmtBrl(emRangeBounds.high)}
+                                        </div>
+                                    )}
+                                </div>
+                                <button type="button" className="mw-btn mw-btn-secondary" onClick={() => scrollToSection(strategiesSectionRef)}>
+                                    Estratégias
+                                </button>
+                            </div>
+
+                            {/* Régua visual Put Wall · Spot · Call Wall */}
+                            <div style={{ padding: "8px 10px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)" }}>
+                                <div style={{ position: "relative", height: 6, borderRadius: 999, background: "var(--mw-raised)", marginTop: 4 }}>
+                                    <div
+                                        style={{
+                                            position: "absolute",
+                                            left: `${spotWallPct}%`,
+                                            top: "50%",
+                                            transform: "translate(-50%, -50%)",
+                                            width: 10,
+                                            height: 10,
+                                            borderRadius: "50%",
+                                            background: "#38bdf8",
+                                            border: "2px solid var(--mw-chrome)",
+                                        }}
+                                    />
+                                </div>
+                                <div className="mw-mono" style={{ display: "flex", justifyContent: "space-between", marginTop: 6, fontSize: 10.5 }}>
+                                    <span style={{ color: "var(--mw-pos)" }}>Suporte R$ {fmtBrl(data.support)}</span>
+                                    <span style={{ color: "var(--mw-accent-ink)" }}>Spot {fmtBrl(data.spot)}</span>
+                                    <span style={{ color: "var(--mw-neg)" }}>Resist. R$ {fmtBrl(data.resistance)}</span>
+                                </div>
+                            </div>
+
+                            {topDefinedStrat && (
+                                <div className="mw-mono" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, fontSize: 11, color: "var(--mw-text-2)" }}>
+                                    <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                                        Sugestão travada: <strong style={{ fontWeight: 500, color: "var(--mw-text-1)" }}>{topDefinedStrat.name}</strong> (R$ {fmtBrl(topDefinedStrat.net)}/op)
+                                    </span>
+                                    <span
+                                        style={{
+                                            fontSize: 10,
+                                            color: bookBadgeMeta(topDefinedStrat.book_status).color,
+                                            background: bookBadgeMeta(topDefinedStrat.book_status).bg,
+                                            border: `1px solid ${bookBadgeMeta(topDefinedStrat.book_status).border}`,
+                                            padding: "1px 5px",
+                                            borderRadius: 4,
+                                            flexShrink: 0,
+                                        }}
+                                    >
+                                        {bookBadgeMeta(topDefinedStrat.book_status).label}
+                                    </span>
+                                </div>
+                            )}
+                        </>
+                    ) : (
+                        <div style={{ fontSize: 12, color: "var(--mw-text-3)" }}>Carregando análise de {symbol}...</div>
+                    )}
+                </div>
+
+                {/* Card C: Diário & P&L Real (Zero Repintura) */}
+                {(() => {
+                    const hasLive = journalOverview.withBook > 0;
+                    const hasEst = !hasLive && journalOverview.withMid > 0;
+                    const headlineVal = hasLive ? journalOverview.totalLiq : hasEst ? journalOverview.totalMid : 0;
+                    const headlinePct =
+                        journalOverview.openCount > 0 && (hasLive || hasEst) && journalOverview.totalEntryBrl > 0
+                            ? (headlineVal / journalOverview.totalEntryBrl) * 100
+                            : null;
+                    const borderCol =
+                        journalOverview.openCount > 0 && (hasLive || hasEst)
+                            ? headlineVal >= 0
+                                ? "#4cc38a"
+                                : "#e5484d"
+                            : "var(--mw-hairline)";
+                    const valCol =
+                        journalOverview.openCount === 0 || (!hasLive && !hasEst)
+                            ? "var(--mw-text-1)"
+                            : headlineVal >= 0
+                            ? "var(--mw-pos)"
+                            : "var(--mw-neg)";
+                    const modeBreakdown = [
+                        ["REAL", "REAL"],
+                        ["PAPER", "PAPER"],
+                        ["AUTO_RADAR", "AUTO"],
+                    ]
+                        .map(([k, lbl]) => {
+                            const m = journalOverview.byMode?.[k];
+                            if (!m || m.count === 0) return null;
+                            const useLiq = m.withBook > 0;
+                            const useMid = !useLiq && m.withMid > 0;
+                            if (!useLiq && !useMid) return `${lbl}: —`;
+                            const v = useLiq ? m.liq : m.mid;
+                            return `${lbl}: ${v >= 0 ? "+" : ""}R$ ${fmtBrl(v)}`;
+                        })
+                        .filter(Boolean)
+                        .join(" · ");
+
+                    return (
+                        <div
+                            className="mw-card"
+                            style={{
+                                padding: 14,
+                                borderLeft: `2px solid ${borderCol}`,
+                                display: "flex",
+                                flexDirection: "column",
+                                justifyContent: "space-between",
+                                gap: 10,
+                            }}
+                        >
+                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
+                                <div>
+                                    <div style={{ fontSize: 11, color: "var(--mw-text-3)" }}>
+                                        Diário Zero-Repintura · {journalOverview.openCount} aberta(s) / {journalOverview.closedCount} fechada(s)
+                                    </div>
+                                    <div
+                                        className="mw-mono"
+                                        style={{
+                                            fontSize: 20,
+                                            fontWeight: 600,
+                                            color: valCol,
+                                            marginTop: 2,
+                                            display: "flex",
+                                            alignItems: "baseline",
+                                            gap: 6,
+                                            flexWrap: "wrap",
+                                        }}
+                                    >
+                                        {journalOverview.openCount === 0 ? (
+                                            "Sem posições abertas"
+                                        ) : hasLive || hasEst ? (
+                                            <>
+                                                <span>{`${headlineVal >= 0 ? "+" : ""}R$ ${fmtBrl(headlineVal)}`}</span>
+                                                {headlinePct !== null && (
+                                                    <span style={{ fontSize: 12.5, fontWeight: 500 }}>
+                                                        ({`${headlinePct >= 0 ? "+" : ""}${headlinePct.toFixed(1).replace(".", ",")}%`})
+                                                    </span>
+                                                )}
+                                            </>
+                                        ) : (
+                                            "Aguardando cotação"
+                                        )}
+                                    </div>
+                                    {journalOverview.openCount > 0 && (
+                                        <div style={{ marginTop: 4 }}>
+                                            {hasLive ? (
+                                                <span
+                                                    style={{
+                                                        display: "inline-block",
+                                                        fontSize: 10,
+                                                        fontWeight: 500,
+                                                        color: "#4cc38a",
+                                                        background: "#10231b",
+                                                        border: "1px solid rgba(76, 195, 138, 0.4)",
+                                                        padding: "1px 6px",
+                                                        borderRadius: 4,
+                                                    }}
+                                                >
+                                                    Book real (2 pontas)
+                                                </span>
+                                            ) : hasEst ? (
+                                                <span
+                                                    style={{
+                                                        display: "inline-block",
+                                                        fontSize: 10,
+                                                        fontWeight: 500,
+                                                        color: "#d4a259",
+                                                        background: "#211d17",
+                                                        border: "1px solid rgba(212, 162, 89, 0.4)",
+                                                        padding: "1px 6px",
+                                                        borderRadius: 4,
+                                                    }}
+                                                >
+                                                    Estimado · pregão fechado
+                                                </span>
+                                            ) : (
+                                                <span style={{ fontSize: 10, color: "var(--mw-text-3)" }}>Aguardando cotação</span>
+                                            )}
+                                        </div>
+                                    )}
+                                </div>
+                                <button type="button" className="mw-btn mw-btn-secondary" onClick={() => scrollToSection(journalSectionRef)}>
+                                    Ver Diário
+                                </button>
+                            </div>
+
+                            <div style={{ padding: "8px 10px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)", fontSize: 11.5, color: "var(--mw-text-2)", lineHeight: 1.45 }}>
+                                {journalOverview.openCount > 0 ? (
+                                    <div className="mw-mono" style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                                        <span>{modeBreakdown || "Sem referência Mid"}</span>
+                                        <span style={{ color: journalOverview.alerts > 0 ? "#d4a259" : "var(--mw-text-3)" }}>
+                                            {journalOverview.alerts > 0 ? `${journalOverview.alerts} alerta(s) de saída` : "Sem alertas de saída"}
+                                        </span>
+                                    </div>
+                                ) : (
+                                    <span>Sinais ACTIVE com BOOK OK entram automaticamente em AUTO; ou registre em REAL / PAPER.</span>
+                                )}
+                            </div>
+                        </div>
+                    );
+                })()}
+            </section>
+
+            {/* Seção A: Banca & Teto Operacional (Compacta no modo Simples, completa no Pro ou quando expandida) */}
+            {!effectiveBankrollExpanded ? (
+                <section
+                    className="mw-card"
+                    style={{
+                        padding: "10px 14px",
+                        borderLeft: "2px solid #4cc38a",
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        flexWrap: "wrap",
+                        gap: 10,
+                    }}
+                >
+                    <div className="mw-mono" style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap", fontSize: 12 }}>
+                        <span style={{ color: "var(--mw-text-2)" }}>
+                            Patrimônio ({activeMode}): <strong style={{ fontWeight: 600, color: "var(--mw-text-1)" }}>R$ {fmtBrl(currentEquity)}</strong>
+                        </span>
+                        <span style={{ color: "var(--mw-text-2)" }}>
+                            Risco por operação: <strong style={{ fontWeight: 600, color: "var(--mw-accent-ink)" }}>R$ {fmtBrl(currentRiskBudget, 0)}</strong>
+                        </span>
+                        <span style={{ color: "var(--mw-text-2)" }}>
+                            Slots: <strong style={{ fontWeight: 600, color: openInActiveMode.length >= cockpitCfg.maxTotalSlots ? "var(--mw-neg)" : "var(--mw-pos)" }}>{openInActiveMode.length}/{cockpitCfg.maxTotalSlots}</strong>
+                        </span>
+                        <span style={{ color: "var(--mw-text-2)" }}>
+                            Realizado: <strong style={{ fontWeight: 600, color: realizedModePnl >= 0 ? "var(--mw-pos)" : "var(--mw-neg)" }}>{realizedModePnl >= 0 ? "+" : ""}R$ {fmtBrl(realizedModePnl)}</strong>
                         </span>
                     </div>
 
@@ -1235,88 +1953,79 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
                                     onClick={() => setCockpitCfg((c) => ({ ...c, trackMode: m }))}
                                 >
                                     {activeMode === m && <span className="mw-dot-accent" />}
-                                    <span>{m === "REAL" ? "Carteira REAL" : "Simulado PAPER"}</span>
+                                    <span>{m}</span>
                                 </button>
                             ))}
                         </div>
-
-                        <button
-                            type="button"
-                            className="mw-btn mw-btn-secondary"
-                            data-active={cockpitCfg.includeStraddle ? "true" : "false"}
-                            onClick={() => setCockpitCfg((c) => ({ ...c, includeStraddle: !c.includeStraddle }))}
-                        >
-                            {cockpitCfg.includeStraddle ? "4 Setups (c/ Straddle)" : "3 Travas (sem Straddle)"}
+                        <button type="button" className="mw-btn mw-btn-secondary" onClick={() => setShowBankrollCfg(true)}>
+                            Configurar banca
                         </button>
                     </div>
-                </div>
-
-                {/* Controles de Banca e Risco + KPIs ao vivo */}
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                        <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--mw-text-2)" }}>
-                            <span>Banca inicial R$</span>
-                            <input
-                                type="number"
-                                min={1000}
-                                step={1000}
-                                value={cockpitCfg.initialBankroll}
-                                onChange={(e) =>
-                                    setCockpitCfg((c) => ({
-                                        ...c,
-                                        initialBankroll: Math.max(1000, Number(e.target.value) || 20000),
-                                    }))
-                                }
-                                className="mw-mono"
-                                style={{
-                                    width: 96,
-                                    height: 30,
-                                    padding: "0 8px",
-                                    borderRadius: 6,
-                                    border: "1px solid var(--mw-hairline)",
-                                    background: "var(--mw-chrome)",
-                                    color: "var(--mw-text-1)",
-                                    fontSize: 12,
-                                }}
-                            />
-                        </label>
-
-                        <div className="mw-track">
-                            <button
-                                type="button"
-                                className="mw-btn"
-                                data-active={cockpitCfg.riskMode === "compound_5pct" ? "true" : "false"}
-                                onClick={() => setCockpitCfg((c) => ({ ...c, riskMode: "compound_5pct" }))}
-                            >
-                                Compostos 5% (teto R$ {fmtInt(cockpitCfg.compoundMaxRisk)})
-                            </button>
-                            <button
-                                type="button"
-                                className="mw-btn"
-                                data-active={cockpitCfg.riskMode === "fixed_brl" ? "true" : "false"}
-                                onClick={() => setCockpitCfg((c) => ({ ...c, riskMode: "fixed_brl" }))}
-                            >
-                                Risco Fixo (R$)
-                            </button>
+                </section>
+            ) : (
+                <section className="mw-card" style={{ padding: "14px 16px", borderLeft: "2px solid #4cc38a", display: "flex", flexDirection: "column", gap: 12 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+                        <div>
+                            <h2 style={{ fontSize: 14, fontWeight: 600, color: "var(--mw-text-1)" }}>
+                                Cockpit de Banca &amp; Teto Operacional ({cockpitCfg.maxTotalSlots} posições · máx. {cockpitCfg.maxPerSymbol}/ativo)
+                            </h2>
+                            <span style={{ fontSize: 12, color: "var(--mw-text-3)" }}>
+                                Modelo 4A validado (sem BOVA11 na ATM 5du) · dimensionamento automático em múltiplos de 100 opções
+                            </span>
                         </div>
 
-                        {cockpitCfg.riskMode === "fixed_brl" && (
+                        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                            <div className="mw-track" role="group" aria-label="Modo da carteira">
+                                {["REAL", "PAPER"].map((m) => (
+                                    <button
+                                        key={m}
+                                        type="button"
+                                        className="mw-btn mw-mono"
+                                        data-active={activeMode === m ? "true" : "false"}
+                                        onClick={() => setCockpitCfg((c) => ({ ...c, trackMode: m }))}
+                                    >
+                                        {activeMode === m && <span className="mw-dot-accent" />}
+                                        <span>{m === "REAL" ? "Carteira REAL" : "Simulado PAPER"}</span>
+                                    </button>
+                                ))}
+                            </div>
+
+                            <button
+                                type="button"
+                                className="mw-btn mw-btn-secondary"
+                                data-active={cockpitCfg.includeStraddle ? "true" : "false"}
+                                onClick={() => setCockpitCfg((c) => ({ ...c, includeStraddle: !c.includeStraddle }))}
+                            >
+                                {cockpitCfg.includeStraddle ? "5 Setups (c/ Straddle)" : "4 Travas (sem Straddle)"}
+                            </button>
+
+                            {simpleMode && (
+                                <button type="button" className="mw-btn mw-btn-secondary" onClick={() => setShowBankrollCfg(false)}>
+                                    Recolher
+                                </button>
+                            )}
+                        </div>
+                    </div>
+
+                    {/* Controles de Banca e Risco + KPIs ao vivo */}
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                             <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--mw-text-2)" }}>
-                                <span>Risco/op R$</span>
+                                <span>Banca inicial R$</span>
                                 <input
                                     type="number"
-                                    min={100}
-                                    step={100}
-                                    value={cockpitCfg.fixedRiskBrl}
+                                    min={1000}
+                                    step={1000}
+                                    value={cockpitCfg.initialBankroll}
                                     onChange={(e) =>
                                         setCockpitCfg((c) => ({
                                             ...c,
-                                            fixedRiskBrl: Math.max(100, Number(e.target.value) || 1000),
+                                            initialBankroll: Math.max(1000, Number(e.target.value) || 20000),
                                         }))
                                     }
                                     className="mw-mono"
                                     style={{
-                                        width: 84,
+                                        width: 96,
                                         height: 30,
                                         padding: "0 8px",
                                         borderRadius: 6,
@@ -1327,60 +2036,108 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
                                     }}
                                 />
                             </label>
-                        )}
-                    </div>
 
-                    <div style={{ display: "grid", gridTemplateColumns: "repeat(5, minmax(112px, auto))", gap: 8, flex: "1 1 auto", maxWidth: 680 }}>
-                        <div style={{ padding: "6px 10px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)" }}>
-                            <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>Patrimônio ({activeMode})</div>
-                            <div className="mw-mono" style={{ fontSize: 13, fontWeight: 600, color: "var(--mw-text-1)" }}>
-                                R$ {fmtBrl(currentEquity)}
+                            <div className="mw-track">
+                                <button
+                                    type="button"
+                                    className="mw-btn"
+                                    data-active={cockpitCfg.riskMode === "compound_5pct" ? "true" : "false"}
+                                    onClick={() => setCockpitCfg((c) => ({ ...c, riskMode: "compound_5pct" }))}
+                                >
+                                    Compostos 5% (teto R$ {fmtInt(cockpitCfg.compoundMaxRisk)})
+                                </button>
+                                <button
+                                    type="button"
+                                    className="mw-btn"
+                                    data-active={cockpitCfg.riskMode === "fixed_brl" ? "true" : "false"}
+                                    onClick={() => setCockpitCfg((c) => ({ ...c, riskMode: "fixed_brl" }))}
+                                >
+                                    Risco Fixo (R$)
+                                </button>
                             </div>
+
+                            {cockpitCfg.riskMode === "fixed_brl" && (
+                                <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--mw-text-2)" }}>
+                                    <span>Risco/op R$</span>
+                                    <input
+                                        type="number"
+                                        min={100}
+                                        step={100}
+                                        value={cockpitCfg.fixedRiskBrl}
+                                        onChange={(e) =>
+                                            setCockpitCfg((c) => ({
+                                                ...c,
+                                                fixedRiskBrl: Math.max(100, Number(e.target.value) || 1000),
+                                            }))
+                                        }
+                                        className="mw-mono"
+                                        style={{
+                                            width: 84,
+                                            height: 30,
+                                            padding: "0 8px",
+                                            borderRadius: 6,
+                                            border: "1px solid var(--mw-hairline)",
+                                            background: "var(--mw-chrome)",
+                                            color: "var(--mw-text-1)",
+                                            fontSize: 12,
+                                        }}
+                                    />
+                                </label>
+                            )}
                         </div>
-                        <div style={{ padding: "6px 10px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)" }}>
-                            <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>Risco/Op Atual</div>
-                            <div className="mw-mono" style={{ fontSize: 13, fontWeight: 600, color: "var(--mw-accent-ink)" }}>
-                                R$ {fmtBrl(currentRiskBudget, 0)}
+
+                        <div style={{ display: "grid", gridTemplateColumns: "repeat(5, minmax(112px, auto))", gap: 8, flex: "1 1 auto", maxWidth: 680 }}>
+                            <div style={{ padding: "6px 10px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)" }}>
+                                <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>Patrimônio ({activeMode})</div>
+                                <div className="mw-mono" style={{ fontSize: 13, fontWeight: 600, color: "var(--mw-text-1)" }}>
+                                    R$ {fmtBrl(currentEquity)}
+                                </div>
                             </div>
-                        </div>
-                        <div style={{ padding: "6px 10px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)" }}>
-                            <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>Slots Abertos</div>
-                            <div
-                                className="mw-mono"
-                                style={{
-                                    fontSize: 13,
-                                    fontWeight: 600,
-                                    color: openInActiveMode.length >= cockpitCfg.maxTotalSlots ? "var(--mw-neg)" : "var(--mw-pos)",
-                                }}
-                            >
-                                {openInActiveMode.length} / {cockpitCfg.maxTotalSlots}
+                            <div style={{ padding: "6px 10px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)" }}>
+                                <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>Risco/Op Atual</div>
+                                <div className="mw-mono" style={{ fontSize: 13, fontWeight: 600, color: "var(--mw-accent-ink)" }}>
+                                    R$ {fmtBrl(currentRiskBudget, 0)}
+                                </div>
                             </div>
-                        </div>
-                        <div style={{ padding: "6px 10px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)" }}>
-                            <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>Risco Aberto</div>
-                            <div className="mw-mono" style={{ fontSize: 13, fontWeight: 600, color: "var(--mw-text-1)" }}>
-                                R$ {fmtBrl(openRiskActiveMode, 0)} ({currentEquity > 0 ? Math.round((openRiskActiveMode / currentEquity) * 100) : 0}%)
+                            <div style={{ padding: "6px 10px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)" }}>
+                                <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>Slots Abertos</div>
+                                <div
+                                    className="mw-mono"
+                                    style={{
+                                        fontSize: 13,
+                                        fontWeight: 600,
+                                        color: openInActiveMode.length >= cockpitCfg.maxTotalSlots ? "var(--mw-neg)" : "var(--mw-pos)",
+                                    }}
+                                >
+                                    {openInActiveMode.length} / {cockpitCfg.maxTotalSlots}
+                                </div>
                             </div>
-                        </div>
-                        <div style={{ padding: "6px 10px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)" }}>
-                            <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>PnL Realizado</div>
-                            <div
-                                className="mw-mono"
-                                style={{
-                                    fontSize: 13,
-                                    fontWeight: 600,
-                                    color: realizedModePnl >= 0 ? "var(--mw-pos)" : "var(--mw-neg)",
-                                }}
-                            >
-                                {realizedModePnl >= 0 ? "+" : ""}R$ {fmtBrl(realizedModePnl)}
+                            <div style={{ padding: "6px 10px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)" }}>
+                                <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>Risco Aberto</div>
+                                <div className="mw-mono" style={{ fontSize: 13, fontWeight: 600, color: "var(--mw-text-1)" }}>
+                                    R$ {fmtBrl(openRiskActiveMode, 0)} ({currentEquity > 0 ? Math.round((openRiskActiveMode / currentEquity) * 100) : 0}%)
+                                </div>
+                            </div>
+                            <div style={{ padding: "6px 10px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)" }}>
+                                <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>PnL Realizado</div>
+                                <div
+                                    className="mw-mono"
+                                    style={{
+                                        fontSize: 13,
+                                        fontWeight: 600,
+                                        color: realizedModePnl >= 0 ? "var(--mw-pos)" : "var(--mw-neg)",
+                                    }}
+                                >
+                                    {realizedModePnl >= 0 ? "+" : ""}R$ {fmtBrl(realizedModePnl)}
+                                </div>
                             </div>
                         </div>
                     </div>
-                </div>
-            </section>
+                </section>
+            )}
 
             {/* Seção B: Oportunidades Validadas Hoje (Multi-Vencimento) */}
-            <section className="mw-card" style={{ padding: "14px 16px", display: "flex", flexDirection: "column", gap: 10 }}>
+            <section ref={oppsSectionRef} className="mw-card" style={{ padding: "14px 16px", display: "flex", flexDirection: "column", gap: 10 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
                     <div style={{ borderLeft: "2px solid #38bdf8", paddingLeft: 10 }}>
                         <h2 style={{ fontSize: 14, fontWeight: 600, color: "var(--mw-text-1)" }}>
@@ -1509,6 +2266,13 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
                                                     <button
                                                         type="button"
                                                         className="mw-btn mw-btn-secondary"
+                                                        onClick={() => handleSimulateOpportunity(op, sizing.lot)}
+                                                    >
+                                                        Simular
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        className="mw-btn mw-btn-secondary"
                                                         onClick={() => handleSelectSymbol(op.symbol, op.expiry)}
                                                     >
                                                         Abrir
@@ -1574,7 +2338,7 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
                         <div style={{ padding: "10px 12px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)", fontSize: 12, color: "var(--mw-text-2)" }}>
                             {screenerLoading
                                 ? "Varrendo os vencimentos de 5 du, 15 du e 35 du nos 10 ativos..."
-                                : "Nenhum dos 4 setups validados disparou todos os critérios agora. Abaixo estão os sinais a apenas 1 critério do gatilho:"}
+                                : "Nenhum dos 5 setups validados disparou todos os critérios agora. Abaixo estão os sinais a apenas 1 critério do gatilho:"}
                         </div>
 
                         {visibleNearOpportunities.length > 0 && (
@@ -1639,361 +2403,509 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
                 </div>
             )}
 
-            {/* Screener dos 10 ativos */}
-            {showScreener && (
-                <section className="mw-card" style={{ padding: "14px 16px" }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10, gap: 8, flexWrap: "wrap" }}>
-                        <div>
-                            <h2 style={{ fontSize: 14, fontWeight: 600, color: "var(--mw-text-1)" }}>
-                                Screener dos 10 ativos com maior liquidez em opções
-                            </h2>
-                            <span style={{ fontSize: 12, color: "var(--mw-text-3)" }}>
-                                Ranking por setups ativos e confiança · clique em uma linha ou badge de vencimento para abrir
-                            </span>
-                        </div>
-                        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                            {screener?.generated && (
-                                <span className="mw-mono" style={{ fontSize: 11, color: "var(--mw-text-3)" }}>
-                                    {screener.generated}
-                                </span>
-                            )}
-                            <button
-                                type="button"
-                                className="mw-btn mw-btn-secondary"
-                                onClick={() => loadScreener(true)}
-                                disabled={screenerLoading}
-                            >
-                                {screenerLoading ? "Varrendo..." : "Reescanear"}
-                            </button>
-                        </div>
+            {/* Seção E: Diário Persistente Zero-Repintura & Posições Abertas */}
+            <section ref={journalSectionRef} className="mw-card" style={{ padding: "14px 16px", display: "flex", flexDirection: "column", gap: 10 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+                    <div style={{ borderLeft: "2px solid #38bdf8", paddingLeft: 10 }}>
+                        <h2 style={{ fontSize: 14, fontWeight: 600, color: "var(--mw-text-1)" }}>
+                            Diário Zero-Repintura &amp; Posições Abertas ({mergedOpenTrades.length} abertas · {mergedClosedTrades.length} encerradas)
+                        </h2>
+                        <span style={{ fontSize: 12, color: "var(--mw-text-3)" }}>
+                            Entrada congelada pelo book no servidor · MTM conservador na liquidação (BUY zera no Bid, SELL zera no Ask){quotesTimestamp ? ` · ${quotesTimestamp}` : ""}
+                        </span>
                     </div>
 
-                    <div style={{ overflowX: "auto" }}>
-                        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
-                            <thead>
-                                <tr style={{ borderBottom: "1px solid var(--mw-hairline)", color: "var(--mw-text-3)", textAlign: "left" }}>
-                                    <th style={{ padding: "8px 10px", fontWeight: 500 }}>Ativo</th>
-                                    <th style={{ padding: "8px 10px", fontWeight: 500 }}>Spot</th>
-                                    <th style={{ padding: "8px 10px", fontWeight: 500 }}>Var. Dia</th>
-                                    <th style={{ padding: "8px 10px", fontWeight: 500 }}>Viés</th>
-                                    <th style={{ padding: "8px 10px", fontWeight: 500 }}>Confiança</th>
-                                    <th style={{ padding: "8px 10px", fontWeight: 500 }}>PCR</th>
-                                    <th style={{ padding: "8px 10px", fontWeight: 500 }}>IV / VRP / IVR</th>
-                                    <th style={{ padding: "8px 10px", fontWeight: 500 }}>Mov. Esp.</th>
-                                    <th style={{ padding: "8px 10px", fontWeight: 500 }}>Put / Call Wall</th>
-                                    <th style={{ padding: "8px 10px", fontWeight: 500 }}>Venc.</th>
-                                    <th style={{ padding: "8px 10px", fontWeight: 500 }}>Setup Validado 4A</th>
-                                    <th style={{ padding: "8px 10px", fontWeight: 500 }}>Estratégia #1</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {!screener?.rows?.length ? (
-                                    <tr>
-                                        <td colSpan={12} style={{ padding: "14px 10px", color: "var(--mw-text-3)" }}>
-                                            {screenerLoading ? "Carregando screener dos 10 ativos..." : "Sem linhas no screener."}
-                                        </td>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                        <div className="mw-track">
+                            <button
+                                type="button"
+                                className="mw-btn"
+                                data-active={journalTab === "OPEN" ? "true" : "false"}
+                                onClick={() => setJournalTab("OPEN")}
+                            >
+                                Abertas ({mergedOpenTrades.length})
+                            </button>
+                            <button
+                                type="button"
+                                className="mw-btn"
+                                data-active={journalTab === "CLOSED" ? "true" : "false"}
+                                onClick={() => setJournalTab("CLOSED")}
+                            >
+                                Histórico ({mergedClosedTrades.length})
+                            </button>
+                        </div>
+
+                        <div className="mw-track">
+                            {["ALL", "AUTO_RADAR", "REAL", "PAPER"].map((flt) => (
+                                <button
+                                    key={flt}
+                                    type="button"
+                                    className="mw-btn mw-mono"
+                                    data-active={journalFilter === flt ? "true" : "false"}
+                                    onClick={() => setJournalFilter(flt)}
+                                >
+                                    {flt === "ALL" ? "Todas" : flt === "AUTO_RADAR" ? "AUTO" : flt}
+                                </button>
+                            ))}
+                        </div>
+
+                        <button
+                            type="button"
+                            className="mw-btn mw-btn-secondary"
+                            onClick={() => {
+                                loadJournal(true);
+                                if (openTickersKey) loadOpenQuotes(openTickersKey);
+                            }}
+                            disabled={journalLoading}
+                        >
+                            {journalLoading ? "Atualizando MTM..." : "Atualizar MTM"}
+                        </button>
+
+                        {mergedClosedTrades.length > 0 && (
+                            <button type="button" className="mw-btn mw-btn-secondary" onClick={handleExportClosedCsv}>
+                                Exportar CSV
+                            </button>
+                        )}
+                    </div>
+                </div>
+
+                {journalNotice && (
+                    <div
+                        className="mw-mono"
+                        style={{
+                            padding: "7px 10px",
+                            borderRadius: 6,
+                            background: "var(--mw-chrome)",
+                            border: "1px solid var(--mw-hairline)",
+                            color: "var(--mw-accent-ink)",
+                            fontSize: 11.5,
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                            gap: 8,
+                        }}
+                    >
+                        <span>{journalNotice}</span>
+                        <button type="button" className="mw-btn mw-btn-secondary" onClick={() => setJournalNotice("")}>
+                            Fechar
+                        </button>
+                    </div>
+                )}
+
+                {(serverJournal?.summary?.[journalFilter] || visibleOpenSummary.count > 0) && (
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(120px, 1fr))", gap: 8 }}>
+                        {(() => {
+                            const sm = serverJournal?.summary?.[journalFilter] || {};
+                            const hasLive = visibleOpenSummary.withBook > 0;
+                            const hasEst = !hasLive && visibleOpenSummary.withMid > 0;
+                            const openVal = hasLive ? visibleOpenSummary.totalLiq : hasEst ? visibleOpenSummary.totalMid : 0;
+                            const openPct = visibleOpenSummary.entryBrl > 0 ? (openVal / visibleOpenSummary.entryBrl) * 100 : null;
+                            const pctStr = openPct !== null ? ` (${openPct >= 0 ? "+" : ""}${openPct.toFixed(1).replace(".", ",")}%)` : "";
+                            const openBoxTitle = hasLive
+                                ? "Resultado Aberto (Book Real)"
+                                : hasEst
+                                ? "Resultado Aberto (Estimado EOD)"
+                                : "Resultado Aberto";
+                            const openBoxVal =
+                                hasLive || hasEst
+                                    ? `${openVal >= 0 ? "+" : ""}R$ ${fmtBrl(openVal)}${pctStr}`
+                                    : "R$ 0,00";
+                            const openBoxCol =
+                                hasLive || hasEst
+                                    ? openVal >= 0
+                                        ? "var(--mw-pos)"
+                                        : "var(--mw-neg)"
+                                    : "var(--mw-text-2)";
+                            const openCountDesc =
+                                visibleOpenSummary.withBook > 0
+                                    ? `${visibleOpenSummary.withBook} c/ book ao vivo`
+                                    : visibleOpenSummary.count > 0
+                                    ? "pregão fechado / EOD"
+                                    : "nenhuma";
+                            return [
+                                ["Posições Abertas", `${visibleOpenSummary.count} (${openCountDesc})`, "var(--mw-text-1)"],
+                                [openBoxTitle, openBoxVal, openBoxCol],
+                                ["PnL Realizado", `${Number(sm.realized_pnl_brl || 0) >= 0 ? "+" : ""}R$ ${fmtBrl(sm.realized_pnl_brl || 0)}`, Number(sm.realized_pnl_brl || 0) >= 0 ? "var(--mw-pos)" : "var(--mw-neg)"],
+                                ["Win Rate", sm.win_rate_pct !== null && sm.win_rate_pct !== undefined ? `${sm.win_rate_pct}% (${sm.wins_count}/${sm.closed_count})` : "—", "var(--mw-accent-ink)"],
+                            ].map(([lbl, val, col]) => (
+                                <div key={lbl} style={{ padding: "6px 10px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)" }}>
+                                    <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>{lbl}</div>
+                                    <div className="mw-mono" style={{ fontSize: 12.5, fontWeight: 600, color: col, marginTop: 2 }}>
+                                        {val}
+                                    </div>
+                                </div>
+                            ));
+                        })()}
+                    </div>
+                )}
+
+                {journalTab === "OPEN" ? (
+                    visibleJournalOpen.length === 0 ? (
+                        <div style={{ padding: "12px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)", fontSize: 12, color: "var(--mw-text-3)" }}>
+                            Nenhuma posição aberta neste filtro. Sinais validados <strong style={{ color: "var(--mw-text-1)", fontWeight: 500 }}>ACTIVE com BOOK OK</strong> entram automaticamente em <strong style={{ color: "var(--mw-text-1)", fontWeight: 500 }}>AUTO</strong>, ou clique em <strong style={{ color: "var(--mw-text-1)", fontWeight: 500 }}>+ {activeMode}</strong> em qualquer card confirmando seu preço executado.
+                        </div>
+                    ) : (
+                        <div style={{ overflowX: "auto" }}>
+                            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
+                                <thead>
+                                    <tr style={{ borderBottom: "1px solid var(--mw-hairline)", color: "var(--mw-text-3)", textAlign: "left" }}>
+                                        <th style={{ padding: "6px 8px", fontWeight: 500 }}>Carteira / Entrada</th>
+                                        <th style={{ padding: "6px 8px", fontWeight: 500 }}>Ativo / Venc.</th>
+                                        <th style={{ padding: "6px 8px", fontWeight: 500 }}>Estratégia</th>
+                                        <th style={{ padding: "6px 8px", fontWeight: 500 }}>Pernas &amp; Book Atual</th>
+                                        <th style={{ padding: "6px 8px", fontWeight: 500 }}>Lote</th>
+                                        <th style={{ padding: "6px 8px", fontWeight: 500 }}>Entrada Congelada</th>
+                                        <th style={{ padding: "6px 8px", fontWeight: 500 }}>Resultado Aberto</th>
+                                        <th style={{ padding: "6px 8px", fontWeight: 500 }}>Status Saída</th>
+                                        <th style={{ padding: "6px 8px", fontWeight: 500, textAlign: "right" }}>Ações</th>
                                     </tr>
-                                ) : (
-                                    screener.rows.map((r) => {
-                                        const vm = VIEW_META[r.view] || VIEW_META.neutral;
-                                        const isSelected = r.symbol === symbol;
-                                        const activeDetails = (r.validated_active_details || []).filter(
-                                            (ad) => cockpitCfg.includeStraddle || ad.id !== "BT_LONG_STRADDLE_35DU"
-                                        );
+                                </thead>
+                                <tbody>
+                                    {visibleJournalOpen.map((pt) => {
+                                        const mtm = computeConservativeMtm(pt, liveQuotes, priceLookup, data);
+                                        const ptMode = pt.mode || "PAPER";
+                                        const bMeta = bookBadgeMeta(mtm.bookStatus);
+                                        const modeStyle =
+                                            ptMode === "AUTO_RADAR"
+                                                ? { label: "AUTO RADAR", color: "#d4a259", bg: "#211d17" }
+                                                : ptMode === "REAL"
+                                                ? { label: "REAL", color: "#4cc38a", bg: "#10231b" }
+                                                : { label: "PAPER", color: "#38bdf8", bg: "rgba(56, 189, 248, 0.12)" };
+
+                                        const refUnit = mtm.liqUnit ?? mtm.midUnit;
+                                        let tpPct = null;
+                                        if (refUnit !== null && pt.tpTargetDebit && pt.tpTargetDebit > pt.netEntry) {
+                                            tpPct = Math.round(((refUnit - pt.netEntry) / (pt.tpTargetDebit - pt.netEntry)) * 100);
+                                        }
+
+                                        let alertBadge = { label: "Em aberto", color: "var(--mw-text-2)", bg: "var(--mw-chrome)", border: "var(--mw-hairline)" };
+                                        if (mtm.liqUnit !== null && pt.tpTargetDebit && mtm.liqUnit >= pt.tpTargetDebit) {
+                                            alertBadge = { label: "BATEU TP", color: "#4cc38a", bg: "#10231b", border: "rgba(76, 195, 138, 0.45)" };
+                                        } else if (mtm.liqUnit !== null && pt.slTargetDebit && mtm.liqUnit <= pt.slTargetDebit) {
+                                            alertBadge = { label: "BATEU STOP -50%", color: "#e5484d", bg: "#261316", border: "rgba(229, 72, 77, 0.45)" };
+                                        } else if (pt.exitDeadlineDate && todayIso >= pt.exitDeadlineDate) {
+                                            alertBadge = { label: "SAIR HOJE (Prazo)", color: "#d4a259", bg: "#211d17", border: "rgba(212, 162, 89, 0.45)" };
+                                        }
+
+                                        const entryTotalBrl = Math.abs(Number(pt.netEntry || 0)) * Number(pt.lot || 0);
+                                        const hasLiveLiq = mtm.pnlLiqBrl !== null && mtm.pnlLiqBrl !== undefined;
+                                        const hasMidEst = mtm.pnlMidBrl !== null && mtm.pnlMidBrl !== undefined;
+                                        const displayPnl = hasLiveLiq ? mtm.pnlLiqBrl : hasMidEst ? mtm.pnlMidBrl : null;
+                                        const displayUnit = hasLiveLiq ? mtm.liqUnit : hasMidEst ? mtm.midUnit : null;
+                                        const displayPct = displayPnl !== null && entryTotalBrl > 0 ? (displayPnl / entryTotalBrl) * 100 : null;
+
                                         return (
-                                            <tr
-                                                key={r.symbol}
-                                                onClick={() => handleSelectSymbol(r.symbol)}
-                                                style={{
-                                                    cursor: "pointer",
-                                                    borderBottom: "1px solid var(--mw-hairline)",
-                                                    background: isSelected ? "var(--mw-raised)" : "transparent",
-                                                }}
-                                            >
-                                                <td className="mw-mono" style={{ padding: "8px 10px", fontWeight: 600, color: isSelected ? "var(--mw-accent)" : "var(--mw-text-1)" }}>
-                                                    {r.symbol}
+                                            <tr key={pt.id} style={{ borderBottom: "1px solid var(--mw-hairline)" }}>
+                                                <td style={{ padding: "6px 8px" }}>
+                                                    <span
+                                                        className="mw-mono"
+                                                        style={{
+                                                            fontSize: 10.5,
+                                                            fontWeight: 500,
+                                                            color: modeStyle.color,
+                                                            background: modeStyle.bg,
+                                                            padding: "2px 6px",
+                                                            borderRadius: 4,
+                                                            display: "inline-block",
+                                                        }}
+                                                    >
+                                                        {modeStyle.label}
+                                                    </span>
+                                                    <div className="mw-mono" style={{ fontSize: 10, color: "var(--mw-text-3)", marginTop: 2 }}>
+                                                        {pt.createdAt}
+                                                    </div>
                                                 </td>
-                                                <td className="mw-mono" style={{ padding: "8px 10px", color: "var(--mw-text-1)" }}>
-                                                    R$ {fmtBrl(r.spot)}
+                                                <td className="mw-mono" style={{ padding: "6px 8px", color: "var(--mw-text-1)" }}>
+                                                    {pt.symbol} · {fmtDateBr(pt.expiry).slice(0, 5)}
+                                                    {pt.spotEntry && (
+                                                        <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>Spot R$ {fmtBrl(pt.spotEntry)}</div>
+                                                    )}
+                                                </td>
+                                                <td style={{ padding: "6px 8px", color: "var(--mw-text-1)", fontWeight: 500 }}>
+                                                    {pt.name}
+                                                    {pt.tpTargetDebit && (
+                                                        <div className="mw-mono" style={{ fontSize: 10.5, fontWeight: 400, color: "var(--mw-text-3)" }}>
+                                                            TP R$ {fmtBrl(pt.tpTargetDebit)} · Prazo {fmtDateBr(pt.exitDeadlineDate).slice(0, 5)}
+                                                        </div>
+                                                    )}
+                                                </td>
+                                                <td className="mw-mono" style={{ padding: "6px 8px", color: "var(--mw-text-2)", fontSize: 10.5 }}>
+                                                    {(mtm.mtmLegs || pt.legs || []).map((l, idx) => (
+                                                        <div key={`${l.ticker}_${idx}`} style={{ whiteSpace: "nowrap" }}>
+                                                            {l.action === "BUY" ? "+" : "-"}{l.ticker}:{" "}
+                                                            <span style={{ color: l.quote_status === "LIVE_BOOK" ? "var(--mw-text-1)" : "var(--mw-text-3)" }}>
+                                                                {l.bid > 0 || l.ask > 0
+                                                                    ? `${fmtBrl(l.bid)}×${fmtBrl(l.ask)}${l.bid_qty || l.ask_qty ? ` (${fmtInt(l.bid_qty)}×${fmtInt(l.ask_qty)})` : ""}`
+                                                                    : Number(l.last || l.mid || 0) > 0
+                                                                    ? `R$ ${fmtBrl(l.last || l.mid)} (${legStatusShort(l.quote_status)})`
+                                                                    : legStatusShort(l.quote_status)}
+                                                            </span>
+                                                        </div>
+                                                    ))}
+                                                    <span
+                                                        style={{
+                                                            display: "inline-block",
+                                                            marginTop: 2,
+                                                            fontSize: 9.5,
+                                                            color: bMeta.color,
+                                                            background: bMeta.bg,
+                                                            border: `1px solid ${bMeta.border}`,
+                                                            padding: "1px 5px",
+                                                            borderRadius: 4,
+                                                        }}
+                                                    >
+                                                        {bMeta.label}
+                                                    </span>
+                                                </td>
+                                                <td className="mw-mono" style={{ padding: "6px 8px", color: "var(--mw-text-2)" }}>
+                                                    {fmtInt(pt.lot)}
+                                                </td>
+                                                <td className="mw-mono" style={{ padding: "6px 8px", color: "var(--mw-text-2)" }}>
+                                                    {pt.unit === "CREDIT" ? "Créd." : "Déb."} R$ {fmtBrl(pt.netEntry * pt.lot)}
+                                                    <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>
+                                                        R$ {fmtBrl(pt.netEntry)}/op · {pt.bookStatusEntry}
+                                                    </div>
+                                                    {pt.entrySpreadCostUnit > 0 && (
+                                                        <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>
+                                                            Spread ent. R$ {fmtBrl(pt.entrySpreadCostUnit)}/op
+                                                        </div>
+                                                    )}
                                                 </td>
                                                 <td
                                                     className="mw-mono"
                                                     style={{
-                                                        padding: "8px 10px",
-                                                        color: (r.chg1d || 0) >= 0 ? "var(--mw-pos)" : "var(--mw-neg)",
+                                                        padding: "6px 8px",
+                                                        color:
+                                                            displayPnl === null
+                                                                ? "var(--mw-text-3)"
+                                                                : displayPnl >= 0
+                                                                ? "var(--mw-pos)"
+                                                                : "var(--mw-neg)",
                                                     }}
                                                 >
-                                                    {r.chg1d !== null && r.chg1d !== undefined ? `${r.chg1d >= 0 ? "+" : ""}${fmtBrl(r.chg1d)}%` : "—"}
-                                                </td>
-                                                <td style={{ padding: "8px 10px" }}>
-                                                    <span
-                                                        style={{
-                                                            fontSize: 11,
-                                                            fontWeight: 500,
-                                                            color: vm.color,
-                                                            background: vm.bg,
-                                                            padding: "2px 7px",
-                                                            borderRadius: 5,
-                                                        }}
-                                                    >
-                                                        {r.view_label}
-                                                    </span>
-                                                </td>
-                                                <td className="mw-mono" style={{ padding: "8px 10px", color: "var(--mw-text-1)", fontWeight: 500 }}>
-                                                    {r.conf}%
-                                                </td>
-                                                <td className="mw-mono" style={{ padding: "8px 10px", color: "var(--mw-text-2)" }}>
-                                                    {r.pcr !== null ? fmtBrl(r.pcr, 2) : "—"}
-                                                </td>
-                                                <td className="mw-mono" style={{ padding: "8px 10px", color: "var(--mw-text-2)" }}>
-                                                    {fmtBrl(r.atm_iv, 1)}% / {r.vrp !== undefined && r.vrp !== null ? `${r.vrp >= 0 ? "+" : ""}${fmtBrl(r.vrp, 1)}` : "—"} / {r.iv_rank60 !== undefined && r.iv_rank60 !== null ? `${Math.round(r.iv_rank60)}%` : "—"}
-                                                </td>
-                                                <td className="mw-mono" style={{ padding: "8px 10px", color: "var(--mw-text-2)" }}>
-                                                    ±{fmtBrl(r.em_pct, 2)}%
-                                                </td>
-                                                <td className="mw-mono" style={{ padding: "8px 10px", color: "var(--mw-text-2)" }}>
-                                                    {fmtBrl(r.support)} / {fmtBrl(r.resistance)}
-                                                </td>
-                                                <td className="mw-mono" style={{ padding: "8px 10px", color: "var(--mw-text-3)" }}>
-                                                    {r.bdays} du
-                                                </td>
-                                                <td style={{ padding: "8px 10px" }}>
-                                                    {activeDetails.length > 0 ? (
-                                                        <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
-                                                            {activeDetails.map((ad) => (
-                                                                <button
-                                                                    key={`${r.symbol}_${ad.id}_${ad.expiry}`}
-                                                                    type="button"
-                                                                    onClick={(e) => {
-                                                                        e.stopPropagation();
-                                                                        handleSelectSymbol(r.symbol, ad.expiry);
-                                                                    }}
-                                                                    style={{
-                                                                        fontSize: 11,
-                                                                        fontWeight: 500,
-                                                                        color: "#4cc38a",
-                                                                        background: "#10231b",
-                                                                        border: "1px solid rgba(76, 195, 138, 0.35)",
-                                                                        padding: "2px 7px",
-                                                                        borderRadius: 5,
-                                                                        cursor: "pointer",
-                                                                        whiteSpace: "nowrap",
-                                                                    }}
-                                                                >
-                                                                    {ad.short_label} ({ad.bdays} du)
-                                                                </button>
-                                                            ))}
-                                                        </div>
-                                                    ) : r.validated_active_count > 0 && cockpitCfg.includeStraddle ? (
+                                                    <div style={{ fontSize: 13, fontWeight: 600 }}>
+                                                        {displayPnl === null
+                                                            ? "Sem cotação"
+                                                            : `${displayPnl >= 0 ? "+" : ""}R$ ${fmtBrl(displayPnl)}${
+                                                                  displayPct !== null
+                                                                      ? ` (${displayPct >= 0 ? "+" : ""}${displayPct.toFixed(1).replace(".", ",")}%)`
+                                                                      : ""
+                                                              }`}
+                                                    </div>
+                                                    {hasLiveLiq ? (
                                                         <span
                                                             style={{
-                                                                fontSize: 11,
+                                                                display: "inline-block",
+                                                                marginTop: 2,
+                                                                fontSize: 9.5,
                                                                 fontWeight: 500,
                                                                 color: "#4cc38a",
                                                                 background: "#10231b",
-                                                                border: "1px solid rgba(76, 195, 138, 0.35)",
-                                                                padding: "2px 7px",
-                                                                borderRadius: 5,
-                                                                whiteSpace: "nowrap",
+                                                                border: "1px solid rgba(76, 195, 138, 0.4)",
+                                                                padding: "1px 5px",
+                                                                borderRadius: 4,
                                                             }}
                                                         >
-                                                            {(r.validated_active || []).join(", ")}
+                                                            Book real (2 pontas)
                                                         </span>
-                                                    ) : r.asset_tier === "LOW_PX" ? (
-                                                        <span style={{ fontSize: 11, color: "var(--mw-text-3)" }}>
-                                                            Ticket &lt; R$ 25
+                                                    ) : hasMidEst ? (
+                                                        <span
+                                                            style={{
+                                                                display: "inline-block",
+                                                                marginTop: 2,
+                                                                fontSize: 9.5,
+                                                                fontWeight: 500,
+                                                                color: "#d4a259",
+                                                                background: "#211d17",
+                                                                border: "1px solid rgba(212, 162, 89, 0.4)",
+                                                                padding: "1px 5px",
+                                                                borderRadius: 4,
+                                                            }}
+                                                        >
+                                                            {mtm.bookStatus === "EOD_REF" ? "Estimado · pregão fechado" : "Estimado · sem book 2p"}
                                                         </span>
-                                                    ) : (
-                                                        <span style={{ fontSize: 11, color: "var(--mw-text-3)" }}>
-                                                            Aguardando
-                                                        </span>
+                                                    ) : null}
+                                                    {displayUnit !== null && (
+                                                        <div style={{ fontSize: 10.5, fontWeight: 400, color: "var(--mw-text-2)", marginTop: 2 }}>
+                                                            R$ {fmtBrl(pt.netEntry)} → R$ {fmtBrl(displayUnit)}/op
+                                                            {tpPct !== null ? ` · ${tpPct}% do TP` : ""}
+                                                        </div>
+                                                    )}
+                                                    {hasLiveLiq && hasMidEst && (
+                                                        <div style={{ fontSize: 10, fontWeight: 400, color: "var(--mw-text-3)" }}>
+                                                            Ref. Mid {mtm.pnlMidBrl >= 0 ? "+" : ""}R$ {fmtBrl(mtm.pnlMidBrl)}
+                                                        </div>
+                                                    )}
+                                                    {(pt.mfe_liq_brl !== null && pt.mfe_liq_brl !== undefined) && (
+                                                        <div style={{ fontSize: 10, fontWeight: 400, color: "var(--mw-text-3)" }}>
+                                                            MFE {fmtBrl(pt.mfe_liq_brl, 0)} · MAE {fmtBrl(pt.mae_liq_brl, 0)}
+                                                        </div>
                                                     )}
                                                 </td>
-                                                <td style={{ padding: "8px 10px", color: "var(--mw-text-1)", fontWeight: 500 }}>
-                                                    {r.top_strategy}
+                                                <td style={{ padding: "6px 8px" }}>
+                                                    <span
+                                                        style={{
+                                                            fontSize: 10.5,
+                                                            fontWeight: 500,
+                                                            color: alertBadge.color,
+                                                            background: alertBadge.bg,
+                                                            border: `1px solid ${alertBadge.border}`,
+                                                            padding: "2px 7px",
+                                                            borderRadius: 5,
+                                                            whiteSpace: "nowrap",
+                                                        }}
+                                                    >
+                                                        {alertBadge.label}
+                                                    </span>
+                                                </td>
+                                                <td style={{ padding: "6px 8px", textAlign: "right", whiteSpace: "nowrap" }}>
+                                                    {closingId === pt.id ? (
+                                                        <div style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                                                            <input
+                                                                type="text"
+                                                                value={closeForm.exitDebit}
+                                                                onChange={(e) => setCloseForm((f) => ({ ...f, exitDebit: e.target.value }))}
+                                                                className="mw-mono"
+                                                                title="Preço unitário de saída"
+                                                                style={{
+                                                                    width: 64,
+                                                                    height: 26,
+                                                                    padding: "0 6px",
+                                                                    borderRadius: 5,
+                                                                    border: "1px solid var(--mw-hairline)",
+                                                                    background: "var(--mw-chrome)",
+                                                                    color: "var(--mw-text-1)",
+                                                                    fontSize: 11,
+                                                                }}
+                                                            />
+                                                            <select
+                                                                className="mw-select"
+                                                                value={closeForm.reason}
+                                                                onChange={(e) => setCloseForm((f) => ({ ...f, reason: e.target.value }))}
+                                                                style={{ height: 26, fontSize: 11 }}
+                                                            >
+                                                                <option value="TP 50%">TP 50%</option>
+                                                                <option value="SL -50%">SL -50%</option>
+                                                                <option value="Prazo D-1 / 5du">Prazo</option>
+                                                                <option value="Manual">Manual</option>
+                                                            </select>
+                                                            <button type="button" className="mw-btn mw-btn-secondary" style={{ color: "#4cc38a" }} onClick={() => handleConfirmClose(pt)}>
+                                                                Salvar
+                                                            </button>
+                                                            <button type="button" className="mw-btn mw-btn-secondary" onClick={() => setClosingId(null)}>
+                                                                Cancelar
+                                                            </button>
+                                                        </div>
+                                                    ) : (
+                                                        <div style={{ display: "inline-flex", gap: 6 }}>
+                                                            <button
+                                                                type="button"
+                                                                className="mw-btn mw-btn-secondary"
+                                                                onClick={() => handleStartClose(pt, mtm.liqUnit ?? mtm.midUnit ?? pt.netEntry)}
+                                                            >
+                                                                Encerrar
+                                                            </button>
+                                                            {ptMode !== "AUTO_RADAR" && (
+                                                                <button
+                                                                    type="button"
+                                                                    className="mw-btn mw-btn-secondary"
+                                                                    onClick={() => handleRemovePaper(pt)}
+                                                                >
+                                                                    Excluir
+                                                                </button>
+                                                            )}
+                                                        </div>
+                                                    )}
                                                 </td>
                                             </tr>
                                         );
-                                    })
-                                )}
+                                    })}
+                                </tbody>
+                            </table>
+                        </div>
+                    )
+                ) : visibleJournalClosed.length === 0 ? (
+                    <div style={{ padding: "12px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)", fontSize: 12, color: "var(--mw-text-3)" }}>
+                        Nenhuma operação encerrada registrada ainda. Ao clicar em <strong style={{ color: "var(--mw-text-1)", fontWeight: 500 }}>Encerrar</strong> numa posição aberta (ou quando o <strong style={{ color: "var(--mw-text-1)", fontWeight: 500 }}>AUTO RADAR</strong> atinge TP/SL/Prazo), o resultado realizado fica congelado aqui.
+                    </div>
+                ) : (
+                    <div style={{ overflowX: "auto" }}>
+                        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
+                            <thead>
+                                <tr style={{ borderBottom: "1px solid var(--mw-hairline)", color: "var(--mw-text-3)", textAlign: "left" }}>
+                                    <th style={{ padding: "6px 8px", fontWeight: 500 }}>Carteira</th>
+                                    <th style={{ padding: "6px 8px", fontWeight: 500 }}>Entrada → Saída</th>
+                                    <th style={{ padding: "6px 8px", fontWeight: 500 }}>Ativo / Venc.</th>
+                                    <th style={{ padding: "6px 8px", fontWeight: 500 }}>Estratégia</th>
+                                    <th style={{ padding: "6px 8px", fontWeight: 500 }}>Lote</th>
+                                    <th style={{ padding: "6px 8px", fontWeight: 500 }}>Preço Ent. → Saída</th>
+                                    <th style={{ padding: "6px 8px", fontWeight: 500 }}>MFE / MAE</th>
+                                    <th style={{ padding: "6px 8px", fontWeight: 500 }}>PnL Realizado</th>
+                                    <th style={{ padding: "6px 8px", fontWeight: 500 }}>Motivo</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {visibleJournalClosed.map((ct) => {
+                                    const cMode = ct.mode || "PAPER";
+                                    const modeStyle =
+                                        cMode === "AUTO_RADAR"
+                                            ? { label: "AUTO RADAR", color: "#d4a259", bg: "#211d17" }
+                                            : cMode === "REAL"
+                                            ? { label: "REAL", color: "#4cc38a", bg: "#10231b" }
+                                            : { label: "PAPER", color: "#38bdf8", bg: "rgba(56, 189, 248, 0.12)" };
+                                    return (
+                                        <tr key={ct.id} style={{ borderBottom: "1px solid var(--mw-hairline)" }}>
+                                            <td style={{ padding: "6px 8px" }}>
+                                                <span
+                                                    className="mw-mono"
+                                                    style={{
+                                                        fontSize: 10.5,
+                                                        fontWeight: 500,
+                                                        color: modeStyle.color,
+                                                        background: modeStyle.bg,
+                                                        padding: "2px 6px",
+                                                        borderRadius: 4,
+                                                    }}
+                                                >
+                                                    {modeStyle.label}
+                                                </span>
+                                            </td>
+                                            <td className="mw-mono" style={{ padding: "6px 8px", color: "var(--mw-text-3)", fontSize: 10.5 }}>
+                                                <div>{ct.createdAt}</div>
+                                                <div>→ {ct.closedAt}</div>
+                                            </td>
+                                            <td className="mw-mono" style={{ padding: "6px 8px", color: "var(--mw-text-1)" }}>
+                                                {ct.symbol} · {fmtDateBr(ct.expiry).slice(0, 5)}
+                                            </td>
+                                            <td style={{ padding: "6px 8px", color: "var(--mw-text-2)" }}>{ct.name}</td>
+                                            <td className="mw-mono" style={{ padding: "6px 8px", color: "var(--mw-text-2)" }}>{fmtInt(ct.lot)}</td>
+                                            <td className="mw-mono" style={{ padding: "6px 8px", color: "var(--mw-text-2)" }}>
+                                                R$ {fmtBrl(ct.netEntry)} → R$ {fmtBrl(ct.exitDebit)}
+                                            </td>
+                                            <td className="mw-mono" style={{ padding: "6px 8px", color: "var(--mw-text-3)", fontSize: 11 }}>
+                                                {ct.mfe_liq_brl !== null && ct.mfe_liq_brl !== undefined
+                                                    ? `${fmtBrl(ct.mfe_liq_brl, 0)} / ${fmtBrl(ct.mae_liq_brl, 0)}`
+                                                    : "—"}
+                                            </td>
+                                            <td
+                                                className="mw-mono"
+                                                style={{
+                                                    padding: "6px 8px",
+                                                    fontWeight: 600,
+                                                    color: Number(ct.realizedPnl) >= 0 ? "var(--mw-pos)" : "var(--mw-neg)",
+                                                }}
+                                            >
+                                                {Number(ct.realizedPnl) >= 0 ? "+" : ""}R$ {fmtBrl(ct.realizedPnl)}
+                                            </td>
+                                            <td style={{ padding: "6px 8px", color: "var(--mw-text-3)" }}>{ct.exitReason}</td>
+                                        </tr>
+                                    );
+                                })}
                             </tbody>
                         </table>
                     </div>
-                </section>
-            )}
-
-            {/* Diagnóstico em 3 Cards */}
-            {data && (
-                <section
-                    style={{
-                        display: "grid",
-                        gridTemplateColumns: "repeat(auto-fit, minmax(290px, 1fr))",
-                        gap: 16,
-                    }}
-                >
-                    {/* Card 1: Viés e Muros */}
-                    <div className="mw-card" style={{ padding: 16, borderLeft: `2px solid ${viewStyle.color}` }}>
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
-                            <div>
-                                <div style={{ fontSize: 11, color: "var(--mw-text-3)", marginBottom: 4 }}>
-                                    Leitura do ativo · {data.symbol}
-                                </div>
-                                <div style={{ fontSize: 19, fontWeight: 600, color: viewStyle.color }}>
-                                    {data.view_label}
-                                </div>
-                            </div>
-                            <span
-                                className="mw-mono"
-                                style={{
-                                    fontSize: 11,
-                                    fontWeight: 500,
-                                    color: viewStyle.color,
-                                    background: viewStyle.bg,
-                                    padding: "3px 8px",
-                                    borderRadius: 6,
-                                }}
-                            >
-                                Confiança {data.confidence}%
-                            </span>
-                        </div>
-
-                        {/* Gauge */}
-                        <div style={{ marginTop: 14 }}>
-                            <div
-                                style={{
-                                    position: "relative",
-                                    height: 8,
-                                    borderRadius: 999,
-                                    background: "var(--mw-chrome)",
-                                    border: "1px solid var(--mw-hairline)",
-                                }}
-                            >
-                                <div
-                                    style={{
-                                        position: "absolute",
-                                        left: "50%",
-                                        top: -2,
-                                        bottom: -2,
-                                        width: 1,
-                                        background: "var(--mw-hairline-strong)",
-                                    }}
-                                />
-                                <div
-                                    style={{
-                                        position: "absolute",
-                                        left: `${gaugeLeftPct}%`,
-                                        top: "50%",
-                                        transform: "translate(-50%, -50%)",
-                                        width: 12,
-                                        height: 12,
-                                        borderRadius: "50%",
-                                        background: viewStyle.color,
-                                        border: "2px solid var(--mw-card)",
-                                    }}
-                                />
-                            </div>
-                            <div style={{ display: "flex", justifyContent: "space-between", marginTop: 5, fontSize: 11, color: "var(--mw-text-3)" }}>
-                                <span>Baixista</span>
-                                <span className="mw-mono">Vol score {data.vol_score}</span>
-                                <span>Altista</span>
-                            </div>
-                        </div>
-
-                        {data.event && (
-                            <div
-                                style={{
-                                    marginTop: 10,
-                                    padding: "6px 10px",
-                                    borderRadius: 6,
-                                    background: "#211d17",
-                                    border: "1px solid rgba(212, 162, 89, 0.35)",
-                                    color: "#d4a259",
-                                    fontSize: 11.5,
-                                }}
-                            >
-                                Alerta de evento / IV curta esticada ou vencimento muito próximo
-                            </div>
-                        )}
-
-                        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginTop: 12 }}>
-                            <div style={{ padding: "8px 10px", borderRadius: 8, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)" }}>
-                                <div style={{ fontSize: 11, color: "var(--mw-text-3)" }}>Put Wall (Suporte)</div>
-                                <div className="mw-mono" style={{ fontSize: 13, fontWeight: 600, color: "var(--mw-pos)", marginTop: 2 }}>
-                                    R$ {fmtBrl(data.support)}
-                                </div>
-                                {data.support2 && (
-                                    <div className="mw-mono" style={{ fontSize: 11, color: "var(--mw-text-3)" }}>
-                                        2º nível: R$ {fmtBrl(data.support2)}
-                                    </div>
-                                )}
-                            </div>
-                            <div style={{ padding: "8px 10px", borderRadius: 8, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)" }}>
-                                <div style={{ fontSize: 11, color: "var(--mw-text-3)" }}>Call Wall (Resistência)</div>
-                                <div className="mw-mono" style={{ fontSize: 13, fontWeight: 600, color: "var(--mw-neg)", marginTop: 2 }}>
-                                    R$ {fmtBrl(data.resistance)}
-                                </div>
-                                {data.resistance2 && (
-                                    <div className="mw-mono" style={{ fontSize: 11, color: "var(--mw-text-3)" }}>
-                                        2º nível: R$ {fmtBrl(data.resistance2)}
-                                    </div>
-                                )}
-                            </div>
-                        </div>
-                    </div>
-
-                    {/* Card 2: KPIs ao vivo */}
-                    <div className="mw-card" style={{ padding: 16 }}>
-                        <h2 style={{ fontSize: 13, fontWeight: 600, color: "var(--mw-text-1)", marginBottom: 10 }}>
-                            Painel de sinais · {data.symbol}
-                        </h2>
-                        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 8 }}>
-                            {[
-                                ["Spot", `R$ ${fmtBrl(data.spot)}`, "var(--mw-text-1)"],
-                                [
-                                    "Var. Dia",
-                                    data.trend?.available ? `${data.trend.chg1d >= 0 ? "+" : ""}${fmtBrl(data.trend.chg1d)}%` : "—",
-                                    (data.trend?.chg1d || 0) >= 0 ? "var(--mw-pos)" : "var(--mw-neg)",
-                                ],
-                                ["Strike ATM", `R$ ${fmtBrl(data.atm)}`, "var(--mw-accent-ink)"],
-                                ["EMA 20 / 50", data.trend?.ema20 ? `${fmtBrl(data.trend.ema20)} / ${fmtBrl(data.trend.ema50)}` : "—", "var(--mw-text-2)"],
-                                ["RSI-14", data.trend?.rsi14 ?? "—", "var(--mw-text-1)"],
-                                ["PCR (OI)", data.pcr !== null ? fmtBrl(data.pcr, 2) : "—", "var(--mw-text-1)"],
-                                ["IV ATM", `${fmtBrl(data.atm_iv, 1)}%`, "var(--mw-accent-ink)"],
-                                ["RV-20 / VRP", `${fmtBrl(data.rv20, 1)}% / ${data.vrp >= 0 ? "+" : ""}${fmtBrl(data.vrp, 1)}`, (data.vrp || 0) >= 3 ? "var(--mw-pos)" : (data.vrp || 0) <= 0 ? "var(--mw-accent-ink)" : "var(--mw-text-2)"],
-                                ["IV Rank 60d", `${Math.round(data.iv_rank60 ?? 50)}%`, (data.iv_rank60 ?? 50) >= 50 ? "var(--mw-flip)" : "var(--mw-accent-ink)"],
-                                ["IV Mensal", data.term_iv ? `${fmtBrl(data.term_iv, 1)}%` : "—", "var(--mw-text-2)"],
-                                ["Mov. Esperado", `±${fmtBrl(data.em_pct, 2)}% (R$ ${fmtBrl(data.straddle_pts)})`, "var(--mw-flip)"],
-                                ["Ticket BT 4A", data.asset_tier === "HIGH_PX" ? ">= R$ 25 (Apto)" : "< R$ 25 (Slippage alto)", data.asset_tier === "HIGH_PX" ? "var(--mw-pos)" : "var(--mw-flip)"],
-                            ].map(([lbl, val, col]) => (
-                                <div key={lbl} style={{ padding: "7px 9px", borderRadius: 8, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)" }}>
-                                    <div style={{ fontSize: 10.5, color: "var(--mw-text-3)" }}>{lbl}</div>
-                                    <div className="mw-mono" style={{ fontSize: 12, fontWeight: 600, color: col, marginTop: 2 }}>
-                                        {val}
-                                    </div>
-                                </div>
-                            ))}
-                        </div>
-                        <div style={{ display: "flex", justifyContent: "space-between", marginTop: 10, fontSize: 11, color: "var(--mw-text-3)" }} className="mw-mono">
-                            <span>Calls OI: {fmtInt(data.tot_ce_oi)} ({data.ce_uncovered_pct ?? 0}% desc.)</span>
-                            <span>Puts OI: {fmtInt(data.tot_pe_oi)} ({data.pe_uncovered_pct ?? 0}% desc.)</span>
-                        </div>
-                    </div>
-
-                    {/* Card 3: Razões */}
-                    <div className="mw-card" style={{ padding: 16 }}>
-                        <h2 style={{ fontSize: 13, fontWeight: 600, color: "var(--mw-text-1)", marginBottom: 10 }}>
-                            Por que esse viés
-                        </h2>
-                        <ul style={{ margin: 0, paddingLeft: 16, display: "flex", flexDirection: "column", gap: 6, fontSize: 12, color: "var(--mw-text-2)" }}>
-                            {(data.reasons?.length ? data.reasons : ["Sinais mistos entre tendência e posicionamento de OI."]).map((reason, idx) => (
-                                <li key={idx} style={{ lineHeight: 1.45 }}>
-                                    {reason}
-                                </li>
-                            ))}
-                        </ul>
-                    </div>
-                </section>
-            )}
+                )}
+            </section>
 
             {/* Seção D: Setups Validados em Backtest 4A (Walk-Forward 2023-2026) */}
             {data?.validated_setups?.length > 0 && (
@@ -2189,24 +3101,24 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
 
                                                 <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 6 }}>
                                                     <div style={{ padding: "5px 7px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)" }}>
-                                                        <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>Lote Sug. (R$ {fmtBrl(currentRiskBudget, 0)})</div>
+                                                        <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>Lote Sug. (Risco R$ {fmtBrl(currentRiskBudget, 0)})</div>
                                                         <div className="mw-mono" style={{ fontSize: 11.5, fontWeight: 600, color: "var(--mw-accent-ink)" }}>
                                                             {fmtInt(sizing.lot)} · R$ {fmtBrl(sizing.actualRisk, 0)}
                                                         </div>
                                                     </div>
                                                     <div style={{ padding: "5px 7px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)" }}>
-                                                        <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>Alvo TP50 · Saída Máx</div>
+                                                        <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>Alvo Lucro 50% · Prazo</div>
                                                         <div className="mw-mono" style={{ fontSize: 11.5, fontWeight: 600, color: "var(--mw-pos)" }}>
                                                             R$ {fmtBrl(vs.tp_target_debit)} · {fmtDateBr(vs.exit_deadline_date).slice(0, 5)}
                                                         </div>
                                                     </div>
                                                     <div style={{ padding: "5px 7px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)" }}>
-                                                        <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>Book · Mid · Custo</div>
+                                                        <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>Você paga (Book) · Mid</div>
                                                         <div className="mw-mono" style={{ fontSize: 11.5, fontWeight: 600, color: bMeta.color }}>
                                                             R$ {fmtBrl(vs.debit)} · Mid {fmtBrl(vs.net_mid ?? vs.debit)}
                                                         </div>
                                                         <div className="mw-mono" style={{ fontSize: 10, color: "var(--mw-text-3)" }}>
-                                                            Spread {vs.spread_cost_unit !== undefined ? `R$ ${fmtBrl(vs.spread_cost_unit)}` : "—"} · R/R {vs.rr_ratio !== null ? `${fmtBrl(vs.rr_ratio)}x` : "Vol"}
+                                                            Spread {vs.spread_cost_unit !== undefined ? `R$ ${fmtBrl(vs.spread_cost_unit)}` : "—"} · Retorno {vs.rr_ratio !== null ? `${fmtBrl(vs.rr_ratio)}x` : "Vol"}
                                                         </div>
                                                     </div>
                                                 </div>
@@ -2224,6 +3136,13 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
                                             </span>
                                             {vs.legs?.length > 0 && (
                                                 <div style={{ display: "inline-flex", gap: 6 }}>
+                                                    <button
+                                                        type="button"
+                                                        className="mw-btn mw-btn-secondary"
+                                                        onClick={() => handleSimulateItem(`VS:${vs.id}`)}
+                                                    >
+                                                        Simular
+                                                    </button>
                                                     <button
                                                         type="button"
                                                         className="mw-btn mw-btn-secondary"
@@ -2279,466 +3198,59 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
                 </section>
             )}
 
-            {/* Seção E: Diário Persistente Zero-Repintura & Posições Abertas */}
-            <section className="mw-card" style={{ padding: "14px 16px", display: "flex", flexDirection: "column", gap: 10 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
-                    <div style={{ borderLeft: "2px solid #38bdf8", paddingLeft: 10 }}>
-                        <h2 style={{ fontSize: 14, fontWeight: 600, color: "var(--mw-text-1)" }}>
-                            Diário Zero-Repintura &amp; Posições Abertas ({mergedOpenTrades.length} abertas · {mergedClosedTrades.length} encerradas)
-                        </h2>
-                        <span style={{ fontSize: 12, color: "var(--mw-text-3)" }}>
-                            Entrada congelada pelo book no servidor · MTM conservador na liquidação (BUY zera no Bid, SELL zera no Ask){quotesTimestamp ? ` · ${quotesTimestamp}` : ""}
-                        </span>
-                    </div>
-
-                    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                        <div className="mw-track">
-                            <button
-                                type="button"
-                                className="mw-btn"
-                                data-active={journalTab === "OPEN" ? "true" : "false"}
-                                onClick={() => setJournalTab("OPEN")}
-                            >
-                                Abertas ({mergedOpenTrades.length})
-                            </button>
-                            <button
-                                type="button"
-                                className="mw-btn"
-                                data-active={journalTab === "CLOSED" ? "true" : "false"}
-                                onClick={() => setJournalTab("CLOSED")}
-                            >
-                                Histórico ({mergedClosedTrades.length})
-                            </button>
-                        </div>
-
-                        <div className="mw-track">
-                            {["ALL", "AUTO_RADAR", "REAL", "PAPER"].map((flt) => (
-                                <button
-                                    key={flt}
-                                    type="button"
-                                    className="mw-btn mw-mono"
-                                    data-active={journalFilter === flt ? "true" : "false"}
-                                    onClick={() => setJournalFilter(flt)}
-                                >
-                                    {flt === "ALL" ? "Todas" : flt === "AUTO_RADAR" ? "AUTO" : flt}
-                                </button>
-                            ))}
-                        </div>
-
-                        <button
-                            type="button"
-                            className="mw-btn mw-btn-secondary"
-                            onClick={() => {
-                                loadJournal(true);
-                                if (openTickersKey) loadOpenQuotes(openTickersKey);
-                            }}
-                            disabled={journalLoading}
-                        >
-                            {journalLoading ? "Atualizando MTM..." : "Atualizar MTM"}
-                        </button>
-
-                        {mergedClosedTrades.length > 0 && (
-                            <button type="button" className="mw-btn mw-btn-secondary" onClick={handleExportClosedCsv}>
-                                Exportar CSV
-                            </button>
-                        )}
-                    </div>
-                </div>
-
-                {journalNotice && (
-                    <div
-                        className="mw-mono"
-                        style={{
-                            padding: "7px 10px",
-                            borderRadius: 6,
-                            background: "var(--mw-chrome)",
-                            border: "1px solid var(--mw-hairline)",
-                            color: "var(--mw-accent-ink)",
-                            fontSize: 11.5,
-                            display: "flex",
-                            justifyContent: "space-between",
-                            alignItems: "center",
-                            gap: 8,
-                        }}
-                    >
-                        <span>{journalNotice}</span>
-                        <button type="button" className="mw-btn mw-btn-secondary" onClick={() => setJournalNotice("")}>
-                            Fechar
-                        </button>
-                    </div>
-                )}
-
-                {serverJournal?.summary?.[journalFilter] && (
-                    <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(120px, 1fr))", gap: 8 }}>
-                        {(() => {
-                            const sm = serverJournal.summary[journalFilter];
-                            return [
-                                ["Abertas (Servidor)", `${sm.open_count} (${sm.open_with_book_count} c/ book)`, "var(--mw-text-1)"],
-                                ["MTM Liquidação Real", `${Number(sm.open_pnl_liq_brl || 0) >= 0 ? "+" : ""}R$ ${fmtBrl(sm.open_pnl_liq_brl || 0)}`, Number(sm.open_pnl_liq_brl || 0) >= 0 ? "var(--mw-pos)" : "var(--mw-neg)"],
-                                ["PnL Realizado", `${Number(sm.realized_pnl_brl || 0) >= 0 ? "+" : ""}R$ ${fmtBrl(sm.realized_pnl_brl || 0)}`, Number(sm.realized_pnl_brl || 0) >= 0 ? "var(--mw-pos)" : "var(--mw-neg)"],
-                                ["Win Rate", sm.win_rate_pct !== null && sm.win_rate_pct !== undefined ? `${sm.win_rate_pct}% (${sm.wins_count}/${sm.closed_count})` : "—", "var(--mw-accent-ink)"],
-                            ].map(([lbl, val, col]) => (
-                                <div key={lbl} style={{ padding: "6px 10px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)" }}>
-                                    <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>{lbl}</div>
-                                    <div className="mw-mono" style={{ fontSize: 12.5, fontWeight: 600, color: col, marginTop: 2 }}>
-                                        {val}
-                                    </div>
-                                </div>
-                            ));
-                        })()}
-                    </div>
-                )}
-
-                {journalTab === "OPEN" ? (
-                    visibleJournalOpen.length === 0 ? (
-                        <div style={{ padding: "12px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)", fontSize: 12, color: "var(--mw-text-3)" }}>
-                            Nenhuma posição aberta neste filtro. Sinais validados <strong style={{ color: "var(--mw-text-1)", fontWeight: 500 }}>ACTIVE com BOOK OK</strong> entram automaticamente em <strong style={{ color: "var(--mw-text-1)", fontWeight: 500 }}>AUTO</strong>, ou clique em <strong style={{ color: "var(--mw-text-1)", fontWeight: 500 }}>+ {activeMode}</strong> em qualquer card confirmando seu preço executado.
-                        </div>
-                    ) : (
-                        <div style={{ overflowX: "auto" }}>
-                            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
-                                <thead>
-                                    <tr style={{ borderBottom: "1px solid var(--mw-hairline)", color: "var(--mw-text-3)", textAlign: "left" }}>
-                                        <th style={{ padding: "6px 8px", fontWeight: 500 }}>Carteira / Entrada</th>
-                                        <th style={{ padding: "6px 8px", fontWeight: 500 }}>Ativo / Venc.</th>
-                                        <th style={{ padding: "6px 8px", fontWeight: 500 }}>Estratégia</th>
-                                        <th style={{ padding: "6px 8px", fontWeight: 500 }}>Pernas &amp; Book Atual</th>
-                                        <th style={{ padding: "6px 8px", fontWeight: 500 }}>Lote</th>
-                                        <th style={{ padding: "6px 8px", fontWeight: 500 }}>Entrada Congelada</th>
-                                        <th style={{ padding: "6px 8px", fontWeight: 500 }}>P&amp;L Liquidação (Real)</th>
-                                        <th style={{ padding: "6px 8px", fontWeight: 500 }}>Status Saída</th>
-                                        <th style={{ padding: "6px 8px", fontWeight: 500, textAlign: "right" }}>Ações</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {visibleJournalOpen.map((pt) => {
-                                        const mtm = computeConservativeMtm(pt, liveQuotes, priceLookup, data);
-                                        const ptMode = pt.mode || "PAPER";
-                                        const bMeta = bookBadgeMeta(mtm.bookStatus);
-                                        const modeStyle =
-                                            ptMode === "AUTO_RADAR"
-                                                ? { label: "AUTO RADAR", color: "#d4a259", bg: "#211d17" }
-                                                : ptMode === "REAL"
-                                                ? { label: "REAL", color: "#4cc38a", bg: "#10231b" }
-                                                : { label: "PAPER", color: "#38bdf8", bg: "rgba(56, 189, 248, 0.12)" };
-
-                                        const refUnit = mtm.liqUnit ?? mtm.midUnit;
-                                        let tpPct = null;
-                                        if (refUnit !== null && pt.tpTargetDebit && pt.tpTargetDebit > pt.netEntry) {
-                                            tpPct = Math.round(((refUnit - pt.netEntry) / (pt.tpTargetDebit - pt.netEntry)) * 100);
-                                        }
-
-                                        let alertBadge = { label: "Em aberto", color: "var(--mw-text-2)", bg: "var(--mw-chrome)", border: "var(--mw-hairline)" };
-                                        if (mtm.liqUnit !== null && pt.tpTargetDebit && mtm.liqUnit >= pt.tpTargetDebit) {
-                                            alertBadge = { label: "BATEU TP 50%", color: "#4cc38a", bg: "#10231b", border: "rgba(76, 195, 138, 0.45)" };
-                                        } else if (mtm.liqUnit !== null && pt.slTargetDebit && mtm.liqUnit <= pt.slTargetDebit) {
-                                            alertBadge = { label: "BATEU STOP -50%", color: "#e5484d", bg: "#261316", border: "rgba(229, 72, 77, 0.45)" };
-                                        } else if (pt.exitDeadlineDate && todayIso >= pt.exitDeadlineDate) {
-                                            alertBadge = { label: "SAIR HOJE (Prazo)", color: "#d4a259", bg: "#211d17", border: "rgba(212, 162, 89, 0.45)" };
-                                        }
-
-                                        return (
-                                            <tr key={pt.id} style={{ borderBottom: "1px solid var(--mw-hairline)" }}>
-                                                <td style={{ padding: "6px 8px" }}>
-                                                    <span
-                                                        className="mw-mono"
-                                                        style={{
-                                                            fontSize: 10.5,
-                                                            fontWeight: 500,
-                                                            color: modeStyle.color,
-                                                            background: modeStyle.bg,
-                                                            padding: "2px 6px",
-                                                            borderRadius: 4,
-                                                            display: "inline-block",
-                                                        }}
-                                                    >
-                                                        {modeStyle.label}
-                                                    </span>
-                                                    <div className="mw-mono" style={{ fontSize: 10, color: "var(--mw-text-3)", marginTop: 2 }}>
-                                                        {pt.createdAt}
-                                                    </div>
-                                                </td>
-                                                <td className="mw-mono" style={{ padding: "6px 8px", color: "var(--mw-text-1)" }}>
-                                                    {pt.symbol} · {fmtDateBr(pt.expiry).slice(0, 5)}
-                                                    {pt.spotEntry && (
-                                                        <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>Spot R$ {fmtBrl(pt.spotEntry)}</div>
-                                                    )}
-                                                </td>
-                                                <td style={{ padding: "6px 8px", color: "var(--mw-text-1)", fontWeight: 500 }}>
-                                                    {pt.name}
-                                                    {pt.tpTargetDebit && (
-                                                        <div className="mw-mono" style={{ fontSize: 10.5, fontWeight: 400, color: "var(--mw-text-3)" }}>
-                                                            TP R$ {fmtBrl(pt.tpTargetDebit)} · Prazo {fmtDateBr(pt.exitDeadlineDate).slice(0, 5)}
-                                                        </div>
-                                                    )}
-                                                </td>
-                                                <td className="mw-mono" style={{ padding: "6px 8px", color: "var(--mw-text-2)", fontSize: 10.5 }}>
-                                                    {(mtm.mtmLegs || pt.legs || []).map((l, idx) => (
-                                                        <div key={`${l.ticker}_${idx}`} style={{ whiteSpace: "nowrap" }}>
-                                                            {l.action === "BUY" ? "+" : "-"}{l.ticker}:{" "}
-                                                            <span style={{ color: l.quote_status === "LIVE_BOOK" ? "var(--mw-text-1)" : "var(--mw-text-3)" }}>
-                                                                {l.bid > 0 || l.ask > 0
-                                                                    ? `${fmtBrl(l.bid)}×${fmtBrl(l.ask)}${l.bid_qty || l.ask_qty ? ` (${fmtInt(l.bid_qty)}×${fmtInt(l.ask_qty)})` : ""}`
-                                                                    : legStatusShort(l.quote_status)}
-                                                            </span>
-                                                        </div>
-                                                    ))}
-                                                    <span
-                                                        style={{
-                                                            display: "inline-block",
-                                                            marginTop: 2,
-                                                            fontSize: 9.5,
-                                                            color: bMeta.color,
-                                                            background: bMeta.bg,
-                                                            border: `1px solid ${bMeta.border}`,
-                                                            padding: "1px 5px",
-                                                            borderRadius: 4,
-                                                        }}
-                                                    >
-                                                        {bMeta.label}
-                                                    </span>
-                                                </td>
-                                                <td className="mw-mono" style={{ padding: "6px 8px", color: "var(--mw-text-2)" }}>
-                                                    {fmtInt(pt.lot)}
-                                                </td>
-                                                <td className="mw-mono" style={{ padding: "6px 8px", color: "var(--mw-text-2)" }}>
-                                                    {pt.unit === "CREDIT" ? "Créd." : "Déb."} R$ {fmtBrl(pt.netEntry * pt.lot)}
-                                                    <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>
-                                                        R$ {fmtBrl(pt.netEntry)}/op · {pt.bookStatusEntry}
-                                                    </div>
-                                                    {pt.entrySpreadCostUnit > 0 && (
-                                                        <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>
-                                                            Spread ent. R$ {fmtBrl(pt.entrySpreadCostUnit)}/op
-                                                        </div>
-                                                    )}
-                                                </td>
-                                                <td
-                                                    className="mw-mono"
-                                                    style={{
-                                                        padding: "6px 8px",
-                                                        fontWeight: 600,
-                                                        color:
-                                                            mtm.pnlLiqBrl === null
-                                                                ? "var(--mw-text-3)"
-                                                                : mtm.pnlLiqBrl >= 0
-                                                                ? "var(--mw-pos)"
-                                                                : "var(--mw-neg)",
-                                                    }}
-                                                >
-                                                    {mtm.pnlLiqBrl === null
-                                                        ? "Sem book 2p"
-                                                        : `${mtm.pnlLiqBrl >= 0 ? "+" : ""}R$ ${fmtBrl(mtm.pnlLiqBrl)}`}
-                                                    {mtm.liqUnit !== null && (
-                                                        <div style={{ fontSize: 10, fontWeight: 400, color: "var(--mw-text-3)" }}>
-                                                            Liq. R$ {fmtBrl(mtm.liqUnit)}/op {tpPct !== null ? `(${tpPct}% TP)` : ""}
-                                                        </div>
-                                                    )}
-                                                    {mtm.pnlMidBrl !== null && (
-                                                        <div style={{ fontSize: 10, fontWeight: 400, color: "var(--mw-text-3)" }}>
-                                                            Ref. Mid {mtm.pnlMidBrl >= 0 ? "+" : ""}R$ {fmtBrl(mtm.pnlMidBrl)}
-                                                        </div>
-                                                    )}
-                                                    {(pt.mfe_liq_brl !== null && pt.mfe_liq_brl !== undefined) && (
-                                                        <div style={{ fontSize: 10, fontWeight: 400, color: "var(--mw-text-3)" }}>
-                                                            MFE {fmtBrl(pt.mfe_liq_brl, 0)} · MAE {fmtBrl(pt.mae_liq_brl, 0)}
-                                                        </div>
-                                                    )}
-                                                </td>
-                                                <td style={{ padding: "6px 8px" }}>
-                                                    <span
-                                                        style={{
-                                                            fontSize: 10.5,
-                                                            fontWeight: 500,
-                                                            color: alertBadge.color,
-                                                            background: alertBadge.bg,
-                                                            border: `1px solid ${alertBadge.border}`,
-                                                            padding: "2px 7px",
-                                                            borderRadius: 5,
-                                                            whiteSpace: "nowrap",
-                                                        }}
-                                                    >
-                                                        {alertBadge.label}
-                                                    </span>
-                                                </td>
-                                                <td style={{ padding: "6px 8px", textAlign: "right", whiteSpace: "nowrap" }}>
-                                                    {closingId === pt.id ? (
-                                                        <div style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                                                            <input
-                                                                type="text"
-                                                                value={closeForm.exitDebit}
-                                                                onChange={(e) => setCloseForm((f) => ({ ...f, exitDebit: e.target.value }))}
-                                                                className="mw-mono"
-                                                                title="Preço unitário de saída"
-                                                                style={{
-                                                                    width: 64,
-                                                                    height: 26,
-                                                                    padding: "0 6px",
-                                                                    borderRadius: 5,
-                                                                    border: "1px solid var(--mw-hairline)",
-                                                                    background: "var(--mw-chrome)",
-                                                                    color: "var(--mw-text-1)",
-                                                                    fontSize: 11,
-                                                                }}
-                                                            />
-                                                            <select
-                                                                className="mw-select"
-                                                                value={closeForm.reason}
-                                                                onChange={(e) => setCloseForm((f) => ({ ...f, reason: e.target.value }))}
-                                                                style={{ height: 26, fontSize: 11 }}
-                                                            >
-                                                                <option value="TP 50%">TP 50%</option>
-                                                                <option value="SL -50%">SL -50%</option>
-                                                                <option value="Prazo D-1 / 5du">Prazo</option>
-                                                                <option value="Manual">Manual</option>
-                                                            </select>
-                                                            <button type="button" className="mw-btn mw-btn-secondary" style={{ color: "#4cc38a" }} onClick={() => handleConfirmClose(pt)}>
-                                                                Salvar
-                                                            </button>
-                                                            <button type="button" className="mw-btn mw-btn-secondary" onClick={() => setClosingId(null)}>
-                                                                Cancelar
-                                                            </button>
-                                                        </div>
-                                                    ) : (
-                                                        <div style={{ display: "inline-flex", gap: 6 }}>
-                                                            <button
-                                                                type="button"
-                                                                className="mw-btn mw-btn-secondary"
-                                                                onClick={() => handleStartClose(pt, mtm.liqUnit ?? mtm.midUnit ?? pt.netEntry)}
-                                                            >
-                                                                Encerrar
-                                                            </button>
-                                                            {ptMode !== "AUTO_RADAR" && (
-                                                                <button
-                                                                    type="button"
-                                                                    className="mw-btn mw-btn-secondary"
-                                                                    onClick={() => handleRemovePaper(pt)}
-                                                                >
-                                                                    Excluir
-                                                                </button>
-                                                            )}
-                                                        </div>
-                                                    )}
-                                                </td>
-                                            </tr>
-                                        );
-                                    })}
-                                </tbody>
-                            </table>
-                        </div>
-                    )
-                ) : visibleJournalClosed.length === 0 ? (
-                    <div style={{ padding: "12px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)", fontSize: 12, color: "var(--mw-text-3)" }}>
-                        Nenhuma operação encerrada registrada ainda. Ao clicar em <strong style={{ color: "var(--mw-text-1)", fontWeight: 500 }}>Encerrar</strong> numa posição aberta (ou quando o <strong style={{ color: "var(--mw-text-1)", fontWeight: 500 }}>AUTO RADAR</strong> atinge TP/SL/Prazo), o resultado realizado fica congelado aqui.
-                    </div>
-                ) : (
-                    <div style={{ overflowX: "auto" }}>
-                        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
-                            <thead>
-                                <tr style={{ borderBottom: "1px solid var(--mw-hairline)", color: "var(--mw-text-3)", textAlign: "left" }}>
-                                    <th style={{ padding: "6px 8px", fontWeight: 500 }}>Carteira</th>
-                                    <th style={{ padding: "6px 8px", fontWeight: 500 }}>Entrada → Saída</th>
-                                    <th style={{ padding: "6px 8px", fontWeight: 500 }}>Ativo / Venc.</th>
-                                    <th style={{ padding: "6px 8px", fontWeight: 500 }}>Estratégia</th>
-                                    <th style={{ padding: "6px 8px", fontWeight: 500 }}>Lote</th>
-                                    <th style={{ padding: "6px 8px", fontWeight: 500 }}>Preço Ent. → Saída</th>
-                                    <th style={{ padding: "6px 8px", fontWeight: 500 }}>MFE / MAE</th>
-                                    <th style={{ padding: "6px 8px", fontWeight: 500 }}>PnL Realizado</th>
-                                    <th style={{ padding: "6px 8px", fontWeight: 500 }}>Motivo</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {visibleJournalClosed.map((ct) => {
-                                    const cMode = ct.mode || "PAPER";
-                                    const modeStyle =
-                                        cMode === "AUTO_RADAR"
-                                            ? { label: "AUTO RADAR", color: "#d4a259", bg: "#211d17" }
-                                            : cMode === "REAL"
-                                            ? { label: "REAL", color: "#4cc38a", bg: "#10231b" }
-                                            : { label: "PAPER", color: "#38bdf8", bg: "rgba(56, 189, 248, 0.12)" };
-                                    return (
-                                        <tr key={ct.id} style={{ borderBottom: "1px solid var(--mw-hairline)" }}>
-                                            <td style={{ padding: "6px 8px" }}>
-                                                <span
-                                                    className="mw-mono"
-                                                    style={{
-                                                        fontSize: 10.5,
-                                                        fontWeight: 500,
-                                                        color: modeStyle.color,
-                                                        background: modeStyle.bg,
-                                                        padding: "2px 6px",
-                                                        borderRadius: 4,
-                                                    }}
-                                                >
-                                                    {modeStyle.label}
-                                                </span>
-                                            </td>
-                                            <td className="mw-mono" style={{ padding: "6px 8px", color: "var(--mw-text-3)", fontSize: 10.5 }}>
-                                                <div>{ct.createdAt}</div>
-                                                <div>→ {ct.closedAt}</div>
-                                            </td>
-                                            <td className="mw-mono" style={{ padding: "6px 8px", color: "var(--mw-text-1)" }}>
-                                                {ct.symbol} · {fmtDateBr(ct.expiry).slice(0, 5)}
-                                            </td>
-                                            <td style={{ padding: "6px 8px", color: "var(--mw-text-2)" }}>{ct.name}</td>
-                                            <td className="mw-mono" style={{ padding: "6px 8px", color: "var(--mw-text-2)" }}>{fmtInt(ct.lot)}</td>
-                                            <td className="mw-mono" style={{ padding: "6px 8px", color: "var(--mw-text-2)" }}>
-                                                R$ {fmtBrl(ct.netEntry)} → R$ {fmtBrl(ct.exitDebit)}
-                                            </td>
-                                            <td className="mw-mono" style={{ padding: "6px 8px", color: "var(--mw-text-3)", fontSize: 11 }}>
-                                                {ct.mfe_liq_brl !== null && ct.mfe_liq_brl !== undefined
-                                                    ? `${fmtBrl(ct.mfe_liq_brl, 0)} / ${fmtBrl(ct.mae_liq_brl, 0)}`
-                                                    : "—"}
-                                            </td>
-                                            <td
-                                                className="mw-mono"
-                                                style={{
-                                                    padding: "6px 8px",
-                                                    fontWeight: 600,
-                                                    color: Number(ct.realizedPnl) >= 0 ? "var(--mw-pos)" : "var(--mw-neg)",
-                                                }}
-                                            >
-                                                {Number(ct.realizedPnl) >= 0 ? "+" : ""}R$ {fmtBrl(ct.realizedPnl)}
-                                            </td>
-                                            <td style={{ padding: "6px 8px", color: "var(--mw-text-3)" }}>{ct.exitReason}</td>
-                                        </tr>
-                                    );
-                                })}
-                            </tbody>
-                        </table>
-                    </div>
-                )}
-            </section>
-
             {/* Saída Principal: Estratégias Ranqueadas */}
             {data && (
-                <section style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                <section ref={strategiesSectionRef} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
                         <div>
                             <h2 style={{ fontSize: 15, fontWeight: 600, color: "var(--mw-text-1)" }}>
-                                Estratégias ranqueadas para {data.symbol} ({fmtDateBr(data.expiry)} · {data.bdays} du)
+                                Estratégias para {data.symbol} ({fmtDateBr(data.expiry)} · {data.bdays} du)
                             </h2>
                             <span style={{ fontSize: 12, color: "var(--mw-text-3)" }}>
-                                Valores financeiros multiplicados pelo lote base de {fmtInt(safeLot)} opções · Selic {(Number(data.selic_rate || 0.1475) * 100).toFixed(2)}% a.a.
+                                Valores para lote base de {fmtInt(safeLot)} opções
+                                {simpleMode && !showAllStrategies && allFilteredStrategies.length > visibleStrategies.length
+                                    ? ` · exibindo ${visibleStrategies.length} melhores (recomendadas/viáveis)`
+                                    : ` · Selic ${(Number(data.selic_rate || 0.1475) * 100).toFixed(2)}% a.a.`}
                             </span>
                         </div>
 
-                        <div className="mw-track">
-                            <button
-                                type="button"
-                                className="mw-btn"
-                                data-active={fitFilter === "ALL" ? "true" : "false"}
-                                onClick={() => setFitFilter("ALL")}
-                            >
-                                Todas ({data.strategies?.length || 0})
-                            </button>
-                            <button
-                                type="button"
-                                className="mw-btn"
-                                data-active={fitFilter === "ACTIONABLE" ? "true" : "false"}
-                                onClick={() => setFitFilter("ACTIONABLE")}
-                            >
-                                Recomendadas e viáveis
-                            </button>
+                        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                            {simpleMode && allFilteredStrategies.length > visibleStrategies.length && (
+                                <button
+                                    type="button"
+                                    className="mw-btn mw-btn-secondary"
+                                    onClick={() => setShowAllStrategies(true)}
+                                >
+                                    Ver todas as {allFilteredStrategies.length} estratégias
+                                </button>
+                            )}
+                            {simpleMode && showAllStrategies && (
+                                <button
+                                    type="button"
+                                    className="mw-btn mw-btn-secondary"
+                                    onClick={() => setShowAllStrategies(false)}
+                                >
+                                    Só recomendadas/viáveis
+                                </button>
+                            )}
+                            <div className="mw-track">
+                                <button
+                                    type="button"
+                                    className="mw-btn"
+                                    data-active={fitFilter === "ALL" ? "true" : "false"}
+                                    onClick={() => setFitFilter("ALL")}
+                                >
+                                    Todas ({data.strategies?.length || 0})
+                                </button>
+                                <button
+                                    type="button"
+                                    className="mw-btn"
+                                    data-active={fitFilter === "ACTIONABLE" ? "true" : "false"}
+                                    onClick={() => setFitFilter("ACTIONABLE")}
+                                >
+                                    Recomendadas e viáveis
+                                </button>
+                            </div>
                         </div>
                     </div>
 
@@ -2897,7 +3409,7 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
                                     <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 6 }}>
                                         <div style={{ padding: "6px 8px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)" }}>
                                             <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>
-                                                {st.unit === "CREDIT" ? "Crédito líq. (Book)" : "Débito líq. (Book)"}
+                                                {st.unit === "CREDIT" ? "Você recebe (Book)" : "Você paga (Book)"}
                                             </div>
                                             <div className="mw-mono" style={{ fontSize: 11.5, fontWeight: 600, color: st.unit === "CREDIT" ? "var(--mw-pos)" : "var(--mw-accent-ink)" }}>
                                                 R$ {fmtBrl(netTotal)}
@@ -2913,26 +3425,29 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
                                         </div>
 
                                         <div style={{ padding: "6px 8px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)" }}>
-                                            <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>Lucro Máx.</div>
+                                            <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>Lucro máximo</div>
                                             <div className="mw-mono" style={{ fontSize: 11.5, fontWeight: 600, color: "var(--mw-pos)" }}>
                                                 {maxProfitTotal !== null ? `R$ ${fmtBrl(maxProfitTotal)}` : st.maxProfitNote || "Ilimitado"}
                                             </div>
                                         </div>
 
                                         <div style={{ padding: "6px 8px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)" }}>
-                                            <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>Perda Máx.</div>
+                                            <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>Risco máximo</div>
                                             <div className="mw-mono" style={{ fontSize: 11.5, fontWeight: 600, color: "var(--mw-neg)" }}>
                                                 {maxLossTotal !== null ? `R$ ${fmtBrl(maxLossTotal)}` : st.maxLossNote || "Ilimitado"}
                                             </div>
                                         </div>
 
-                                        <div style={{ padding: "6px 8px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)" }}>
-                                            <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>POP / Breakeven</div>
+                                        <div
+                                            title="POP = probabilidade estimada de lucro no vencimento; Equilíbrio = preço do ativo onde a operação empata no vencimento."
+                                            style={{ padding: "6px 8px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)" }}
+                                        >
+                                            <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>Chance (POP) / Empate</div>
                                             <div className="mw-mono" style={{ fontSize: 11.5, fontWeight: 600, color: "var(--mw-text-1)" }}>
                                                 {st.pop !== null && st.pop !== undefined ? `${st.pop}%` : "—"}
                                             </div>
                                             <div className="mw-mono" style={{ fontSize: 10, color: "var(--mw-text-3)" }}>
-                                                {(st.breakevens || []).map((b) => fmtBrl(b)).join(" / ") || "—"}
+                                                {(st.breakevens || []).map((b) => `R$ ${fmtBrl(b)}`).join(" / ") || "—"}
                                             </div>
                                         </div>
                                     </div>
@@ -2943,20 +3458,32 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
                                     {/* Gregas + Botão Registrar */}
                                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
                                         <div className="mw-mono" style={{ fontSize: 11, color: "var(--mw-text-3)", display: "flex", gap: 10, flexWrap: "wrap" }}>
-                                            <span>Δ {fmtBrl(st.greeks.delta * safeLot, 1)}</span>
-                                            <span>Γ {fmtBrl(st.greeks.gamma * safeLot, 2)}</span>
-                                            <span style={{ color: st.greeks.theta >= 0 ? "var(--mw-pos)" : "var(--mw-neg)" }}>
+                                            <span title="Delta: sensibilidade do prêmio a cada R$ 1 de variação na ação">Δ {fmtBrl(st.greeks.delta * safeLot, 1)}</span>
+                                            <span title="Gamma: velocidade de mudança do Delta">Γ {fmtBrl(st.greeks.gamma * safeLot, 2)}</span>
+                                            <span
+                                                title="Theta: ganho ou desgaste estimado pelo tempo por dia útil"
+                                                style={{ color: st.greeks.theta >= 0 ? "var(--mw-pos)" : "var(--mw-neg)" }}
+                                            >
                                                 Θ R$ {fmtBrl(st.greeks.theta * safeLot, 2)}/du
                                             </span>
-                                            <span>Vega R$ {fmtBrl(st.greeks.vega * safeLot, 2)}</span>
+                                            <span title="Vega: impacto de +1% na volatilidade implícita">Vega R$ {fmtBrl(st.greeks.vega * safeLot, 2)}</span>
                                         </div>
-                                        <button
-                                            type="button"
-                                            className="mw-btn mw-btn-secondary"
-                                            onClick={() => handleAddPaperTrade(st)}
-                                        >
-                                            + {activeMode} ({fmtInt(safeLot)})
-                                        </button>
+                                        <div style={{ display: "inline-flex", gap: 6, flexWrap: "wrap" }}>
+                                            <button
+                                                type="button"
+                                                className="mw-btn mw-btn-secondary"
+                                                onClick={() => handleSimulateItem(`ST:${st.key}`)}
+                                            >
+                                                Simular
+                                            </button>
+                                            <button
+                                                type="button"
+                                                className="mw-btn mw-btn-secondary"
+                                                onClick={() => handleAddPaperTrade(st)}
+                                            >
+                                                + {activeMode} ({fmtInt(safeLot)})
+                                            </button>
+                                        </div>
                                     </div>
 
                                     {st.alerts?.length > 0 && (
@@ -2981,6 +3508,396 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
                                 </article>
                             );
                         })}
+                    </div>
+                </section>
+            )}
+
+            {/* Camadas Técnicas Colapsáveis (Simples por padrão recolhido; Pro expandido) */}
+            <section className="mw-card" style={{ padding: "10px 14px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+                <div>
+                    <div style={{ fontSize: 12.5, fontWeight: 600, color: "var(--mw-text-1)" }}>
+                        Camadas técnicas e grade completa ({data?.symbol || symbol})
+                    </div>
+                    <div style={{ fontSize: 11.5, color: "var(--mw-text-3)" }}>
+                        Tabela dos 10 ativos, diagnóstico de 12 indicadores, mapa de Open Interest e playbook de referência
+                    </div>
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                    <button
+                        type="button"
+                        className="mw-btn mw-btn-secondary"
+                        data-active={effectiveFullScreener ? "true" : "false"}
+                        onClick={() => (simpleMode ? setShowFullScreener((v) => !v) : setShowScreener((v) => !v))}
+                    >
+                        {effectiveFullScreener ? "Ocultar tabela 10 ativos" : "Ver tabela completa dos 10 ativos"}
+                    </button>
+                    {simpleMode && (
+                        <button
+                            type="button"
+                            className="mw-btn mw-btn-secondary"
+                            data-active={showTechDetails ? "true" : "false"}
+                            onClick={() => setShowTechDetails((v) => !v)}
+                        >
+                            {showTechDetails ? "Ocultar diagnóstico técnico" : "Ver diagnóstico técnico, OI e Playbook"}
+                        </button>
+                    )}
+                </div>
+            </section>
+
+            {/* Screener dos 10 ativos */}
+            {effectiveFullScreener && (
+                <section className="mw-card" style={{ padding: "14px 16px" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10, gap: 8, flexWrap: "wrap" }}>
+                        <div>
+                            <h2 style={{ fontSize: 14, fontWeight: 600, color: "var(--mw-text-1)" }}>
+                                Screener dos 10 ativos com maior liquidez em opções
+                            </h2>
+                            <span style={{ fontSize: 12, color: "var(--mw-text-3)" }}>
+                                Ranking por setups ativos e confiança · clique em uma linha ou badge de vencimento para abrir
+                            </span>
+                        </div>
+                        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                            {screener?.generated && (
+                                <span className="mw-mono" style={{ fontSize: 11, color: "var(--mw-text-3)" }}>
+                                    {screener.generated}
+                                </span>
+                            )}
+                            <button
+                                type="button"
+                                className="mw-btn mw-btn-secondary"
+                                onClick={() => loadScreener(true)}
+                                disabled={screenerLoading}
+                            >
+                                {screenerLoading ? "Varrendo..." : "Reescanear"}
+                            </button>
+                        </div>
+                    </div>
+
+                    <div style={{ overflowX: "auto" }}>
+                        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
+                            <thead>
+                                <tr style={{ borderBottom: "1px solid var(--mw-hairline)", color: "var(--mw-text-3)", textAlign: "left" }}>
+                                    <th style={{ padding: "8px 10px", fontWeight: 500 }}>Ativo</th>
+                                    <th style={{ padding: "8px 10px", fontWeight: 500 }}>Spot</th>
+                                    <th style={{ padding: "8px 10px", fontWeight: 500 }}>Var. Dia</th>
+                                    <th style={{ padding: "8px 10px", fontWeight: 500 }}>Viés</th>
+                                    <th style={{ padding: "8px 10px", fontWeight: 500 }}>Confiança</th>
+                                    <th style={{ padding: "8px 10px", fontWeight: 500 }}>PCR</th>
+                                    <th style={{ padding: "8px 10px", fontWeight: 500 }}>IV / VRP / IVR</th>
+                                    <th style={{ padding: "8px 10px", fontWeight: 500 }}>Mov. Esp.</th>
+                                    <th style={{ padding: "8px 10px", fontWeight: 500 }}>Put / Call Wall</th>
+                                    <th style={{ padding: "8px 10px", fontWeight: 500 }}>Venc.</th>
+                                    <th style={{ padding: "8px 10px", fontWeight: 500 }}>Setup Validado 4A</th>
+                                    <th style={{ padding: "8px 10px", fontWeight: 500 }}>Estratégia #1</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {!screener?.rows?.length ? (
+                                    <tr>
+                                        <td colSpan={12} style={{ padding: "14px 10px", color: "var(--mw-text-3)" }}>
+                                            {screenerLoading ? "Carregando screener dos 10 ativos..." : "Sem linhas no screener."}
+                                        </td>
+                                    </tr>
+                                ) : (
+                                    screener.rows.map((r) => {
+                                        const vm = VIEW_META[r.view] || VIEW_META.neutral;
+                                        const isSelected = r.symbol === symbol;
+                                        const activeDetails = (r.validated_active_details || []).filter(
+                                            (ad) => cockpitCfg.includeStraddle || ad.id !== "BT_LONG_STRADDLE_35DU"
+                                        );
+                                        return (
+                                            <tr
+                                                key={r.symbol}
+                                                onClick={() => handleSelectSymbol(r.symbol)}
+                                                style={{
+                                                    cursor: "pointer",
+                                                    borderBottom: "1px solid var(--mw-hairline)",
+                                                    background: isSelected ? "var(--mw-raised)" : "transparent",
+                                                }}
+                                            >
+                                                <td className="mw-mono" style={{ padding: "8px 10px", fontWeight: 600, color: isSelected ? "var(--mw-accent)" : "var(--mw-text-1)" }}>
+                                                    {r.symbol}
+                                                </td>
+                                                <td className="mw-mono" style={{ padding: "8px 10px", color: "var(--mw-text-1)" }}>
+                                                    R$ {fmtBrl(r.spot)}
+                                                </td>
+                                                <td
+                                                    className="mw-mono"
+                                                    style={{
+                                                        padding: "8px 10px",
+                                                        color: (r.chg1d || 0) >= 0 ? "var(--mw-pos)" : "var(--mw-neg)",
+                                                    }}
+                                                >
+                                                    {r.chg1d !== null && r.chg1d !== undefined ? `${r.chg1d >= 0 ? "+" : ""}${fmtBrl(r.chg1d)}%` : "—"}
+                                                </td>
+                                                <td style={{ padding: "8px 10px" }}>
+                                                    <span
+                                                        style={{
+                                                            fontSize: 11,
+                                                            fontWeight: 500,
+                                                            color: vm.color,
+                                                            background: vm.bg,
+                                                            padding: "2px 7px",
+                                                            borderRadius: 5,
+                                                        }}
+                                                    >
+                                                        {r.view_label}
+                                                    </span>
+                                                </td>
+                                                <td className="mw-mono" style={{ padding: "8px 10px", color: "var(--mw-text-1)", fontWeight: 500 }}>
+                                                    {r.conf}%
+                                                </td>
+                                                <td className="mw-mono" style={{ padding: "8px 10px", color: "var(--mw-text-2)" }}>
+                                                    {r.pcr !== null ? fmtBrl(r.pcr, 2) : "—"}
+                                                </td>
+                                                <td className="mw-mono" style={{ padding: "8px 10px", color: "var(--mw-text-2)" }}>
+                                                    {fmtBrl(r.atm_iv, 1)}% / {r.vrp !== undefined && r.vrp !== null ? `${r.vrp >= 0 ? "+" : ""}${fmtBrl(r.vrp, 1)}` : "—"} / {r.iv_rank60 !== undefined && r.iv_rank60 !== null ? `${Math.round(r.iv_rank60)}%` : "—"}
+                                                </td>
+                                                <td className="mw-mono" style={{ padding: "8px 10px", color: "var(--mw-text-2)" }}>
+                                                    ±{fmtBrl(r.em_pct, 2)}%
+                                                </td>
+                                                <td className="mw-mono" style={{ padding: "8px 10px", color: "var(--mw-text-2)" }}>
+                                                    {fmtBrl(r.support)} / {fmtBrl(r.resistance)}
+                                                </td>
+                                                <td className="mw-mono" style={{ padding: "8px 10px", color: "var(--mw-text-3)" }}>
+                                                    {r.bdays} du
+                                                </td>
+                                                <td style={{ padding: "8px 10px" }}>
+                                                    {activeDetails.length > 0 ? (
+                                                        <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+                                                            {activeDetails.map((ad) => (
+                                                                <button
+                                                                    key={`${r.symbol}_${ad.id}_${ad.expiry}`}
+                                                                    type="button"
+                                                                    onClick={(e) => {
+                                                                        e.stopPropagation();
+                                                                        handleSelectSymbol(r.symbol, ad.expiry);
+                                                                    }}
+                                                                    style={{
+                                                                        fontSize: 11,
+                                                                        fontWeight: 500,
+                                                                        color: "#4cc38a",
+                                                                        background: "#10231b",
+                                                                        border: "1px solid rgba(76, 195, 138, 0.35)",
+                                                                        padding: "2px 7px",
+                                                                        borderRadius: 5,
+                                                                        cursor: "pointer",
+                                                                        whiteSpace: "nowrap",
+                                                                    }}
+                                                                >
+                                                                    {ad.short_label} ({ad.bdays} du)
+                                                                </button>
+                                                            ))}
+                                                        </div>
+                                                    ) : r.validated_active_count > 0 && cockpitCfg.includeStraddle ? (
+                                                        <span
+                                                            style={{
+                                                                fontSize: 11,
+                                                                fontWeight: 500,
+                                                                color: "#4cc38a",
+                                                                background: "#10231b",
+                                                                border: "1px solid rgba(76, 195, 138, 0.35)",
+                                                                padding: "2px 7px",
+                                                                borderRadius: 5,
+                                                                whiteSpace: "nowrap",
+                                                            }}
+                                                        >
+                                                            {(r.validated_active || []).join(", ")}
+                                                        </span>
+                                                    ) : r.asset_tier === "LOW_PX" ? (
+                                                        <span style={{ fontSize: 11, color: "var(--mw-text-3)" }}>
+                                                            Ticket &lt; R$ 25
+                                                        </span>
+                                                    ) : (
+                                                        <span style={{ fontSize: 11, color: "var(--mw-text-3)" }}>
+                                                            Aguardando
+                                                        </span>
+                                                    )}
+                                                </td>
+                                                <td style={{ padding: "8px 10px", color: "var(--mw-text-1)", fontWeight: 500 }}>
+                                                    {r.top_strategy}
+                                                </td>
+                                            </tr>
+                                        );
+                                    })
+                                )}
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+            )}
+
+            {effectiveShowTech && (
+                <>
+            {/* Diagnóstico em 3 Cards */}
+            {data && (
+                <section
+                    style={{
+                        display: "grid",
+                        gridTemplateColumns: "repeat(auto-fit, minmax(290px, 1fr))",
+                        gap: 16,
+                    }}
+                >
+                    {/* Card 1: Viés e Muros */}
+                    <div className="mw-card" style={{ padding: 16, borderLeft: `2px solid ${viewStyle.color}` }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
+                            <div>
+                                <div style={{ fontSize: 11, color: "var(--mw-text-3)", marginBottom: 4 }}>
+                                    Leitura do ativo · {data.symbol}
+                                </div>
+                                <div style={{ fontSize: 19, fontWeight: 600, color: viewStyle.color }}>
+                                    {data.view_label}
+                                </div>
+                            </div>
+                            <span
+                                className="mw-mono"
+                                style={{
+                                    fontSize: 11,
+                                    fontWeight: 500,
+                                    color: viewStyle.color,
+                                    background: viewStyle.bg,
+                                    padding: "3px 8px",
+                                    borderRadius: 6,
+                                }}
+                            >
+                                Confiança {data.confidence}%
+                            </span>
+                        </div>
+
+                        {/* Gauge */}
+                        <div style={{ marginTop: 14 }}>
+                            <div
+                                style={{
+                                    position: "relative",
+                                    height: 8,
+                                    borderRadius: 999,
+                                    background: "var(--mw-chrome)",
+                                    border: "1px solid var(--mw-hairline)",
+                                }}
+                            >
+                                <div
+                                    style={{
+                                        position: "absolute",
+                                        left: "50%",
+                                        top: -2,
+                                        bottom: -2,
+                                        width: 1,
+                                        background: "var(--mw-hairline-strong)",
+                                    }}
+                                />
+                                <div
+                                    style={{
+                                        position: "absolute",
+                                        left: `${gaugeLeftPct}%`,
+                                        top: "50%",
+                                        transform: "translate(-50%, -50%)",
+                                        width: 12,
+                                        height: 12,
+                                        borderRadius: "50%",
+                                        background: viewStyle.color,
+                                        border: "2px solid var(--mw-card)",
+                                    }}
+                                />
+                            </div>
+                            <div style={{ display: "flex", justifyContent: "space-between", marginTop: 5, fontSize: 11, color: "var(--mw-text-3)" }}>
+                                <span>Baixista</span>
+                                <span className="mw-mono">Vol score {data.vol_score}</span>
+                                <span>Altista</span>
+                            </div>
+                        </div>
+
+                        {data.event && (
+                            <div
+                                style={{
+                                    marginTop: 10,
+                                    padding: "6px 10px",
+                                    borderRadius: 6,
+                                    background: "#211d17",
+                                    border: "1px solid rgba(212, 162, 89, 0.35)",
+                                    color: "#d4a259",
+                                    fontSize: 11.5,
+                                }}
+                            >
+                                Alerta de evento / IV curta esticada ou vencimento muito próximo
+                            </div>
+                        )}
+
+                        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginTop: 12 }}>
+                            <div style={{ padding: "8px 10px", borderRadius: 8, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)" }}>
+                                <div style={{ fontSize: 11, color: "var(--mw-text-3)" }}>Put Wall (Suporte)</div>
+                                <div className="mw-mono" style={{ fontSize: 13, fontWeight: 600, color: "var(--mw-pos)", marginTop: 2 }}>
+                                    R$ {fmtBrl(data.support)}
+                                </div>
+                                {data.support2 && (
+                                    <div className="mw-mono" style={{ fontSize: 11, color: "var(--mw-text-3)" }}>
+                                        2º nível: R$ {fmtBrl(data.support2)}
+                                    </div>
+                                )}
+                            </div>
+                            <div style={{ padding: "8px 10px", borderRadius: 8, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)" }}>
+                                <div style={{ fontSize: 11, color: "var(--mw-text-3)" }}>Call Wall (Resistência)</div>
+                                <div className="mw-mono" style={{ fontSize: 13, fontWeight: 600, color: "var(--mw-neg)", marginTop: 2 }}>
+                                    R$ {fmtBrl(data.resistance)}
+                                </div>
+                                {data.resistance2 && (
+                                    <div className="mw-mono" style={{ fontSize: 11, color: "var(--mw-text-3)" }}>
+                                        2º nível: R$ {fmtBrl(data.resistance2)}
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Card 2: KPIs ao vivo */}
+                    <div className="mw-card" style={{ padding: 16 }}>
+                        <h2 style={{ fontSize: 13, fontWeight: 600, color: "var(--mw-text-1)", marginBottom: 10 }}>
+                            Painel de sinais · {data.symbol}
+                        </h2>
+                        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 8 }}>
+                            {[
+                                ["Spot", `R$ ${fmtBrl(data.spot)}`, "var(--mw-text-1)"],
+                                [
+                                    "Var. Dia",
+                                    data.trend?.available ? `${data.trend.chg1d >= 0 ? "+" : ""}${fmtBrl(data.trend.chg1d)}%` : "—",
+                                    (data.trend?.chg1d || 0) >= 0 ? "var(--mw-pos)" : "var(--mw-neg)",
+                                ],
+                                ["Strike ATM", `R$ ${fmtBrl(data.atm)}`, "var(--mw-accent-ink)"],
+                                ["EMA 20 / 50", data.trend?.ema20 ? `${fmtBrl(data.trend.ema20)} / ${fmtBrl(data.trend.ema50)}` : "—", "var(--mw-text-2)"],
+                                ["RSI-14", data.trend?.rsi14 ?? "—", "var(--mw-text-1)"],
+                                ["PCR (OI)", data.pcr !== null ? fmtBrl(data.pcr, 2) : "—", "var(--mw-text-1)"],
+                                ["IV ATM", `${fmtBrl(data.atm_iv, 1)}%`, "var(--mw-accent-ink)"],
+                                ["RV-20 / VRP", `${fmtBrl(data.rv20, 1)}% / ${data.vrp >= 0 ? "+" : ""}${fmtBrl(data.vrp, 1)}`, (data.vrp || 0) >= 3 ? "var(--mw-pos)" : (data.vrp || 0) <= 0 ? "var(--mw-accent-ink)" : "var(--mw-text-2)"],
+                                ["IV Rank 60d", `${Math.round(data.iv_rank60 ?? 50)}%`, (data.iv_rank60 ?? 50) >= 50 ? "var(--mw-flip)" : "var(--mw-accent-ink)"],
+                                ["IV Mensal", data.term_iv ? `${fmtBrl(data.term_iv, 1)}%` : "—", "var(--mw-text-2)"],
+                                ["Mov. Esperado", `±${fmtBrl(data.em_pct, 2)}% (R$ ${fmtBrl(data.straddle_pts)})`, "var(--mw-flip)"],
+                                ["Ticket BT 4A", data.asset_tier === "HIGH_PX" ? ">= R$ 25 (Apto)" : "< R$ 25 (Slippage alto)", data.asset_tier === "HIGH_PX" ? "var(--mw-pos)" : "var(--mw-flip)"],
+                            ].map(([lbl, val, col]) => (
+                                <div key={lbl} style={{ padding: "7px 9px", borderRadius: 8, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)" }}>
+                                    <div style={{ fontSize: 10.5, color: "var(--mw-text-3)" }}>{lbl}</div>
+                                    <div className="mw-mono" style={{ fontSize: 12, fontWeight: 600, color: col, marginTop: 2 }}>
+                                        {val}
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                        <div style={{ display: "flex", justifyContent: "space-between", marginTop: 10, fontSize: 11, color: "var(--mw-text-3)" }} className="mw-mono">
+                            <span>Calls OI: {fmtInt(data.tot_ce_oi)} ({data.ce_uncovered_pct ?? 0}% desc.)</span>
+                            <span>Puts OI: {fmtInt(data.tot_pe_oi)} ({data.pe_uncovered_pct ?? 0}% desc.)</span>
+                        </div>
+                    </div>
+
+                    {/* Card 3: Razões */}
+                    <div className="mw-card" style={{ padding: 16 }}>
+                        <h2 style={{ fontSize: 13, fontWeight: 600, color: "var(--mw-text-1)", marginBottom: 10 }}>
+                            Por que esse viés
+                        </h2>
+                        <ul style={{ margin: 0, paddingLeft: 16, display: "flex", flexDirection: "column", gap: 6, fontSize: 12, color: "var(--mw-text-2)" }}>
+                            {(data.reasons?.length ? data.reasons : ["Sinais mistos entre tendência e posicionamento de OI."]).map((reason, idx) => (
+                                <li key={idx} style={{ lineHeight: 1.45 }}>
+                                    {reason}
+                                </li>
+                            ))}
+                        </ul>
                     </div>
                 </section>
             )}
@@ -3098,6 +4015,8 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
                     );
                 })}
             </section>
+                </>
+            )}
             {/* Modal de Confirmação & Preço Real de Execução no Book */}
             {registerDraft && (
                 <div
@@ -3289,6 +4208,31 @@ export default function OptionsStrategyRadarPanel({ apiBase = "", authFetch }) {
                     </div>
                 </div>
             )}
+
+            {/* Pop-up Modal: Simulador de Montagem & Métricas (OpLab) */}
+            <OptionsMontageSimulator
+                open={simModalOpen && Boolean(simOverrideCtx?.item || selectedSimItem)}
+                onClose={() => {
+                    setSimModalOpen(false);
+                    setSimOverrideCtx(null);
+                }}
+                optionsList={simOptionsList}
+                selectedItem={simOverrideCtx?.item || selectedSimItem}
+                selectedKey={simOverrideCtx?.item?.simKey || selectedSimItem?.simKey || ""}
+                onSelectKey={setSimSelectionKey}
+                spot={simOverrideCtx?.spot ?? data?.spot ?? 0}
+                bdays={simOverrideCtx?.bdays ?? data?.bdays ?? 15}
+                atmIv={simOverrideCtx?.atmIv ?? data?.atm_iv ?? 30}
+                selicRate={simOverrideCtx?.selicRate ?? data?.selic_rate ?? 0.1475}
+                symbol={simOverrideCtx?.symbol || data?.symbol || symbol}
+                expiry={simOverrideCtx?.expiry || data?.expiry || expiry}
+                expiryLabel={fmtDateBr(simOverrideCtx?.expiry || data?.expiry || "").slice(0, 5)}
+                isOverride={Boolean(simOverrideCtx)}
+                defaultLot={simOverrideCtx?.defaultLot ?? lot}
+                activeMode={activeMode}
+                simpleMode={simpleMode}
+                onRegisterSimulated={handleRegisterSimulated}
+            />
         </div>
     );
 }

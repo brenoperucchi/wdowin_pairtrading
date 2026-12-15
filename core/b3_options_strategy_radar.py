@@ -29,7 +29,32 @@ import os
 import re
 import threading
 import time
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
+
+
+@contextmanager
+def _acquire_lock_timeout(lock, timeout: float = 2.0):
+    """Adquire `lock` com timeout para nunca travar endpoints HTTP se o MT5 estiver anexando."""
+    if lock is None:
+        yield True
+        return
+    acquire_fn = getattr(lock, "acquire", None)
+    release_fn = getattr(lock, "release", None)
+    if callable(acquire_fn) and callable(release_fn):
+        try:
+            acquired = bool(acquire_fn(timeout=timeout))
+        except TypeError:
+            acquired = bool(acquire_fn())
+        if not acquired:
+            yield False
+            return
+        try:
+            yield True
+        finally:
+            release_fn()
+    else:
+        with lock:
+            yield True
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -70,6 +95,7 @@ VALIDATED_SETUP_PRIORITY = {
     "BT_LONG_STRADDLE_35DU": 2,
     "BT_BEAR_PUT_ITM_5DU": 3,
     "BT_BULL_CALL_ATM_5DU": 4,
+    "BT_BULL_CALL_OTM_15_35DU": 5,
 }
 SYMBOL_LIQUIDITY_PRIORITY = {
     "PETR4": 1,
@@ -545,11 +571,13 @@ class B3OptionsStrategyRadar:
 
     # ── MT5 Helpers ──────────────────────────────────────────────────────────
     @staticmethod
-    def _ensure_mt5() -> bool:
+    def _ensure_mt5(allow_init: bool = True) -> bool:
         if mt5 is None:
             return False
         if mt5.terminal_info() is not None:
             return True
+        if not allow_init:
+            return False
         if MT5_PATH and os.path.exists(MT5_PATH):
             if mt5.initialize(MT5_PATH):
                 return True
@@ -682,9 +710,10 @@ class B3OptionsStrategyRadar:
         oi_data: dict,
         mt5_lock=None,
     ) -> dict:
-        ctx = mt5_lock if mt5_lock is not None else nullcontext()
-        with ctx:
-            if not self._ensure_mt5():
+        with _acquire_lock_timeout(mt5_lock, timeout=2.0) as ok_lock:
+            if not ok_lock:
+                raise RuntimeError("MT5 ocupado")
+            if not self._ensure_mt5(allow_init=(mt5_lock is None)):
                 raise RuntimeError("MT5 indisponível")
 
             spot, closes, is_live_spot = self._mt5_spot_and_history(symbol)
@@ -696,6 +725,7 @@ class B3OptionsStrategyRadar:
             )
 
             contracts: list[dict] = []
+            sym_meta_map: dict[str, dict] = {}
             for s in raw_syms:
                 if str(getattr(s, "basis", "")).upper() != symbol:
                     continue
@@ -708,15 +738,27 @@ class B3OptionsStrategyRadar:
                     continue
                 typ = "CE" if int(getattr(s, "option_right", 0)) == 0 else "PE"
                 american = int(getattr(s, "option_mode", 0)) == 1
+                tk_name = str(s.name).upper()
                 contracts.append(
                     {
-                        "ticker": str(s.name).upper(),
+                        "ticker": tk_name,
                         "strike": round(strike, 4),
                         "type": typ,
                         "american": american,
                         "expiry": exp_dt.isoformat(),
                     }
                 )
+                sym_meta_map[tk_name] = {
+                    "selected": bool(getattr(s, "select", False)),
+                    "last": float(getattr(s, "last", 0.0) or 0.0),
+                    "session_close": float(getattr(s, "session_close", 0.0) or 0.0),
+                    "volume": int(
+                        getattr(s, "session_volume", 0)
+                        or getattr(s, "volume_real", 0)
+                        or getattr(s, "session_deals", 0)
+                        or 0
+                    ),
+                }
 
             if not contracts:
                 raise RuntimeError(f"Nenhuma opção ativa encontrada no MT5 para {symbol}")
@@ -732,7 +774,7 @@ class B3OptionsStrategyRadar:
 
             oi_prefix_map = oi_data.get("by_prefix", {}).get(prefix, {})
 
-            def select_contracts_for_exp(exp_iso: str, max_count: int = 110) -> list[dict]:
+            def select_contracts_for_exp(exp_iso: str, max_count: int = (80 if lite else 110)) -> list[dict]:
                 cands = [c for c in contracts if c["expiry"] == exp_iso]
                 if len(cands) <= max_count:
                     return cands
@@ -750,6 +792,10 @@ class B3OptionsStrategyRadar:
             now_brt_naive = now_brt_dt.replace(tzinfo=None)
             live_hours = is_b3_live_hours(now_brt_dt)
             quote_cache_batch: dict[str, dict] = {}
+            qcache_raw = _read_json(QUOTES_CACHE_PATH)
+            qcache_sym = qcache_raw.get(symbol, {}) if isinstance(qcache_raw, dict) else {}
+            if not isinstance(qcache_sym, dict):
+                qcache_sym = {}
             live_book_hits = 0
             priced_hits = 0
 
@@ -761,11 +807,35 @@ class B3OptionsStrategyRadar:
 
                 for c in selected:
                     tk = c["ticker"]
-                    mt5.symbol_select(tk, True)
+                    smeta = sym_meta_map.get(tk, {})
+                    if live_hours and not smeta.get("selected"):
+                        mt5.symbol_select(tk, True)
+                        smeta["selected"] = True
                     tick = mt5.symbol_info_tick(tk)
-                    d1 = mt5.copy_rates_from_pos(tk, mt5.TIMEFRAME_D1, 0, 2)
-                    d1_close = float(d1[-1]["close"]) if d1 is not None and len(d1) >= 1 else 0.0
-                    prev_close = float(d1[-2]["close"]) if d1 is not None and len(d1) >= 2 else d1_close
+                    if tick is None and not smeta.get("selected"):
+                        mt5.symbol_select(tk, True)
+                        smeta["selected"] = True
+                        tick = mt5.symbol_info_tick(tk)
+
+                    s_last = float(smeta.get("last") or 0.0)
+                    s_close = float(smeta.get("session_close") or 0.0)
+                    if s_last <= 0.0 and s_close <= 0.0:
+                        info_now = mt5.symbol_info(tk)
+                        if info_now is not None:
+                            s_last = float(getattr(info_now, "last", 0.0) or 0.0)
+                            s_close = float(getattr(info_now, "session_close", 0.0) or 0.0)
+                            if int(smeta.get("volume") or 0) <= 0:
+                                smeta["volume"] = int(
+                                    getattr(info_now, "session_volume", 0)
+                                    or getattr(info_now, "volume_real", 0)
+                                    or getattr(info_now, "session_deals", 0)
+                                    or 0
+                                )
+
+                    q_entry = qcache_sym.get(tk)
+                    cached_last = float(q_entry.get("last") or 0.0) if isinstance(q_entry, dict) else 0.0
+                    d1_close = s_last if s_last > 0.0 else (s_close if s_close > 0.0 else cached_last)
+                    prev_close = s_close if s_close > 0.0 else d1_close
 
                     tick_dt = _decode_mt5_tick_brt(getattr(tick, "time", 0)) if tick is not None else None
                     is_today = bool(tick_dt is not None and tick_dt.date() == today_brt)
@@ -819,7 +889,9 @@ class B3OptionsStrategyRadar:
 
                     oi_rec = oi_prefix_map.get(tk, {})
                     oi_val = float(oi_rec.get("oi", 0.0))
-                    vol_d1 = int(d1[-1]["real_volume"]) if d1 is not None and len(d1) >= 1 else 0
+                    vol_d1 = int(smeta.get("volume") or 0)
+                    if vol_d1 <= 0 and tick is not None:
+                        vol_d1 = int(getattr(tick, "volume_real", 0) or getattr(tick, "volume", 0) or 0)
 
                     side_obj = {
                         "ticker": tk,
@@ -1317,10 +1389,9 @@ class B3OptionsStrategyRadar:
             return
         cand_tickers = cand_tickers[:20]
 
-        ctx = mt5_lock if mt5_lock is not None else nullcontext()
         try:
-            with ctx:
-                if not self._ensure_mt5():
+            with _acquire_lock_timeout(mt5_lock, timeout=2.0) as ok_lock:
+                if not ok_lock or not self._ensure_mt5(allow_init=(mt5_lock is None)):
                     return
                 book_map = self._fetch_mt5_book_top(cand_tickers)
         except Exception:
@@ -1383,10 +1454,22 @@ class B3OptionsStrategyRadar:
             vs["max_leg_spread_pct"] = float(audit["max_leg_spread_pct"] or 0.0)
             vs["debit"] = audit["net_exec"]
             vs["maxLoss"] = audit["net_exec"]
-            if vs.get("width") and vs["width"] > 0 and vs.get("id") != "BT_LONG_STRADDLE_35DU":
+            if vs.get("id") == "BT_BULL_CALL_OTM_15_35DU":
+                w_v = float(vs.get("width") or 0.0)
+                if w_v > 0:
+                    vs["maxProfit"] = round(max(w_v - audit["net_exec"], 0.0), 2)
+                    vs["rr_ratio"] = round(vs["maxProfit"] / max(audit["net_exec"], 0.01), 2)
+                vs["tp_target_debit"] = round(
+                    min(audit["net_exec"] * 2.00, max(w_v - 0.01, audit["net_exec"] * 1.10)),
+                    2,
+                )
+                vs["sl_target_debit"] = round(audit["net_exec"] * 0.50, 2)
+            elif vs.get("width") and vs["width"] > 0 and vs.get("id") != "BT_LONG_STRADDLE_35DU":
                 vs["maxProfit"] = round(max(float(vs["width"]) - audit["net_exec"], 0.0), 2)
                 vs["rr_ratio"] = round(vs["maxProfit"] / max(audit["net_exec"], 0.01), 2)
                 vs["tp_target_debit"] = round(audit["net_exec"] + 0.50 * vs["maxProfit"], 2)
+                if vs.get("id") == "BT_BULL_CALL_ATM_5DU":
+                    vs["sl_target_debit"] = round(audit["net_exec"] * 0.50, 2)
             elif vs.get("id") == "BT_LONG_STRADDLE_35DU":
                 vs["tp_target_debit"] = round(audit["net_exec"] * 1.50, 2)
             for c in vs.get("criteria") or []:
@@ -2372,6 +2455,20 @@ class B3OptionsStrategyRadar:
                 return []
             return [make_leg_fn(k1, typ, "BUY"), make_leg_fn(k2, typ, "SELL")]
 
+        def _build_bull_otm_legs() -> list[dict]:
+            priced = [k for k in strikes if has_price_fn(k, "CE")] or strikes
+            otm_cands = [k for k in priced if k >= spot * 1.005]
+            if not otm_cands:
+                return []
+            k1 = pick_strike_fn(otm_cands, spot * 1.02, "CE")
+            k2_cands = [k for k in priced if k >= k1 + min_w * 0.85]
+            if not k2_cands:
+                return []
+            k2 = pick_strike_fn(k2_cands, max(k1 + step_target, k1 + min_w), "CE", exclude={k1})
+            if abs(k2 - k1) < min_w * 0.85:
+                return []
+            return [make_leg_fn(k1, "CE", "BUY"), make_leg_fn(k2, "CE", "SELL")]
+
         def _pack_setup(
             setup_id: str,
             name: str,
@@ -2459,13 +2556,19 @@ class B3OptionsStrategyRadar:
 
             priority_rank = VALIDATED_SETUP_PRIORITY.get(setup_id, 99)
             symbol_rank = SYMBOL_LIQUIDITY_PRIORITY.get(symbol, 99)
-            if is_straddle and legs_ok:
+            if setup_id == "BT_BULL_CALL_OTM_15_35DU" and legs_ok:
+                tp_target_debit = round(min(debit * 2.00, max(width - 0.01, debit * 1.10)), 2)
+            elif is_straddle and legs_ok:
                 tp_target_debit = round(debit * 1.50, 2)
             elif legs_ok and max_profit is not None:
                 tp_target_debit = round(debit + 0.50 * max_profit, 2)
             else:
                 tp_target_debit = None
-            sl_target_debit = round(debit * 0.50, 2) if (setup_id == "BT_BULL_CALL_ATM_5DU" and legs_ok) else None
+            sl_target_debit = (
+                round(debit * 0.50, 2)
+                if (setup_id in ("BT_BULL_CALL_ATM_5DU", "BT_BULL_CALL_OTM_15_35DU") and legs_ok)
+                else None
+            )
 
             exp_ref = expiry_iso or datetime.now(BRT).date().isoformat()
             try:
@@ -2618,24 +2721,51 @@ class B3OptionsStrategyRadar:
         legs_4 = [make_leg_fn(atm, "CE", "BUY"), make_leg_fn(atm, "PE", "BUY")]
         crit_4 = [
             {"label": "Ticket >= R$ 25,00", "ok": spot >= 25.0, "actual": f"R$ {spot:.2f}"},
-            {"label": "Prazo 28–46 du", "ok": 28 <= bdays <= 46, "actual": f"{bdays} du"},
+            {"label": "Prazo 19–46 du", "ok": 19 <= bdays <= 46, "actual": f"{bdays} du"},
             {"label": "Tendência EMA 20/50 alinhada", "ok": has_trend, "actual": "Sim" if has_trend else "Não"},
             {"label": "IV Rank >= 50% ou VRP >= +2", "ok": (iv_rank60 >= 50.0 or vrp >= 2.0), "actual": f"IVR {iv_rank60:.0f}% / VRP {vrp:+.1f}"},
         ]
         results.append(
             _pack_setup(
                 "BT_LONG_STRADDLE_35DU",
-                "Long Straddle · 35 du (Tendência + Vol)",
-                "Straddle 35du",
+                "Long Straddle · 21–35 du (Tendência + Vol)",
+                "Straddle 21-35du",
                 "Volatilidade",
-                28,
+                19,
                 46,
-                35,
+                25,
                 legs_4,
                 True,
                 crit_4,
                 "TP +50% do débito ou encerrar com 5 du restantes",
-                {"trades": 81, "wr": 56.8, "pf_4y": 1.91, "pf_oos": 2.64, "pf_stress": 2.39, "boot_p": 0.0020},
+                {"trades": 122, "wr": 59.8, "pf_4y": 2.15, "pf_oos": 2.85, "pf_stress": 2.58, "boot_p": 0.0001},
+            )
+        )
+
+        # 5. BT_BULL_CALL_OTM_15_35DU
+        legs_5 = _build_bull_otm_legs()
+        w5 = round(abs(legs_5[1]["strike"] - legs_5[0]["strike"]), 2) if len(legs_5) == 2 else 0.0
+        crit_5 = [
+            {"label": "Ticket >= R$ 25,00", "ok": spot >= 25.0, "actual": f"R$ {spot:.2f}"},
+            {"label": "Prazo 13–45 du", "ok": 13 <= bdays <= 45, "actual": f"{bdays} du"},
+            {"label": "VRP (IV - RV20) >= +3,0", "ok": vrp >= 3.0, "actual": f"{vrp:+.1f} pts"},
+            {"label": "IV Rank 60d >= 50%", "ok": iv_rank60 >= 50.0, "actual": f"{iv_rank60:.0f}%"},
+            {"label": f"Largura >= R$ {min_w * 0.85:.2f}", "ok": w5 >= min_w * 0.85, "actual": f"R$ {w5:.2f}"},
+        ]
+        results.append(
+            _pack_setup(
+                "BT_BULL_CALL_OTM_15_35DU",
+                "Trava de Alta OTM · 15–35 du (Assimetria + VRP)",
+                "Trava Alta OTM 15-35du",
+                "Trava OTM",
+                13,
+                45,
+                21,
+                legs_5,
+                False,
+                crit_5,
+                "TP +100% do débito ou Stop -50% do débito (ou D-1)",
+                {"trades": 76, "wr": 59.2, "pf_4y": 2.47, "pf_oos": 2.64, "pf_stress": 2.14, "boot_p": 0.0005},
             )
         )
 
@@ -2672,19 +2802,22 @@ class B3OptionsStrategyRadar:
         if missing:
             live_hours = is_b3_live_hours(now_brt)
             still_missing: list[str] = []
-            ctx = mt5_lock if mt5_lock is not None else nullcontext()
             mt5_ok = False
             try:
-                with ctx:
-                    mt5_ok = self._ensure_mt5()
+                with _acquire_lock_timeout(mt5_lock, timeout=2.0) as ok_lock:
+                    mt5_ok = bool(ok_lock and self._ensure_mt5(allow_init=(mt5_lock is None)))
                     if mt5_ok:
                         book_map = self._fetch_mt5_book_top(missing) if (live_hours and include_book) else {}
                         for tk in missing:
                             try:
-                                mt5.symbol_select(tk, True)
+                                info = mt5.symbol_info(tk)
+                                if info is None or not getattr(info, "select", False):
+                                    mt5.symbol_select(tk, True)
+                                    info = mt5.symbol_info(tk)
                                 tick = mt5.symbol_info_tick(tk)
-                                d1 = mt5.copy_rates_from_pos(tk, mt5.TIMEFRAME_D1, 0, 2)
-                                d1_close = float(d1[-1]["close"]) if d1 is not None and len(d1) >= 1 else 0.0
+                                s_last = float(getattr(info, "last", 0.0) or 0.0) if info is not None else 0.0
+                                s_close = float(getattr(info, "session_close", 0.0) or 0.0) if info is not None else 0.0
+                                d1_close = s_last if s_last > 0.0 else s_close
 
                                 tick_dt = _decode_mt5_tick_brt(getattr(tick, "time", 0)) if tick is not None else None
                                 is_today = bool(tick_dt is not None and tick_dt.date() == now_brt.date())
@@ -2844,7 +2977,7 @@ class B3OptionsStrategyRadar:
                 exp_meta = d.get("expiries_meta") or []
                 windows = [(12, 18, 15)]
                 if float(d["spot"]) >= 25.0:
-                    windows.extend([(3, 7, 5), (28, 46, 35)])
+                    windows.extend([(3, 7, 5), (19, 24, 21), (28, 46, 35)])
 
                 extra_exps: list[str] = []
                 for lo, hi, tgt in windows:

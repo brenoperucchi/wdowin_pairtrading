@@ -3,10 +3,11 @@
 //|     Magic Walls - L3 Adaptive Limit WIN (Validado Causal 2026)   |
 //|     Vol Normal: Limit W2/W3 (1:1 adapt_thr, max 2 SL/dia)        |
 //|     Alta Vol  : Limit W2 estendida (ext_shift, 0.5x, max 1 SL)   |
+//|     v1.20     : Ancora Fech. D-1 (c/ trava rolagem) + Dupla OCO  |
 //+------------------------------------------------------------------+
 #property copyright "Magic Walls"
-#property description "L3_LIMIT_DEEP_HV_W23 WIN: Ordem Limit em W2/W3 com deslocamento e sizing adaptativos ao Range 20d."
-#property version   "1.00"
+#property description "L3_LIMIT_DEEP_HV_W23 WIN v1.20: Ancora D-1 + Dupla Pendente OCO (Buy+Sell Limit) + Recarga & Recovery."
+#property version   "1.20"
 #property strict
 
 #include <Trade\Trade.mqh>
@@ -23,6 +24,8 @@ input ulong            InpMagicNumber      = 88017;       // Magic Number Dedica
 input double           InpBaseLots         = 1.0;         // Lote Base (Volatilidade Normal)
 input ENUM_HV_LOT_MODE InpHighVolLotMode   = HV_HALF_MIN1;// Comportamento do Lote em Alta Vol (0.5x)
 input double           InpApproachBufPts   = 100.0;       // Distancia Minima de Aproximacao (pts)
+input double           InpSwitchHystPts    = 150.0;       // Histerese Minima p/ Trocar Alvo no Mesmo Lado (pts)
+input int              InpSwitchCooldownS  = 15;          // Cooldown Minimo entre Trocas no Mesmo Lado (seg, Live)
 input int              InpMaxHoldMinutes   = 60;          // Timeout Maximo da Operacao (minutos)
 input int              InpMaxSlNormal      = 2;           // Maximo de Stops no Dia (Vol Normal)
 input int              InpMaxSlHighVol     = 1;           // Maximo de Stops no Dia (Alta Vol)
@@ -74,8 +77,10 @@ SDayWallState          g_walls[];
 
 int                    g_day_key              = 0;
 datetime               g_day_open_time        = 0;
-double                 g_open_0900            = 0.0;
+double                 g_anchor_px            = 0.0;
+bool                   g_anchor_is_d1         = false;
 bool                   g_levels_ready         = false;
+bool                   g_walls_loaded_today   = false;
 bool                   g_loaded_exact_today   = false;
 datetime               g_last_live_reload     = 0;
 datetime               g_last_m1_bar_time     = 0;
@@ -88,10 +93,12 @@ double                 g_w23_20t_pct          = 60.0;
 
 int                    g_sl_day_cnt           = 0;
 double                 g_day_pnl_brl          = 0.0;
-int                    g_armed_wall_idx       = -1;
+int                    g_armed_buy_idx        = -1;
+int                    g_armed_sell_idx       = -1;
 int                    g_active_wall_idx      = -1;
 double                 g_last_sl_px           = 0.0;
-bool                   g_last_is_sl           = false;
+datetime               g_last_switch_buy_t    = 0;
+datetime               g_last_switch_sell_t   = 0;
 
 //--- Auxiliares de Data, Hora e Tick
 int ParseIsoDateKey(const string s)
@@ -151,7 +158,20 @@ ENUM_ORDER_TYPE_TIME GetValidOrderTimeType()
    return ORDER_TIME_GTC;
   }
 
-//--- Carga de CSVs de Histórico em Memória (OnInit)
+double ComputeWallsMedian()
+  {
+   int nw = ArraySize(g_walls);
+   if(nw <= 0)
+      return 0.0;
+   double arr[];
+   ArrayResize(arr, nw);
+   for(int i = 0; i < nw; i++)
+      arr[i] = g_walls[i].raw_price;
+   ArraySort(arr);
+   return arr[nw / 2];
+  }
+
+//--- Carga de CSVs de Historico em Memoria (OnInit)
 void PreloadWallsHistoryCsv()
   {
    ArrayResize(g_hist_walls, 0);
@@ -428,8 +448,9 @@ void DrawDayWallLevels()
       ObjectSetInteger(0, nm, OBJPROP_WIDTH, g_walls[i].width >= 3 ? 2 : 1);
       ObjectSetInteger(0, nm, OBJPROP_STYLE, shifted ? STYLE_DASH : STYLE_SOLID);
       ObjectSetString(0, nm, OBJPROP_TOOLTIP,
-                      StringFormat("L3 W%d | Wall=%.0f | Entry=%.0f | Thr=%.0f",
-                                   g_walls[i].width, g_walls[i].raw_price, g_walls[i].entry_px, g_adapt_thr_pts));
+                      StringFormat("L3 W%d | Wall=%.0f | Entry=%.0f | Thr=%.0f | Anc=%s",
+                                   g_walls[i].width, g_walls[i].raw_price, g_walls[i].entry_px,
+                                   g_adapt_thr_pts, (g_anchor_is_d1 ? "D-1" : "Open")));
      }
   }
 
@@ -438,17 +459,19 @@ void RenderHud()
    if(!InpShowHud || (MQLInfoInteger(MQL_TESTER) && !MQLInfoInteger(MQL_VISUAL_MODE)))
       return;
    string hv_str = g_high_vol_mode ? "ALTA VOL (0.5x + W2 Ext)" : "VOL NORMAL (1.0x)";
+   string anc_str = g_anchor_is_d1 ? "Fech. D-1" : "Abertura";
    string txt = StringFormat(
-      "\n MAGIC WALLS L3 ADAPTIVE LIMIT WIN [%I64u]\n"
-      " Regime: %s | Range20d: %.0f pts | SL/TP: %.0f pts | ExtW2: %.0f pts\n"
-      " W2/W3 Carregadas: %d | SL Hoje: %d/%d | PnL Dia: R$ %+.2f\n",
-      InpMagicNumber, hv_str, g_range_20d_pts, g_adapt_thr_pts, g_ext_shift_pts,
-      ArraySize(g_walls), g_sl_day_cnt, (g_high_vol_mode ? InpMaxSlHighVol : InpMaxSlNormal), g_day_pnl_brl
+      "\n MAGIC WALLS L3 ADAPTIVE LIMIT WIN v1.20 [%I64u]\n"
+      " Regime: %s | Ancora (%s): %.0f | Range20d: %.0f | SL/TP: %.0f | ExtW2: %.0f\n"
+      " W2/W3: %d (DiaOk=%s) | SL Hoje: %d/%d | PnL Dia: R$ %+.2f\n",
+      InpMagicNumber, hv_str, anc_str, g_anchor_px, g_range_20d_pts, g_adapt_thr_pts, g_ext_shift_pts,
+      ArraySize(g_walls), (g_walls_loaded_today ? "SIM" : "AGUARD"),
+      g_sl_day_cnt, (g_high_vol_mode ? InpMaxSlHighVol : InpMaxSlNormal), g_day_pnl_brl
    );
    Comment(txt);
   }
 
-//--- Gestao de Posicoes e Ordens
+//--- Gestao de Posicoes e Ordens (Dupla Pendente OCO)
 double GetCurrentLots()
   {
    double vol_step = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_STEP);
@@ -493,7 +516,23 @@ bool GetOpenPosition(ulong &pos_ticket, int &pos_dir, double &pos_open_px, datet
    return false;
   }
 
-void CancelAllMyPendings()
+bool IsPendingLimitOrStop(const long otype)
+  {
+   return (otype == ORDER_TYPE_BUY_LIMIT || otype == ORDER_TYPE_SELL_LIMIT ||
+           otype == ORDER_TYPE_BUY_STOP  || otype == ORDER_TYPE_SELL_STOP  ||
+           otype == ORDER_TYPE_BUY_STOP_LIMIT || otype == ORDER_TYPE_SELL_STOP_LIMIT);
+  }
+
+int PendingDirFromType(const long otype)
+  {
+   if(otype == ORDER_TYPE_BUY_LIMIT || otype == ORDER_TYPE_BUY_STOP || otype == ORDER_TYPE_BUY_STOP_LIMIT)
+      return 1;
+   if(otype == ORDER_TYPE_SELL_LIMIT || otype == ORDER_TYPE_SELL_STOP || otype == ORDER_TYPE_SELL_STOP_LIMIT)
+      return -1;
+   return 0;
+  }
+
+void CancelMyPendingsForDir(const int dir_filter)
   {
    for(int i = OrdersTotal() - 1; i >= 0; i--)
      {
@@ -504,17 +543,30 @@ void CancelAllMyPendings()
          continue;
       if((ulong)OrderGetInteger(ORDER_MAGIC) != InpMagicNumber)
          continue;
+      long otype = OrderGetInteger(ORDER_TYPE);
+      if(!IsPendingLimitOrStop(otype))
+         continue;
+      int odir = PendingDirFromType(otype);
+      if(dir_filter != 0 && odir != dir_filter)
+         continue;
       g_trade.OrderDelete(ot);
      }
-   g_armed_wall_idx = -1;
+   if(dir_filter == 0 || dir_filter == 1)
+      g_armed_buy_idx = -1;
+   if(dir_filter == 0 || dir_filter == -1)
+      g_armed_sell_idx = -1;
   }
 
-int CountMyPendings(ulong &first_ticket, double &first_px, int &first_dir)
+void CancelAllMyPendings()
+  {
+   CancelMyPendingsForDir(0);
+  }
+
+int CountMyPendingsForDir(const int dir_filter, ulong &first_ticket, double &first_px)
   {
    int cnt = 0;
    first_ticket = 0;
    first_px = 0.0;
-   first_dir = 0;
    for(int i = OrdersTotal() - 1; i >= 0; i--)
      {
       ulong ot = OrderGetTicket(i);
@@ -523,14 +575,18 @@ int CountMyPendings(ulong &first_ticket, double &first_px, int &first_dir)
       if(OrderGetString(ORDER_SYMBOL) != _Symbol)
          continue;
       if((ulong)OrderGetInteger(ORDER_MAGIC) != InpMagicNumber)
+         continue;
+      long otype = OrderGetInteger(ORDER_TYPE);
+      if(!IsPendingLimitOrStop(otype))
+         continue;
+      int odir = PendingDirFromType(otype);
+      if(dir_filter != 0 && odir != dir_filter)
          continue;
       cnt++;
       if(first_ticket == 0)
         {
          first_ticket = ot;
          first_px     = OrderGetDouble(ORDER_PRICE_OPEN);
-         long otype   = OrderGetInteger(ORDER_TYPE);
-         first_dir    = (otype == ORDER_TYPE_BUY_LIMIT) ? 1 : -1;
         }
      }
    return cnt;
@@ -545,45 +601,161 @@ void EnsurePositionStops(const ulong pos_ticket, const int pos_dir, const double
    g_trade.PositionModify(pos_ticket, new_sl, new_tp);
   }
 
-//--- Troca de Pregao & Calculo de Entradas
+//--- Troca de Pregao, Ancora D-1 & Recovery
+double ResolveDayAnchorPrice(bool &used_d1_close)
+  {
+   double d1_open = iOpen(_Symbol, PERIOD_D1, 0);
+   if(d1_open <= 0.0)
+      d1_open = iOpen(_Symbol, PERIOD_M1, 0);
+   if(d1_open <= 0.0)
+      d1_open = SymbolInfoDouble(_Symbol, SYMBOL_BID);
+
+   double prev_close = 0.0;
+   for(int s = 1; s <= 3; s++)
+     {
+      datetime bt = iTime(_Symbol, PERIOD_D1, s);
+      if(bt <= 0)
+         continue;
+      if(TimeToDateKey(bt) < g_day_key)
+        {
+         double cl = iClose(_Symbol, PERIOD_D1, s);
+         if(cl > 0.0)
+           {
+            prev_close = cl;
+            break;
+           }
+        }
+     }
+
+   double med_w = ComputeWallsMedian();
+   bool prev_safe = (prev_close > 0.0)
+                 && (d1_open <= 0.0 || MathAbs(prev_close - d1_open) / d1_open <= 0.05)
+                 && (med_w   <= 0.0 || MathAbs(prev_close - med_w)   / med_w   <= 0.08);
+   used_d1_close = prev_safe;
+   return prev_safe ? prev_close : d1_open;
+  }
+
+void RebuildTodayStateFromHistory()
+  {
+   if(MQLInfoInteger(MQL_TESTER))
+      return;
+   MqlDateTime dt_s;
+   TimeToStruct(TimeCurrent(), dt_s);
+   dt_s.hour = 0;
+   dt_s.min  = 0;
+   dt_s.sec  = 0;
+   datetime day_start = StructToTime(dt_s);
+   if(!HistorySelect(day_start, TimeCurrent()))
+      return;
+
+   int restored_in  = 0;
+   int restored_out = 0;
+   double match_tol = MathMax(100.0, 20.0 * GetTickSize());
+   int total = HistoryDealsTotal();
+
+   for(int k = 0; k < total; k++)
+     {
+      ulong tk = HistoryDealGetTicket(k);
+      if(tk == 0)
+         continue;
+      if((ulong)HistoryDealGetInteger(tk, DEAL_MAGIC) != InpMagicNumber)
+         continue;
+      if(HistoryDealGetString(tk, DEAL_SYMBOL) != _Symbol)
+         continue;
+
+      long   entry  = HistoryDealGetInteger(tk, DEAL_ENTRY);
+      double dprice = HistoryDealGetDouble(tk, DEAL_PRICE);
+
+      if(entry == DEAL_ENTRY_IN)
+        {
+         int best_i = -1;
+         double best_d = 1e12;
+         int nw = ArraySize(g_walls);
+         for(int i = 0; i < nw; i++)
+           {
+            if(g_walls[i].used)
+               continue;
+            double dist = MathAbs(g_walls[i].entry_px - dprice);
+            if(dist <= match_tol && dist < best_d)
+              {
+               best_d = dist;
+               best_i = i;
+              }
+           }
+         if(best_i >= 0)
+            g_walls[best_i].used = true;
+         int fdir = (HistoryDealGetInteger(tk, DEAL_TYPE) == DEAL_TYPE_BUY) ? 1 : -1;
+         g_last_sl_px = RoundToTick(dprice - fdir * g_adapt_thr_pts);
+         restored_in++;
+        }
+      else if(entry == DEAL_ENTRY_OUT || entry == DEAL_ENTRY_OUT_BY)
+        {
+         double pnl = HistoryDealGetDouble(tk, DEAL_PROFIT)
+                    + HistoryDealGetDouble(tk, DEAL_SWAP)
+                    + HistoryDealGetDouble(tk, DEAL_COMMISSION);
+         g_day_pnl_brl += pnl;
+         long reason = HistoryDealGetInteger(tk, DEAL_REASON);
+         if(reason == DEAL_REASON_SL || (pnl < -0.5 && MathAbs(pnl) >= 0.5 * g_adapt_thr_pts * 0.20))
+            g_sl_day_cnt++;
+         restored_out++;
+        }
+     }
+
+   if(restored_in > 0 || restored_out > 0)
+      PrintFormat("[L3-WIN] Estado restaurado do historico de hoje: %d IN, %d OUT | SL=%d | PnL=R$ %+.2f",
+                  restored_in, restored_out, g_sl_day_cnt, g_day_pnl_brl);
+  }
+
 void StartNewTradingDay(const int today_dk, const datetime now_t)
   {
    CancelAllMyPendings();
    g_day_key            = today_dk;
    g_day_open_time      = now_t;
-   g_open_0900          = 0.0;
+   g_anchor_px          = 0.0;
+   g_anchor_is_d1       = false;
    g_levels_ready       = false;
+   g_walls_loaded_today = false;
    g_sl_day_cnt         = 0;
    g_day_pnl_brl        = 0.0;
-   g_armed_wall_idx     = -1;
+   g_armed_buy_idx      = -1;
+   g_armed_sell_idx     = -1;
    g_active_wall_idx    = -1;
    g_last_sl_px         = 0.0;
    g_last_m1_bar_time   = 0;
+   g_last_switch_buy_t  = 0;
+   g_last_switch_sell_t = 0;
 
    bool is_tester = (bool)MQLInfoInteger(MQL_TESTER);
    bool ok_w = false;
    if(!is_tester)
+     {
       ok_w = LoadDayWallsFromDailyCsv(today_dk);
-   if(!ok_w)
-      ok_w = LoadDayWallsFromHistoryCache(today_dk, is_tester);
+      if(!ok_w)
+         ok_w = LoadDayWallsFromHistoryCache(today_dk, true);
+     }
+   else
+     {
+      ok_w = LoadDayWallsFromHistoryCache(today_dk, true);
+     }
+   g_walls_loaded_today = ok_w;
 
    bool ok_a = LoadDayAdaptiveParams(today_dk, is_tester);
-   g_loaded_exact_today = (ok_w && ok_a);
+   g_loaded_exact_today = (g_walls_loaded_today && ok_a);
    g_last_live_reload   = now_t;
 
-   PrintFormat("[L3-WIN] Pregao %d | Walls W2/W3=%d | Range20d=%.0f | Thr=%.0f | HV=%s | Ext=%.0f",
-               today_dk, ArraySize(g_walls), g_range_20d_pts, g_adapt_thr_pts,
-               (g_high_vol_mode ? "SIM" : "NAO"), g_ext_shift_pts);
+   PrintFormat("[L3-WIN v1.20] Pregao %d | WallsHoje=%s (%d) | Range20d=%.0f | Thr=%.0f | HV=%s | Ext=%.0f",
+               today_dk, (g_walls_loaded_today ? "OK" : "AGUARD"), ArraySize(g_walls),
+               g_range_20d_pts, g_adapt_thr_pts, (g_high_vol_mode ? "SIM" : "NAO"), g_ext_shift_pts);
   }
 
 void FinalizeDayEntryLevels()
   {
-   double op = iOpen(_Symbol, PERIOD_M1, 0);
-   if(op <= 0.0)
-      op = SymbolInfoDouble(_Symbol, SYMBOL_BID);
-   if(op <= 0.0)
+   bool used_d1 = false;
+   double anc = ResolveDayAnchorPrice(used_d1);
+   if(anc <= 0.0)
       return;
-   g_open_0900 = op;
+   g_anchor_px    = anc;
+   g_anchor_is_d1 = used_d1;
 
    int nw = ArraySize(g_walls);
    for(int i = 0; i < nw; i++)
@@ -591,11 +763,15 @@ void FinalizeDayEntryLevels()
       double raw = g_walls[i].raw_price;
       double ep  = raw;
       if(g_high_vol_mode && g_walls[i].width == 2)
-         ep = (raw <= g_open_0900) ? (raw - g_ext_shift_pts) : (raw + g_ext_shift_pts);
+         ep = (raw <= g_anchor_px) ? (raw - g_ext_shift_pts) : (raw + g_ext_shift_pts);
       g_walls[i].entry_px = RoundToTick(ep);
      }
    g_levels_ready = true;
+   RebuildTodayStateFromHistory();
    DrawDayWallLevels();
+
+   PrintFormat("[L3-WIN v1.20] Niveis travados (%s=%.0f) | W2/W3=%d | HV=%s",
+               (g_anchor_is_d1 ? "Fech.D-1" : "Abertura"), g_anchor_px, nw, (g_high_vol_mode ? "SIM" : "NAO"));
   }
 
 void UpdateWallApproachSides()
@@ -625,6 +801,104 @@ void UpdateWallApproachSides()
      }
   }
 
+void SyncSidePending(const int want_dir,
+                     const int target_idx,
+                     const double cur_lots,
+                     const double bid,
+                     const double ask,
+                     const double mid,
+                     const double tick,
+                     const double min_gap,
+                     const datetime now_t)
+  {
+   ulong pend_tk = 0;
+   double pend_px = 0.0;
+   int pend_cnt = CountMyPendingsForDir(want_dir, pend_tk, pend_px);
+
+   if(target_idx < 0)
+     {
+      if(pend_cnt > 0)
+         CancelMyPendingsForDir(want_dir);
+      return;
+     }
+
+   double target_ep = g_walls[target_idx].entry_px;
+
+   if(pend_cnt == 1 && MathAbs(pend_px - target_ep) < tick * 0.5)
+     {
+      if(want_dir == 1) g_armed_buy_idx  = target_idx;
+      else              g_armed_sell_idx = target_idx;
+      return;
+     }
+
+   // Mesmo lado: histerese e cooldown caso ja exista Limit valida armada nessa direcao
+   if(pend_cnt == 1)
+     {
+      int nw = ArraySize(g_walls);
+      int cur_idx = -1;
+      for(int i = 0; i < nw; i++)
+        {
+         if(g_walls[i].used || g_walls[i].side != want_dir)
+            continue;
+         if(MathAbs(g_walls[i].entry_px - pend_px) < tick * 0.5)
+           {
+            double cep = g_walls[i].entry_px;
+            bool c_valid = (want_dir == 1) ? (ask > cep + min_gap) : (bid < cep - min_gap);
+            if(c_valid)
+              {
+               cur_idx = i;
+               break;
+              }
+           }
+        }
+      if(cur_idx >= 0)
+        {
+         double target_dist = MathAbs(target_ep - mid);
+         double cur_dist    = MathAbs(g_walls[cur_idx].entry_px - mid);
+         datetime last_sw_t = (want_dir == 1) ? g_last_switch_buy_t : g_last_switch_sell_t;
+         bool within_hyst   = (target_dist + MathMax(0.0, InpSwitchHystPts) >= cur_dist);
+         bool in_cooldown   = (!MQLInfoInteger(MQL_TESTER) && InpSwitchCooldownS > 0 && last_sw_t > 0 && (now_t - last_sw_t) < InpSwitchCooldownS);
+         if(within_hyst || in_cooldown)
+           {
+            if(want_dir == 1) g_armed_buy_idx  = cur_idx;
+            else              g_armed_sell_idx = cur_idx;
+            return;
+           }
+        }
+     }
+
+   if(pend_cnt > 0)
+      CancelMyPendingsForDir(want_dir);
+
+   if(!g_guard.AllowOrder(cur_lots, false))
+      return;
+
+   double sl_px = RoundToTick(target_ep - want_dir * g_adapt_thr_pts);
+   double tp_px = RoundToTick(target_ep + want_dir * g_adapt_thr_pts);
+   ENUM_ORDER_TYPE_TIME ttype = GetValidOrderTimeType();
+   string cmt = StringFormat("L3_W%d", g_walls[target_idx].width);
+
+   bool sent = false;
+   if(want_dir == 1)
+      sent = g_trade.BuyLimit(cur_lots, target_ep, _Symbol, sl_px, tp_px, ttype, 0, cmt);
+   else
+      sent = g_trade.SellLimit(cur_lots, target_ep, _Symbol, sl_px, tp_px, ttype, 0, cmt);
+
+   if(sent)
+     {
+      if(want_dir == 1)
+        {
+         g_armed_buy_idx     = target_idx;
+         g_last_switch_buy_t = now_t;
+        }
+      else
+        {
+         g_armed_sell_idx     = target_idx;
+         g_last_switch_sell_t = now_t;
+        }
+     }
+  }
+
 //+------------------------------------------------------------------+
 //| Expert initialization / deinitialization / tick / transactions   |
 //+------------------------------------------------------------------+
@@ -634,14 +908,15 @@ int OnInit()
    g_trade.SetDeviationInPoints(50);
    g_trade.SetTypeFillingBySymbol(_Symbol);
 
-   g_guard.Configure("WIN", (long)InpMagicNumber, InpBaseLots, 1);
+   g_guard.Configure("WIN_L3", (long)InpMagicNumber, InpBaseLots, 1);
+   g_guard.SetKillScope("L3");
    g_guard.CheckAccountMode(true);
 
    PreloadWallsHistoryCsv();
    PreloadAdaptiveHistoryCsv();
 
    g_day_key = 0;
-   PrintFormat("[L3-WIN] Inicializado | Magic=%I64u | HistWalls=%d | HistAdapt=%d",
+   PrintFormat("[L3-WIN v1.20] Inicializado | Magic=%I64u | HistWalls=%d | HistAdapt=%d",
                InpMagicNumber, ArraySize(g_hist_walls), ArraySize(g_hist_adapt));
    return INIT_SUCCEEDED;
   }
@@ -688,12 +963,19 @@ void OnTradeTransaction(const MqlTradeTransaction &trans, const MqlTradeRequest 
          g_walls[best_i].used = true;
          g_active_wall_idx = best_i;
         }
-      else if(g_armed_wall_idx >= 0 && g_armed_wall_idx < nw)
+      else
         {
-         g_walls[g_armed_wall_idx].used = true;
-         g_active_wall_idx = g_armed_wall_idx;
+         int fb_idx = (HistoryDealGetInteger(trans.deal, DEAL_TYPE) == DEAL_TYPE_BUY) ? g_armed_buy_idx : g_armed_sell_idx;
+         if(fb_idx >= 0 && fb_idx < nw)
+           {
+            g_walls[fb_idx].used = true;
+            g_active_wall_idx = fb_idx;
+           }
         }
-      g_armed_wall_idx = -1;
+      int fill_dir = (HistoryDealGetInteger(trans.deal, DEAL_TYPE) == DEAL_TYPE_BUY) ? 1 : -1;
+      g_last_sl_px = RoundToTick(dprice - fill_dir * g_adapt_thr_pts);
+      // OCO imediato: cancela pendente do lado oposto assim que uma ponta executa
+      CancelAllMyPendings();
      }
    else if(entry == DEAL_ENTRY_OUT || entry == DEAL_ENTRY_OUT_BY)
      {
@@ -718,14 +1000,23 @@ void OnTick()
    if(today_dk != g_day_key)
       StartNewTradingDay(today_dk, now_t);
 
-   // Em Live, se o arquivo diario de hoje chegou apos a abertura do MT5 (08:30+), recarrega
-   if(!MQLInfoInteger(MQL_TESTER) && !g_loaded_exact_today && !g_levels_ready && (now_t - g_last_live_reload) >= 60)
+   // Em Live, se os CSVs de hoje chegarem ou forem atualizados apos 08:55 (mesmo apos 09:00), recarrega
+   if(!MQLInfoInteger(MQL_TESTER) && !g_loaded_exact_today && (now_t - g_last_live_reload) >= 60)
      {
-      bool ok_w = LoadDayWallsFromDailyCsv(today_dk);
-      if(!ok_w) ok_w = LoadDayWallsFromHistoryCache(today_dk, true);
+      if(!g_walls_loaded_today)
+        {
+         bool ok_w = LoadDayWallsFromDailyCsv(today_dk);
+         if(!ok_w) ok_w = LoadDayWallsFromHistoryCache(today_dk, true);
+         if(ok_w)
+           {
+            g_walls_loaded_today = true;
+            g_levels_ready = false;
+            CancelAllMyPendings();
+           }
+        }
       bool ok_a = LoadDayAdaptiveParams(today_dk, false);
-      g_loaded_exact_today = (ok_w && ok_a);
-      g_last_live_reload = now_t;
+      g_loaded_exact_today = (g_walls_loaded_today && ok_a);
+      g_last_live_reload   = now_t;
      }
 
    MqlDateTime dt;
@@ -735,11 +1026,10 @@ void OnTick()
    int end_min   = ParseHHMMMinutes(InpEntryEndHHMM);
    int flat_min  = ParseHHMMMinutes(InpFlatHHMM);
 
-   // Fixa abertura do dia assim que a sessao regular comecar
-   if(!g_levels_ready && now_min >= 540 && ArraySize(g_walls) > 0)
+   // Trava os niveis do dia com ancora Fechamento D-1 (somente se Walls de hoje carregadas)
+   if(!g_levels_ready && g_walls_loaded_today && ArraySize(g_walls) > 0 && (MQLInfoInteger(MQL_TESTER) || now_min >= 510))
       FinalizeDayEntryLevels();
 
-   // Verifica se ha posicao aberta deste EA
    ulong    pos_tk   = 0;
    int      pos_dir  = 0;
    double   pos_op   = 0.0, pos_sl = 0.0, pos_tp = 0.0, pos_prof = 0.0;
@@ -756,19 +1046,32 @@ void OnTick()
       return;
      }
 
-   // 2. Kill-switch / Daily Stop / Perda Maxima Diaria Individual
-   bool hard_stop = g_guard.CheckGlobalKill() || g_guard.IsDailyStopActive()
-                 || ((g_day_pnl_brl + pos_prof) <= -MathAbs(InpMaxDailyLoss) && InpMaxDailyLoss > 0.0);
-   if(hard_stop)
+   // 2. Daily Stop / Perda Maxima Diaria Individual (zera inclusive posicao flutuante)
+   bool daily_loss_hit = (InpMaxDailyLoss > 0.0 && (g_day_pnl_brl + pos_prof) <= -MathAbs(InpMaxDailyLoss));
+   if(g_guard.IsDailyStopActive() || daily_loss_hit)
      {
       CancelAllMyPendings();
-      if(has_pos && g_guard.IsDailyStopActive())
+      if(has_pos)
          g_trade.PositionClose(pos_tk);
       RenderHud();
       return;
      }
 
-   // 3. Se ja existe posicao aberta, garante stops e timeout de 60 minutos
+   // 2b. Kill-switch externo: bloqueia novas entradas, mas protege posicao ja aberta
+   if(g_guard.CheckGlobalKill())
+     {
+      CancelAllMyPendings();
+      if(has_pos)
+        {
+         EnsurePositionStops(pos_tk, pos_dir, pos_op, pos_sl, pos_tp);
+         if((int)(now_t - pos_tm) >= InpMaxHoldMinutes * 60)
+            g_trade.PositionClose(pos_tk);
+        }
+      RenderHud();
+      return;
+     }
+
+   // 3. Posicao aberta: garante stops + OCO + timeout de 60 minutos
    if(has_pos)
      {
       CancelAllMyPendings();
@@ -780,7 +1083,7 @@ void OnTick()
      }
 
    // Sem posicao aberta: atualiza aproximacao por barra M1 fechada
-   if(!g_levels_ready || ArraySize(g_walls) == 0)
+   if(!g_levels_ready || !g_walls_loaded_today || ArraySize(g_walls) == 0)
      {
       RenderHud();
       return;
@@ -807,74 +1110,38 @@ void OnTick()
    double min_gap = MathMax(tick, stop_lvl);
    double mid = 0.5 * (bid + ask);
 
-   // Escolhe a Wall armada mais proxima do preco atual e elegivel para Limit
-   int best_idx = -1;
-   double best_dist = 1e12;
+   // 4. Dupla Pendente OCO: escolhe independentemente a BUY LIMIT e a SELL LIMIT mais proximas
+   int    best_buy_idx   = -1;
+   double best_buy_dist  = 1e12;
+   int    best_sell_idx  = -1;
+   double best_sell_dist = 1e12;
    int nw = ArraySize(g_walls);
    for(int i = 0; i < nw; i++)
      {
       if(g_walls[i].used || g_walls[i].side == 0)
          continue;
       double ep = g_walls[i].entry_px;
-      bool side_valid = (g_walls[i].side == 1 && ask > ep + min_gap)
-                     || (g_walls[i].side == -1 && bid < ep - min_gap);
-      if(!side_valid)
-         continue;
       double dist = MathAbs(ep - mid);
-      if(dist < best_dist)
+      if(g_walls[i].side == 1 && ask > ep + min_gap)
         {
-         best_dist = dist;
-         best_idx  = i;
+         if(dist < best_buy_dist)
+           {
+            best_buy_dist = dist;
+            best_buy_idx  = i;
+           }
+        }
+      else if(g_walls[i].side == -1 && bid < ep - min_gap)
+        {
+         if(dist < best_sell_dist)
+           {
+            best_sell_dist = dist;
+            best_sell_idx  = i;
+           }
         }
      }
 
-   ulong pend_tk = 0;
-   double pend_px = 0.0;
-   int pend_dir = 0;
-   int pend_cnt = CountMyPendings(pend_tk, pend_px, pend_dir);
-
-   if(best_idx < 0)
-     {
-      if(pend_cnt > 0)
-         CancelAllMyPendings();
-      RenderHud();
-      return;
-     }
-
-   double target_ep  = g_walls[best_idx].entry_px;
-   int    target_dir = g_walls[best_idx].side;
-
-   // Ja existe ordem pendente identica ativa -> mantem sem reenviar
-   if(pend_cnt == 1 && pend_dir == target_dir && MathAbs(pend_px - target_ep) < tick * 0.5)
-     {
-      g_armed_wall_idx = best_idx;
-      RenderHud();
-      return;
-     }
-
-   // Troca de alvo: cancela pendentes anteriores e posiciona nova Limit
-   if(pend_cnt > 0)
-      CancelAllMyPendings();
-
-   if(!g_guard.AllowOrder(cur_lots, false))
-      return;
-
-   double sl_px = RoundToTick(target_ep - target_dir * g_adapt_thr_pts);
-   double tp_px = RoundToTick(target_ep + target_dir * g_adapt_thr_pts);
-   ENUM_ORDER_TYPE_TIME ttype = GetValidOrderTimeType();
-   string cmt = StringFormat("L3_W%d", g_walls[best_idx].width);
-
-   bool sent = false;
-   if(target_dir == 1)
-      sent = g_trade.BuyLimit(cur_lots, target_ep, _Symbol, sl_px, tp_px, ttype, 0, cmt);
-   else
-      sent = g_trade.SellLimit(cur_lots, target_ep, _Symbol, sl_px, tp_px, ttype, 0, cmt);
-
-   if(sent)
-     {
-      g_armed_wall_idx = best_idx;
-      g_last_sl_px = sl_px;
-     }
+   SyncSidePending(1,  best_buy_idx,  cur_lots, bid, ask, mid, tick, min_gap, now_t);
+   SyncSidePending(-1, best_sell_idx, cur_lots, bid, ask, mid, tick, min_gap, now_t);
    RenderHud();
   }
 //+------------------------------------------------------------------+

@@ -238,14 +238,10 @@ _firebase_executor = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread
 
 @contextlib.asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Force all sync endpoints & asyncio.to_thread calls onto a single OS thread so MetaTrader5 C++ DLL never segfaults
-    try:
-        asyncio.get_running_loop().set_default_executor(_single_mt5_executor)
-    except Exception:
-        pass
+    # Keep default asyncio/anyio threadpool open for non-MT5 endpoints; MT5 IPC runs serialized on _mt5_lock / _single_mt5_executor
     try:
         import anyio.to_thread
-        anyio.to_thread.current_default_thread_limiter().total_tokens = 1
+        anyio.to_thread.current_default_thread_limiter().total_tokens = 16
     except Exception:
         pass
 
@@ -333,9 +329,9 @@ _cache_ts: float = 0.0
 _v2_cache: dict = {}
 _v2_cache_ts: float = 0.0
 from core.mt5_client import mt5_lock as _mt5_lock
-_v2_lock = _mt5_lock
-_di_lock = _mt5_lock
-_hist_lock = _mt5_lock
+_v2_lock = threading.RLock()
+_di_lock = threading.RLock()
+_hist_lock = threading.RLock()
 _compass_live_lock = threading.RLock()
 _compass_hist_lock = threading.RLock()
 _flow_api_cache: dict = {}
@@ -1691,9 +1687,10 @@ async def _health_mt5_refresh_loop() -> None:
     """Atualiza _last_health_mt5 periodicamente em background sem bloquear /health."""
     try:
         await asyncio.sleep(1.0)
+        loop = asyncio.get_running_loop()
         while True:
             try:
-                await asyncio.to_thread(_probe_mt5_health_nonblocking)
+                await loop.run_in_executor(_single_mt5_executor, _probe_mt5_health_nonblocking)
             except asyncio.CancelledError:
                 raise
             except Exception as e:

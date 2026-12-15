@@ -55,7 +55,11 @@ class TestB3OptionsStrategyRadar(unittest.TestCase):
             self.assertIn("vrp", d)
             self.assertIn("iv_rank60", d)
             self.assertIn(d["asset_tier"], ("HIGH_PX", "LOW_PX"))
-            self.assertEqual(len(d["validated_setups"]), 4)
+            self.assertEqual(len(d["validated_setups"]), 5)
+            otm = next(vs for vs in d["validated_setups"] if vs["id"] == "BT_BULL_CALL_OTM_15_35DU")
+            if otm["legs"]:
+                self.assertGreater(otm["tp_target_debit"], otm["debit"])
+                self.assertLess(otm["sl_target_debit"], otm["debit"])
             for vs in d["validated_setups"]:
                 self.assertIn(vs["status"], ("ACTIVE", "WATCH", "OTHER_DTE"))
                 self.assertGreaterEqual(len(vs["criteria"]), 4)

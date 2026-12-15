@@ -162,6 +162,7 @@ export default function App() {
     const [manualSection, setManualSection] = useState("WALLS"); // "WALLS" | "OPTIONS_RADAR"
     const [compassData, setCompassData] = useState(null);
     const [compassError, setCompassError] = useState(null);
+    const hasCompassDataRef = useRef(false);
     const btDaysRef = useRef(null);
     const btComparisonRef = useRef([]);
     const cachedPortfolioRef = useRef(null);
@@ -170,6 +171,18 @@ export default function App() {
     const [assetView, setAssetView] = useState(() => (typeof window !== "undefined" && window.innerWidth < 760 ? "WIN" : "DUAL"));
     const [dualLayout, setDualLayout] = useState("stacked"); // "stacked" | "split"
     const [winWidth, setWinWidth] = useState(() => (typeof window !== "undefined" ? window.innerWidth : 1440));
+    const [panelMode, setPanelMode] = useState(() => {
+        try {
+            return localStorage.getItem("mw_panel_mode_v1") === "pro" ? "pro" : "simple";
+        } catch {
+            return "simple";
+        }
+    });
+    const isSimpleMode = panelMode !== "pro";
+    const handleSetPanelMode = (nextMode) => {
+        setPanelMode(nextMode);
+        try { localStorage.setItem("mw_panel_mode_v1", nextMode); } catch { /* ignore */ }
+    };
 
     useEffect(() => {
         const onResize = () => setWinWidth(window.innerWidth || 1440);
@@ -322,7 +335,7 @@ export default function App() {
             if (compassInFlight) return;
             compassInFlight = true;
             const ctrl = new AbortController();
-            const timer = setTimeout(() => ctrl.abort(), selectedDate ? 45000 : 12000);
+            const timer = setTimeout(() => ctrl.abort(), selectedDate ? 45000 : (hasCompassDataRef.current ? 12000 : 25000));
             try {
                 const hasBtCache = Array.isArray(btDaysRef.current) && btDaysRef.current.length > 0;
                 const params = new URLSearchParams();
@@ -355,6 +368,7 @@ export default function App() {
                                 cachedPortfolioRef.current = p4;
                             }
                         }
+                        hasCompassDataRef.current = true;
                         setCompassData(json);
                         setCompassError(null);
                     } else if (active) {
@@ -801,6 +815,7 @@ export default function App() {
     );
     const hasCompassBars = winBarsCount > 0 || wdoBarsCount > 0;
     const isHistoricalCompass = Boolean(isViewingHistory || compassData?.is_historical);
+    const isPreMarketCompass = Boolean(!isViewingHistory && !isHistoricalCompass && compassData?.is_pre_market);
     const isClosedEmpty = Boolean(compassData?.ok && !hasCompassBars);
     const updatedAtClock = compassData?.updated_at && /^\d{2}:\d{2}/.test(String(compassData.updated_at).trim())
         ? String(compassData.updated_at).trim().slice(0, 5)
@@ -826,6 +841,8 @@ export default function App() {
         ? `Sem barras no pregão de ${fmtDateFullBr(activeCompassDate)}`
         : isHistoricalCompass
         ? `Replay histórico de ${fmtDateFullBr(activeCompassDate)}`
+        : isPreMarketCompass
+        ? `Pré-mercado · Pregão de ${fmtDateFullBr(activeCompassDate)} (abertura 09:00)`
         : liveStatus === "live"
         ? "Dados B3 ao vivo"
         : "Modo offline";
@@ -1096,6 +1113,30 @@ export default function App() {
                     )}
 
                     <div className="topbar-right" style={{ gap: 10 }}>
+                        {((isManual && (manualSection === "WALLS" || manualSection === "OPTIONS_RADAR")) || (!isManual && (workspaceTab === "COCKPIT" || workspaceTab === "RAIO_X" || workspaceTab === "OPTIONS_RADAR"))) && (
+                            <div
+                                className="mw-track"
+                                role="group"
+                                aria-label="Modo de exibição do painel"
+                                title="Alternar entre visão limpa (Simples) e todos os detalhes técnicos (Pro)"
+                            >
+                                {[
+                                    { id: "simple", label: "Simples" },
+                                    { id: "pro", label: "Pro" },
+                                ].map((m) => (
+                                    <button
+                                        key={m.id}
+                                        type="button"
+                                        className="mw-btn mw-btn-top"
+                                        data-active={panelMode === m.id ? "true" : "false"}
+                                        onClick={() => handleSetPanelMode(m.id)}
+                                    >
+                                        {panelMode === m.id && <span className="mw-dot-accent" />}
+                                        <span>{m.label}</span>
+                                    </button>
+                                ))}
+                            </div>
+                        )}
                         {(!isManual || isSaasAuthEnabled()) && canUseMediaStudio && (
                             <button
                                 type="button"
@@ -1138,6 +1179,11 @@ export default function App() {
                                         <line x1="3" y1="10" x2="21" y2="10" />
                                     </svg>
                                     <span>Replay{activeCompassDate ? ` · ${fmtDateShortBr(activeCompassDate)}` : ""}</span>
+                                </>
+                            ) : isPreMarketCompass ? (
+                                <>
+                                    <span style={{ display: "inline-block", width: 6, height: 6, borderRadius: "50%", background: "#38bdf8" }} />
+                                    <span className="mw-mono">Pré-mercado{activeCompassDate ? ` · ${fmtDateShortBr(activeCompassDate)}` : ""}</span>
                                 </>
                             ) : liveStatus === "live" ? (
                                 <>
@@ -1185,6 +1231,7 @@ export default function App() {
                             authFetch={authFetch}
                             winPrice={liveWinSpot}
                             onOpenRadar={() => (isManual ? setManualSection("OPTIONS_RADAR") : setWorkspaceTab("OPTIONS_RADAR"))}
+                            simpleMode={isSimpleMode}
                         />
                     )}
 
@@ -1198,6 +1245,7 @@ export default function App() {
                             selectedAssetProp={isManual ? effectiveAssetView : undefined}
                             onSelectAssetProp={isManual ? setAssetView : undefined}
                             dualLayout={canSplitDual ? dualLayout : "stacked"}
+                            simpleMode={isSimpleMode}
                         />
                     )}
 
@@ -1377,6 +1425,8 @@ export default function App() {
                         <OptionsStrategyRadarPanel
                             apiBase={API_BASE}
                             authFetch={authFetch}
+                            simpleMode={isSimpleMode}
+                            onChangeSimpleMode={(isSimple) => handleSetPanelMode(isSimple ? "simple" : "pro")}
                         />
                     )}
                 </div>
