@@ -8,6 +8,9 @@ data/
 !/data/research/setup_flow_min_v1/
 /data/research/setup_flow_min_v1/*
 !/data/research/setup_flow_min_v1/flow_masks.pkl
+!/data/reports/
+/data/reports/*
+!/data/reports/b3_options_validated_equity_curves.json
 
 # Python
 __pycache__/

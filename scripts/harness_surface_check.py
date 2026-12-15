@@ -131,7 +131,7 @@ def _check_hooks(root: Path, errs: list[str], summary: dict[str, Any]) -> None:
                         continue
                     handler_count += 1
                     for m in _PY_SCRIPT_REF_RE.finditer(cmd):
-                        rel_script = m.group(1)
+                        rel_script = m.group(1).replace("\\", "/")
                         # hooks.json commands run with cwd = .agent/
                         cand_agent = (agent_dir / rel_script).resolve()
                         cand_root = (root / rel_script).resolve()
@@ -223,7 +223,7 @@ def _check_skills(root: Path, always_on_text: str, errs: list[str], summary: dic
             )
 
         for m in _PY_SCRIPT_REF_RE.finditer(text):
-            rel_script = m.group(1)
+            rel_script = m.group(1).replace("\\", "/")
             target = (root / rel_script).resolve()
             if not target.is_file():
                 errs.append(f"skill '{name}' references missing script {rel_script!r}")

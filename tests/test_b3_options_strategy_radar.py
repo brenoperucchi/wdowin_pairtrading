@@ -11,12 +11,25 @@ from fastapi.testclient import TestClient
 from core.b3_options_journal import B3OptionsJournal, compute_position_mtm
 from core.b3_options_strategy_radar import (
     BRT,
+    CATALOG_CACHE_PATH,
     B3OptionsStrategyRadar,
     DEFAULT_SYMBOLS,
     _compute_book_audit,
     bs_greeks,
     implied_vol_bs,
 )
+
+
+def _has_live_mt5_or_catalog_cache() -> bool:
+    """True quando existe cache local do catálogo B3 ou MetaTrader5 real (não stub de CI)."""
+    if os.path.isfile(CATALOG_CACHE_PATH):
+        return True
+    try:
+        import MetaTrader5 as _mt5
+
+        return getattr(_mt5, "__file__", None) is not None
+    except ImportError:
+        return False
 
 
 class TestB3OptionsStrategyRadar(unittest.TestCase):
@@ -39,6 +52,10 @@ class TestB3OptionsStrategyRadar(unittest.TestCase):
         self.assertTrue(math.isclose(iv_c, vol_pct, abs_tol=0.15))
         self.assertTrue(math.isclose(iv_p, vol_pct, abs_tol=0.15))
 
+    @unittest.skipUnless(
+        _has_live_mt5_or_catalog_cache(),
+        "Requer MetaTrader5 real ou cache local data/b3_options_catalog_cache.json",
+    )
     def test_analyze_petr4_and_b3sa3_live_or_mt5_eod(self):
         radar = B3OptionsStrategyRadar()
         for sym in ("PETR4", "B3SA3", "BOVA11"):
@@ -90,6 +107,10 @@ class TestB3OptionsStrategyRadar(unittest.TestCase):
                 for gval in st["greeks"].values():
                     self.assertTrue(math.isfinite(gval))
 
+    @unittest.skipUnless(
+        _has_live_mt5_or_catalog_cache(),
+        "Requer MetaTrader5 real ou cache local data/b3_options_catalog_cache.json",
+    )
     def test_screener_covers_all_10_liquid_symbols(self):
         radar = B3OptionsStrategyRadar()
         res = radar.run_screener(force=True)
@@ -105,6 +126,10 @@ class TestB3OptionsStrategyRadar(unittest.TestCase):
         sort_keys = [(o["priority_rank"], o["symbol_rank"], o["expiry"]) for o in opps]
         self.assertEqual(sort_keys, sorted(sort_keys))
 
+    @unittest.skipUnless(
+        _has_live_mt5_or_catalog_cache(),
+        "Requer MetaTrader5 real ou cache local data/b3_options_catalog_cache.json",
+    )
     def test_eod_fallback_mode(self):
         radar = B3OptionsStrategyRadar()
         radar.analyze("PETR4", lite=True)
@@ -115,6 +140,33 @@ class TestB3OptionsStrategyRadar(unittest.TestCase):
         self.assertEqual(len(d["strategies"]), 12)
         self.assertTrue(d["strategies"][0]["legs"][0]["ticker"].startswith("PETR"))
 
+    def test_fastapi_journal_and_equity_curves_endpoints(self):
+        from server import app
+
+        client = TestClient(app)
+
+        r_jn = client.get("/api/options-strategy-radar/journal", params={"refresh": 0})
+        self.assertEqual(r_jn.status_code, 200)
+        j_jn = r_jn.json()
+        self.assertTrue(j_jn["ok"])
+        self.assertIn("open", j_jn)
+        self.assertIn("closed", j_jn)
+        self.assertIn("summary", j_jn)
+
+        r_eq = client.get("/api/options-strategy-radar/equity-curves")
+        self.assertEqual(r_eq.status_code, 200)
+        j_eq = r_eq.json()
+        self.assertTrue(j_eq["ok"])
+        self.assertGreater(len(j_eq["portfolio"]["fixed_1k"]["curve"]), 10)
+        self.assertGreater(len(j_eq["portfolio"]["compound_5pct"]["curve"]), 10)
+        self.assertEqual(len(j_eq["strategies"]), 5)
+        for st_eq in j_eq["strategies"]:
+            self.assertGreater(len(st_eq["curve_fixed_1k"]), 5)
+
+    @unittest.skipUnless(
+        _has_live_mt5_or_catalog_cache(),
+        "Requer MetaTrader5 real ou cache local data/b3_options_catalog_cache.json",
+    )
     def test_fastapi_endpoints(self):
         from server import app
 

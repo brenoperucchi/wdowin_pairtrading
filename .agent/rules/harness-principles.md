@@ -11,3 +11,4 @@ description: Princípios operacionais inspirados no Harness² (orçamento de con
 5. **Inteligência Semântica (CodeGraph)**: Antes de varrer arquivos manualmente com grep/leitura para entender fluxos, callers ou raio de impacto, consulte o MCP `codegraph_explore` (com `projectPath`) ou os comandos `codegraph impact <simbolo>` / `codegraph affected`.
 
 Ao propor melhorias no sistema, rodar experimentos causais de estratégia ou consolidar aprendizados de uma sessão, carregue a skill `harness-loop` e consulte `.agent/library/INDEX.md`.
+Ao manter o Radar de Opções B3, atualizar caches IV/OI ou pesquisar estratégias de opções B3, carregue a skill `b3-options-research-ops`.
