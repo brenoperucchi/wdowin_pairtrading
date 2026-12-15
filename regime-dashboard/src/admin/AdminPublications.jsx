@@ -402,7 +402,11 @@ export default function AdminPublications() {
                                                 <td style={td}>{row.asset || "—"}</td>
                                                 <td style={{ ...td, whiteSpace: "nowrap" }}>{row.source === "system" ? TEXT.sourceSystem : TEXT.sourceExternal}</td>
                                                 <td style={td}><StatusBadge row={row} /></td>
-                                                <td style={{ ...td, maxWidth: 260, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={row.caption}>{captionPreview(row.caption) || "—"}</td>
+                                                <td style={{ ...td, maxWidth: 260, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={row.caption}>
+                                                    {rowActions(row).openInstagram
+                                                        ? <a href={row.permalink} target="_blank" rel="noopener noreferrer" data-testid={`publication-caption-link-${row.key}`} style={{ color: "inherit", textDecoration: "underline" }}>{captionPreview(row.caption) || TEXT.openPost}</a>
+                                                        : (captionPreview(row.caption) || "—")}
+                                                </td>
                                                 {METRIC_COLUMNS.map(([name]) => (
                                                     <td key={name} style={{ ...td, textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{formatCount(metricValue(row, name))}</td>
                                                 ))}
