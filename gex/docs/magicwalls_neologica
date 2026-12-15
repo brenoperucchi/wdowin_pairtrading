@@ -191,11 +191,11 @@ BEGIN
   isWIN := (GetAsset() = "WINFUT") or (GetAsset() = "INDFUT") or (GetAsset() = "WINV26") or (GetAsset() = "INDV26") or (GetAsset() = "WINZ26") or (GetAsset() = "INDZ26") or (GetAsset() = "WING27") or (GetAsset() = "INDG27") or (GetAsset() = "WINJ27") or (GetAsset() = "INDJ27");
   isDOL := (GetAsset() = "DOLFUT") or (GetAsset() = "WDOFUT") or (GetAsset() = "WDOX26") or (GetAsset() = "DOLX26") or (GetAsset() = "WDOZ26") or (GetAsset() = "DOLZ26") or (GetAsset() = "WDOF27") or (GetAsset() = "DOLF27") or (GetAsset() = "WDOG27") or (GetAsset() = "DOLG27");
 
-  if (((Date >= ELDate(2026, 12, 11)) and (Time >= 900) and (Time <= 1900))) then
+  if (((Date >= ELDate(2026, 12, 14)) and (Time >= 900) and (Time <= 1900))) then
   begin
     if isWIN then
     begin
-      line1 := 156187.073;
+      line1 := 154178.813;
       line1Color := clRed;
       line1Width := 1;
       line1Style := 0;
@@ -203,7 +203,7 @@ BEGIN
       SetPlotWidth(1, line1Width);
       SetPlotStyle(1, line1Style);
       Plot(line1);
-      line2 := 156687.672;
+      line2 := 154679.394;
       line2Color := clMidleWall;
       line2Width := 1;
       line2Style := stlMidleWall;
@@ -211,7 +211,7 @@ BEGIN
       SetPlotWidth(2, line2Width);
       SetPlotStyle(2, line2Style);
       Plot2(line2);
-      line3 := 157188.272;
+      line3 := 155179.974;
       line3Color := clRed;
       line3Width := 1;
       line3Style := 0;
@@ -219,7 +219,7 @@ BEGIN
       SetPlotWidth(3, line3Width);
       SetPlotStyle(3, line3Style);
       Plot3(line3);
-      line4 := 157688.872;
+      line4 := 155680.554;
       line4Color := clMidleWall;
       line4Width := 1;
       line4Style := stlMidleWall;
@@ -227,7 +227,7 @@ BEGIN
       SetPlotWidth(4, line4Width);
       SetPlotStyle(4, line4Style);
       Plot4(line4);
-      line5 := 158189.471;
+      line5 := 156181.135;
       line5Color := clRed;
       line5Width := 1;
       line5Style := 0;
@@ -235,7 +235,7 @@ BEGIN
       SetPlotWidth(5, line5Width);
       SetPlotStyle(5, line5Style);
       Plot5(line5);
-      line6 := 158690.071;
+      line6 := 156681.715;
       line6Color := clMidleWall;
       line6Width := 1;
       line6Style := stlMidleWall;
@@ -243,7 +243,7 @@ BEGIN
       SetPlotWidth(6, line6Width);
       SetPlotStyle(6, line6Style);
       Plot6(line6);
-      line7 := 159190.670;
+      line7 := 157182.296;
       line7Color := clRed;
       line7Width := 1;
       line7Style := 0;
@@ -251,7 +251,7 @@ BEGIN
       SetPlotWidth(7, line7Width);
       SetPlotStyle(7, line7Style);
       Plot7(line7);
-      line8 := 159691.270;
+      line8 := 157682.877;
       line8Color := clMidleWall;
       line8Width := 1;
       line8Style := stlMidleWall;
@@ -259,7 +259,7 @@ BEGIN
       SetPlotWidth(8, line8Width);
       SetPlotStyle(8, line8Style);
       Plot8(line8);
-      line9 := 160191.870;
+      line9 := 158183.457;
       line9Color := clRed;
       line9Width := 1;
       line9Style := 0;
@@ -267,7 +267,7 @@ BEGIN
       SetPlotWidth(9, line9Width);
       SetPlotStyle(9, line9Style);
       Plot9(line9);
-      line10 := 160692.470;
+      line10 := 158684.037;
       line10Color := clMidleWall;
       line10Width := 1;
       line10Style := stlMidleWall;
@@ -275,15 +275,15 @@ BEGIN
       SetPlotWidth(10, line10Width);
       SetPlotStyle(10, line10Style);
       Plot10(line10);
-      line11 := 161193.069;
+      line11 := 159184.618;
       line11Color := clRed;
-      line11Width := 1;
+      line11Width := 2;
       line11Style := 0;
       SetPlotColor(11, line11Color);
       SetPlotWidth(11, line11Width);
       SetPlotStyle(11, line11Style);
       Plot11(line11);
-      line12 := 161373.549;
+      line12 := 159268.360;
       line12Color := clMinGamma;
       line12Width := 3;
       line12Style := 0;
@@ -291,7 +291,7 @@ BEGIN
       SetPlotWidth(12, line12Width);
       SetPlotStyle(12, line12Style);
       Plot12(line12);
-      line13 := 161693.668;
+      line13 := 159685.198;
       line13Color := clMidleWall;
       line13Width := 1;
       line13Style := stlMidleWall;
@@ -299,15 +299,15 @@ BEGIN
       SetPlotWidth(13, line13Width);
       SetPlotStyle(13, line13Style);
       Plot13(line13);
-      line14 := 162194.268;
+      line14 := 160185.779;
       line14Color := clRed;
-      line14Width := 3;
+      line14Width := 2;
       line14Style := 0;
       SetPlotColor(14, line14Color);
       SetPlotWidth(14, line14Width);
       SetPlotStyle(14, line14Style);
       Plot14(line14);
-      line15 := 162694.867;
+      line15 := 160686.360;
       line15Color := clMidleWall;
       line15Width := 1;
       line15Style := stlMidleWall;
@@ -315,7 +315,7 @@ BEGIN
       SetPlotWidth(15, line15Width);
       SetPlotStyle(15, line15Style);
       Plot15(line15);
-      line16 := 163195.467;
+      line16 := 161186.940;
       line16Color := clRed;
       line16Width := 1;
       line16Style := 0;
@@ -323,7 +323,7 @@ BEGIN
       SetPlotWidth(16, line16Width);
       SetPlotStyle(16, line16Style);
       Plot16(line16);
-      line17 := 163696.067;
+      line17 := 161687.521;
       line17Color := clMidleWall;
       line17Width := 1;
       line17Style := stlMidleWall;
@@ -331,15 +331,15 @@ BEGIN
       SetPlotWidth(17, line17Width);
       SetPlotStyle(17, line17Style);
       Plot17(line17);
-      line18 := 164196.666;
+      line18 := 162188.102;
       line18Color := clRed;
-      line18Width := 1;
+      line18Width := 3;
       line18Style := 0;
       SetPlotColor(18, line18Color);
       SetPlotWidth(18, line18Width);
       SetPlotStyle(18, line18Style);
       Plot18(line18);
-      line19 := 164697.266;
+      line19 := 162688.682;
       line19Color := clMidleWall;
       line19Width := 1;
       line19Style := stlMidleWall;
@@ -347,7 +347,7 @@ BEGIN
       SetPlotWidth(19, line19Width);
       SetPlotStyle(19, line19Style);
       Plot19(line19);
-      line20 := 165197.866;
+      line20 := 163189.263;
       line20Color := clRed;
       line20Width := 1;
       line20Style := 0;
@@ -355,7 +355,7 @@ BEGIN
       SetPlotWidth(20, line20Width);
       SetPlotStyle(20, line20Style);
       Plot20(line20);
-      line21 := 165698.465;
+      line21 := 163689.844;
       line21Color := clMidleWall;
       line21Width := 1;
       line21Style := stlMidleWall;
@@ -363,7 +363,7 @@ BEGIN
       SetPlotWidth(21, line21Width);
       SetPlotStyle(21, line21Style);
       Plot21(line21);
-      line22 := 166199.065;
+      line22 := 164190.424;
       line22Color := clRed;
       line22Width := 1;
       line22Style := 0;
@@ -371,7 +371,7 @@ BEGIN
       SetPlotWidth(22, line22Width);
       SetPlotStyle(22, line22Style);
       Plot22(line22);
-      line23 := 166699.665;
+      line23 := 164691.004;
       line23Color := clMidleWall;
       line23Width := 1;
       line23Style := stlMidleWall;
@@ -379,15 +379,15 @@ BEGIN
       SetPlotWidth(23, line23Width);
       SetPlotStyle(23, line23Style);
       Plot23(line23);
-      line24 := 167200.264;
+      line24 := 165191.585;
       line24Color := clRed;
-      line24Width := 2;
+      line24Width := 1;
       line24Style := 0;
       SetPlotColor(24, line24Color);
       SetPlotWidth(24, line24Width);
       SetPlotStyle(24, line24Style);
       Plot24(line24);
-      line25 := 167700.863;
+      line25 := 165692.166;
       line25Color := clMidleWall;
       line25Width := 1;
       line25Style := stlMidleWall;
@@ -395,7 +395,7 @@ BEGIN
       SetPlotWidth(25, line25Width);
       SetPlotStyle(25, line25Style);
       Plot25(line25);
-      line26 := 168201.463;
+      line26 := 166192.746;
       line26Color := clRed;
       line26Width := 1;
       line26Style := 0;
@@ -403,7 +403,7 @@ BEGIN
       SetPlotWidth(26, line26Width);
       SetPlotStyle(26, line26Style);
       Plot26(line26);
-      line27 := 168702.062;
+      line27 := 166693.327;
       line27Color := clMidleWall;
       line27Width := 1;
       line27Style := stlMidleWall;
@@ -411,7 +411,7 @@ BEGIN
       SetPlotWidth(27, line27Width);
       SetPlotStyle(27, line27Style);
       Plot27(line27);
-      line28 := 169202.662;
+      line28 := 167193.907;
       line28Color := clRed;
       line28Width := 1;
       line28Style := 0;
@@ -419,7 +419,7 @@ BEGIN
       SetPlotWidth(28, line28Width);
       SetPlotStyle(28, line28Style);
       Plot28(line28);
-      line29 := 169703.262;
+      line29 := 167694.487;
       line29Color := clMidleWall;
       line29Width := 1;
       line29Style := stlMidleWall;
@@ -427,15 +427,15 @@ BEGIN
       SetPlotWidth(29, line29Width);
       SetPlotStyle(29, line29Style);
       Plot29(line29);
-      line30 := 170203.861;
+      line30 := 168195.068;
       line30Color := clRed;
-      line30Width := 2;
+      line30Width := 1;
       line30Style := 0;
       SetPlotColor(30, line30Color);
       SetPlotWidth(30, line30Width);
       SetPlotStyle(30, line30Style);
       Plot30(line30);
-      line31 := 170704.461;
+      line31 := 168695.649;
       line31Color := clMidleWall;
       line31Width := 1;
       line31Style := stlMidleWall;
@@ -443,7 +443,7 @@ BEGIN
       SetPlotWidth(31, line31Width);
       SetPlotStyle(31, line31Style);
       Plot31(line31);
-      line32 := 171205.061;
+      line32 := 169196.229;
       line32Color := clRed;
       line32Width := 1;
       line32Style := 0;
@@ -451,7 +451,7 @@ BEGIN
       SetPlotWidth(32, line32Width);
       SetPlotStyle(32, line32Style);
       Plot32(line32);
-      line33 := 171705.660;
+      line33 := 169696.810;
       line33Color := clMidleWall;
       line33Width := 1;
       line33Style := stlMidleWall;
@@ -459,15 +459,15 @@ BEGIN
       SetPlotWidth(33, line33Width);
       SetPlotStyle(33, line33Style);
       Plot33(line33);
-      line34 := 172206.260;
-      line34Color := clLime;
+      line34 := 170197.391;
+      line34Color := clRed;
       line34Width := 1;
       line34Style := 0;
       SetPlotColor(34, line34Color);
       SetPlotWidth(34, line34Width);
       SetPlotStyle(34, line34Style);
       Plot34(line34);
-      line35 := 172706.860;
+      line35 := 170697.971;
       line35Color := clMidleWall;
       line35Width := 1;
       line35Style := stlMidleWall;
@@ -475,39 +475,39 @@ BEGIN
       SetPlotWidth(35, line35Width);
       SetPlotStyle(35, line35Style);
       Plot35(line35);
-      line36 := 172878.697;
-      line36Color := clFlip;
-      line36Width := 2;
+      line36 := 171198.552;
+      line36Color := clRed;
+      line36Width := 1;
       line36Style := 0;
       SetPlotColor(36, line36Color);
       SetPlotWidth(36, line36Width);
       SetPlotStyle(36, line36Style);
       Plot36(line36);
-      line37 := 173207.459;
-      line37Color := clLime;
+      line37 := 171699.133;
+      line37Color := clMidleWall;
       line37Width := 1;
-      line37Style := 0;
+      line37Style := stlMidleWall;
       SetPlotColor(37, line37Color);
       SetPlotWidth(37, line37Width);
       SetPlotStyle(37, line37Style);
       Plot37(line37);
-      line38 := 173708.058;
-      line38Color := clMidleWall;
+      line38 := 172199.713;
+      line38Color := clLime;
       line38Width := 1;
-      line38Style := stlMidleWall;
+      line38Style := 0;
       SetPlotColor(38, line38Color);
       SetPlotWidth(38, line38Width);
       SetPlotStyle(38, line38Style);
       Plot38(line38);
-      line39 := 174208.658;
-      line39Color := clLime;
-      line39Width := 1;
+      line39 := 172665.191;
+      line39Color := clFlip;
+      line39Width := 2;
       line39Style := 0;
       SetPlotColor(39, line39Color);
       SetPlotWidth(39, line39Width);
       SetPlotStyle(39, line39Style);
       Plot39(line39);
-      line40 := 174709.258;
+      line40 := 172700.293;
       line40Color := clMidleWall;
       line40Width := 1;
       line40Style := stlMidleWall;
@@ -515,7 +515,7 @@ BEGIN
       SetPlotWidth(40, line40Width);
       SetPlotStyle(40, line40Style);
       Plot40(line40);
-      line41 := 175209.857;
+      line41 := 173200.874;
       line41Color := clLime;
       line41Width := 1;
       line41Style := 0;
@@ -523,7 +523,7 @@ BEGIN
       SetPlotWidth(41, line41Width);
       SetPlotStyle(41, line41Style);
       Plot41(line41);
-      line42 := 185594.583;
+      line42 := 185587.527;
       line42Color := clMaxGamma;
       line42Width := 3;
       line42Style := 0;
@@ -534,7 +534,7 @@ BEGIN
     end
     else if isDOL then
     begin
-      line1 := 5137.230;
+      line1 := 5144.910;
       line1Color := clMinGamma;
       line1Width := 3;
       line1Style := 0;
@@ -542,7 +542,7 @@ BEGIN
       SetPlotWidth(1, line1Width);
       SetPlotStyle(1, line1Style);
       Plot(line1);
-      line2 := 5356.500;
+      line2 := 5360.990;
       line2Color := clFlip;
       line2Width := 2;
       line2Style := 0;
@@ -567,7 +567,7 @@ BEGIN
       SetPlotStyle(4, line4Style);
       Plot4(line4);
       line5 := 5550.000;
-      line5Color := clLime;
+      line5Color := clRed;
       line5Width := 1;
       line5Style := 0;
       SetPlotColor(5, line5Color);
@@ -718,7 +718,7 @@ BEGIN
       SetPlotWidth(23, line23Width);
       SetPlotStyle(23, line23Style);
       Plot23(line23);
-      line24 := 5964.460;
+      line24 := 5971.690;
       line24Color := clMaxGamma;
       line24Width := 3;
       line24Style := 0;
@@ -758,7 +758,14 @@ BEGIN
       SetPlotWidth(28, line28Width);
       SetPlotStyle(28, line28Style);
       Plot28(line28);
-      NoPlot(29);
+      line29 := 6075.000;
+      line29Color := clMidleWall;
+      line29Width := 1;
+      line29Style := stlMidleWall;
+      SetPlotColor(29, line29Color);
+      SetPlotWidth(29, line29Width);
+      SetPlotStyle(29, line29Style);
+      Plot29(line29);
       NoPlot(30);
       NoPlot(31);
       NoPlot(32);
