@@ -44,3 +44,18 @@ test("placeClosing não mexe quando não há aviso no texto ou o fechamento não
     assert.equal(placeClosing(outro, CLOSE), outro);
     assert.equal(placeClosing(outro, ""), outro);
 });
+
+test("finalCaption tira o parágrafo 'Estudo quantitativo' do painel e mantém um só aviso educacional", () => {
+    const raw = `Gancho.\n\nResumo\n@magicwallsb3\n\n${STUDY}`;
+    const full = finalCaption(raw, "end_of_day", "WIN");
+    assert.ok(!full.includes("Estudo quantitativo"));
+    assert.equal(full.split(DISCLAIMER).length - 1, 1);
+    assert.ok(full.includes("@magicwallsb3\n\nEste resumo mostra"));
+});
+
+test("placeClosing e finalCaption juntos: fechamento depois da divulgação, sem aviso repetido", () => {
+    const raw = `Gancho.\n\nResumo\n@magicwallsb3\n\n${STUDY}`;
+    const full = finalCaption(placeClosing(`${raw}\n\n${CLOSE}`, CLOSE), "end_of_day", "WIN");
+    assert.ok(full.includes(`@magicwallsb3\n\n${CLOSE}\n\nEste resumo mostra`));
+    assert.ok(!full.includes("Estudo quantitativo"));
+});

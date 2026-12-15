@@ -7,9 +7,13 @@ const RESULT_NOTICE =
     "Os stops aparecem com o valor que de fato saiu. Mostramos o dia inteiro. " +
     "É um indicador de apoio ao trader: o ponto de maior movimento é hipotético e não é uma saída executável.";
 
+// O painel já traz o parágrafo "Estudo quantitativo…"; o aviso fixo abaixo diz o mesmo, então ele sai para não repetir.
+const STUDY_PARAGRAPH_RE = /(?:^|\n)Estudo quantitativo de caráter estritamente educacional\.[^\n]*\n*/u;
+
 function stripPanelDisclaimer(text) {
     return String(text || "")
         .replace(/\n?⚠️?\s*Conteúdo educacional[^\n]*$/u, "")
+        .replace(STUDY_PARAGRAPH_RE, "\n\n")
         .trim();
 }
 
