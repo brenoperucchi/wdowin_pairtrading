@@ -4,6 +4,7 @@ import { authFetch } from "../utils/saasAuth";
 import { useUrlParam, writeParams } from "../utils/urlState";
 import { buildInstagramCaption, buildInstagramSignals, formatSessionDateBr } from "../utils/instagramSignalMetrics";
 import { finalCaption } from "../utils/marketingCaption";
+import { useCaptionNotices } from "../marketing/useCaptionNotices";
 import { CARD_DIMENSIONS, DEFAULT_CARD_PREFS, InstagramCardSvg, loadPrefs, svgElementToPngBlob } from "../components/instagramCard";
 import MorningWallsVideoModal from "../components/MorningWallsVideoModal";
 import { loadCardInputs } from "../marketing/studio/cardInputs";
@@ -83,11 +84,12 @@ function CardView({ asset, etapa1, format }) {
     const built = useMemo(() => (ready ? buildInstagramSignals(inputs.bars, inputs.divergences, asset, new Set()) : { activeSignals: [], summary: {} }), [ready, inputs, asset]);
     const rev = useReversalBoxes({ asset, bars: ready ? inputs.bars : null, walls: ready ? inputs.walls : null, sessionDate: ready ? inputs.sessionDate : "", enabled: prefs.showReversal !== false });
     // Mesma legenda que o estúdio Criar monta (texto do dia + avisos fixos), para ver e copiar daqui.
+    const noticesVersion = useCaptionNotices();
     const caption = useMemo(() => {
         if (!ready || built.activeSignals.length === 0) return "";
         const raw = buildInstagramCaption({ symKey: asset, dateInfo, activeSignals: built.activeSignals, summary: built.summary, handle: prefs.handle });
         return finalCaption(raw, "end_of_day", asset);
-    }, [ready, asset, dateInfo, built, prefs.handle]);
+    }, [ready, asset, dateInfo, built, prefs.handle, noticesVersion]); // eslint-disable-line react-hooks/exhaustive-deps
     const failed = ready && (inputs.status === "sem_barras" || inputs.status === "erro_motor");
     const problem = failed ? (inputs.status === "sem_barras" ? T.noBars : T.engineError) : ready && built.activeSignals.length === 0 ? T.noSignals : "";
 

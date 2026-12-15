@@ -40,6 +40,7 @@ const TEXT = {
     removedBadge: "Removida no Instagram",
     publishedBadge: "Publicada",
     openInstagram: "Abrir no Instagram",
+    openPost: "Ver post ↗",
     openStudio: "Abrir no estúdio",
     withdraw: "Tirar da fila",
     withdrawn: "Publicação tirada da fila: voltou para rascunho.",
@@ -406,6 +407,9 @@ export default function AdminPublications() {
                                                     <td key={name} style={{ ...td, textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{formatCount(metricValue(row, name))}</td>
                                                 ))}
                                                 <td style={{ ...td, textAlign: "right", whiteSpace: "nowrap" }}>
+                                                    {rowActions(row).openInstagram && (
+                                                        <a className="mw-btn mw-btn-secondary" href={row.permalink} target="_blank" rel="noopener noreferrer" data-testid={`publication-row-link-${row.key}`} style={{ ...linkBtn, marginRight: 8 }}>{TEXT.openPost}</a>
+                                                    )}
                                                     <button type="button" className="mw-btn mw-btn-secondary" data-testid={`publication-toggle-${row.key}`} aria-expanded={open} onClick={() => toggleDetails(row)}>
                                                         {open ? TEXT.hideDetails : TEXT.details}
                                                     </button>

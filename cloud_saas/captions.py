@@ -73,8 +73,10 @@ SYSTEM_TEMPLATE = (
 )
 
 
-def system_prompt(tone: str) -> str:
-    return SYSTEM_TEMPLATE.format(tone=TONES[tone])
+def system_prompt(tone: str, styles: Optional[Dict[str, Dict]] = None) -> str:
+    """`styles` (opcional) troca a instrução de estilo do tom: {tom: {"style": ..., "temperature": ...}}."""
+    style = ((styles or {}).get(tone) or {}).get("style") or TONES[tone]
+    return SYSTEM_TEMPLATE.format(tone=style)
 
 
 SCHEMA = {
@@ -225,7 +227,7 @@ def load_key(cfg: GatewayConfig) -> str:
     raise BridgeError(503, "NO_KEY", "chave do gateway ausente neste servidor")
 
 
-def call_gateway(cfg: GatewayConfig, key: str, original: str, asset: str, feedback: Optional[List[str]], tone: str = DEFAULT_TONE) -> Tuple[Dict[str, str], Dict]:
+def call_gateway(cfg: GatewayConfig, key: str, original: str, asset: str, feedback: Optional[List[str]], tone: str = DEFAULT_TONE, styles: Optional[Dict[str, Dict]] = None) -> Tuple[Dict[str, str], Dict]:
     user = f"Ativo: {asset}\n\nLegenda original:\n{original}"
     if feedback:
         user += "\n\nA tentativa anterior foi recusada por: " + "; ".join(feedback) + ". Corrija e use apenas números da legenda."
@@ -233,10 +235,10 @@ def call_gateway(cfg: GatewayConfig, key: str, original: str, asset: str, feedba
         "project": cfg.project,
         # Sem "model" o gateway cai no perfil fixo no Qwen (pode estar em manutenção: 503). "default" usa o modelo ativo.
         "model": "default",
-        "messages": [{"role": "system", "content": system_prompt(tone)}, {"role": "user", "content": user}],
+        "messages": [{"role": "system", "content": system_prompt(tone, styles)}, {"role": "user", "content": user}],
         "response_format": {"type": "json_schema", "json_schema": {"name": "variante_legenda", "strict": True, "schema": SCHEMA}},
         "max_tokens": 1200,
-        "temperature": TEMPERATURES.get(tone, 0.6),
+        "temperature": ((styles or {}).get(tone) or {}).get("temperature", TEMPERATURES.get(tone, 0.6)),
     }
     req = urllib.request.Request(
         cfg.url.rstrip("/") + "/v1/structured/local",
@@ -266,7 +268,7 @@ def call_gateway(cfg: GatewayConfig, key: str, original: str, asset: str, feedba
 _lock = threading.Lock()
 
 
-def suggest(cfg: GatewayConfig, original: str, asset: str, tone: str = DEFAULT_TONE) -> Dict:
+def suggest(cfg: GatewayConfig, original: str, asset: str, tone: str = DEFAULT_TONE, styles: Optional[Dict[str, Dict]] = None) -> Dict:
     original = (original or "").strip()
     if tone not in TONES:
         raise BridgeError(422, "TONE", "tom inválido (use sobrio, equilibrado ou chamativo)")
@@ -284,7 +286,7 @@ def suggest(cfg: GatewayConfig, original: str, asset: str, tone: str = DEFAULT_T
         problems: List[str] = []
         meta: Dict = {}
         for attempt in range(1, ATTEMPTS + 1):
-            phrases, meta = call_gateway(cfg, key, original, asset, feedback, tone)
+            phrases, meta = call_gateway(cfg, key, original, asset, feedback, tone, styles)
             problems = validate_phrases(original, phrases["gancho"], phrases["fechamento"])
             if not problems:
                 candidate = assemble(original, phrases["gancho"], phrases["fechamento"])

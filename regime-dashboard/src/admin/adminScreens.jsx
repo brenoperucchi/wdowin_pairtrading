@@ -7,6 +7,7 @@ import AdminPlans from "./AdminPlans.jsx";
 import AdminPublications from "./AdminPublications.jsx";
 import AdminPreview from "./AdminPreview.jsx";
 import AdminPerformance from "./AdminPerformance.jsx";
+import AdminCaptionTexts from "./AdminCaptionTexts.jsx";
 
 // Componente de cada tela de ADMIN_PAGES (por key). "charts" é o painel raiz e não entra aqui.
 // "home" é a raiz da área administrativa (/admin), que não é item da barra.
@@ -15,6 +16,7 @@ export const ADMIN_SCREENS = {
     marketing: AdminPublications,
     marketingPreview: AdminPreview,
     marketingCreate: MarketingAdmin,
+    marketingTexts: AdminCaptionTexts,
     users: AdminLogins,
     performance: AdminPerformance,
     payments: AdminPayments,

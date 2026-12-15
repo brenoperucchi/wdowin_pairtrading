@@ -88,6 +88,68 @@ class CaptionRouteTests(MarketingBase):
             self.assertEqual(self._post(tone="gritando").status_code, 422)
             self.assertEqual(self._post(body="").status_code, 422)
 
+    # ── Textos editáveis (tela Marketing > Textos da legenda) ───────────────────────────────
+
+    URL = "/api/v1/admin/marketing/caption-texts"
+
+    def test_textos_sem_login_admin_recusam(self):
+        self.assertIn(self.client.get(self.URL).status_code, (401, 403))
+        pro = self._login("pro2@test.local", "pro")
+        self.assertEqual(self.client.get(self.URL, headers=pro).status_code, 403)
+        self.assertEqual(self.client.put(self.URL, json={}, headers=pro).status_code, 403)
+
+    def test_textos_padrao_e_salvar_so_guarda_o_que_difere(self):
+        r = self.client.get(self.URL, headers=self.hdr).json()
+        self.assertEqual(r["notices"], r["notice_defaults"])
+        self.assertEqual(r["tones"], r["tone_defaults"])
+        novo = "Aviso novo do resumo."
+        r = self.client.put(self.URL, json={"notices": {"result_notice": novo}}, headers=self.hdr)
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["notices"]["result_notice"], novo)
+        self.assertEqual(r.json()["notices"]["past_notice"], r.json()["notice_defaults"]["past_notice"])
+        self.assertEqual(self.client.get(self.URL, headers=self.hdr).json()["notices"]["result_notice"], novo)
+        # voltar ao padrão apaga o registro
+        padrao = r.json()["notice_defaults"]["result_notice"]
+        self.client.put(self.URL, json={"notices": {"result_notice": padrao}}, headers=self.hdr)
+        self.assertNotIn("caption_texts_json", self.app.state.db.get_billing_settings())
+
+    def test_textos_invalidos_sao_recusados(self):
+        casos = [
+            {"notices": {"disclaimer": "Aviso sem a frase exigida."}},
+            {"notices": {"past_notice": ""}},
+            {"notices": {"past_notice": "duas\nlinhas"}},
+            {"notices": {"inventado": "x"}},
+            {"tones": {"sobrio": {"style": "", "temperature": 0.3}}},
+            {"tones": {"sobrio": {"style": "ok", "temperature": 3}}},
+            {"tones": {"gritando": {"style": "ok", "temperature": 0.3}}},
+        ]
+        for body in casos:
+            r = self.client.put(self.URL, json=body, headers=self.hdr)
+            self.assertEqual(r.status_code, 422, body)
+            self.assertEqual(r.json()["code"], "CAPTION_TEXTS_INVALID")
+
+    def test_aviso_educacional_pode_ter_mais_texto_desde_que_mantenha_a_frase_exigida(self):
+        ok = "Conteúdo educacional. Sem recomendação de investimento. Estudo quantitativo."
+        self.assertEqual(self.client.put(self.URL, json={"notices": {"disclaimer": ok}}, headers=self.hdr).status_code, 200)
+
+    def test_estilo_salvo_vai_no_prompt_e_a_temperatura_na_chamada(self):
+        estilo = "tom bem humorado e curto, sem exagero"
+        r = self.client.put(self.URL, json={"tones": {"chamativo": {"style": estilo, "temperature": 0.11}}}, headers=self.hdr)
+        self.assertEqual(r.status_code, 200, r.text)
+        with mock.patch.dict(os.environ, {"MW_GATEWAY_URL": self.gw.url, "MW_GATEWAY_KEY": "k"}):
+            self.assertEqual(self._post(tone="chamativo").status_code, 200)
+            self.assertEqual(self._post(tone="sobrio").status_code, 200)
+        cham, sob = self.gw.requests
+        self.assertIn(estilo, cham["body"]["messages"][0]["content"])
+        self.assertEqual(cham["body"]["temperature"], 0.11)
+        self.assertNotIn(estilo, sob["body"]["messages"][0]["content"])
+
+    def test_restaurar_padrao(self):
+        self.client.put(self.URL, json={"notices": {"past_notice": "Outro aviso."}}, headers=self.hdr)
+        r = self.client.delete(self.URL, headers=self.hdr)
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["notices"], r.json()["notice_defaults"])
+
 
 if __name__ == "__main__":
     unittest.main()

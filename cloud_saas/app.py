@@ -2351,7 +2351,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         return {"ok": True, "user": _pub_user(updated)}
 
     app.state.marketing_store = register_marketing(app, cfg, auth_admin)
-    register_captions(app, auth_admin)
+    register_captions(app, auth_admin, db)
 
     return app
 

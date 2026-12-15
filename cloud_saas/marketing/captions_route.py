@@ -16,10 +16,15 @@ from typing import Any, Callable
 from fastapi import APIRouter, Depends, FastAPI
 from pydantic import BaseModel, Field
 
-from cloud_saas import captions
+from cloud_saas import caption_texts, captions
 
 DEFAULT_GATEWAY_URL = "https://omarchy.tail1825b8.ts.net:8444"
 DEFAULT_PROJECT = "magicwalls-ks4"
+
+
+class TextsIn(BaseModel):
+    notices: dict = Field(default_factory=dict)
+    tones: dict = Field(default_factory=dict)
 
 
 class CaptionIn(BaseModel):
@@ -39,7 +44,7 @@ def _config() -> captions.GatewayConfig:
     )
 
 
-def register_captions(app: FastAPI, auth_admin: Callable[..., Any]) -> None:
+def register_captions(app: FastAPI, auth_admin: Callable[..., Any], db: Any = None) -> None:
     router = APIRouter(prefix="/api/v1/admin/marketing", tags=["marketing"])
 
     @router.get("/caption/status")
@@ -51,10 +56,44 @@ def register_captions(app: FastAPI, auth_admin: Callable[..., Any]) -> None:
         except captions.BridgeError as exc:
             return {"ok": False, "key": False, "detail": exc.detail}
 
+    def _saved() -> tuple:
+        row = (db.get_billing_settings() or {}).get(caption_texts.SETTING_KEY) if db is not None else None
+        return (row or {}).get("value", ""), row
+
+    @router.get("/caption-texts")
+    def get_texts(_user: dict = Depends(auth_admin)):
+        raw, row = _saved()
+        return caption_texts.view(raw, row)
+
+    @router.put("/caption-texts")
+    def put_texts(payload: TextsIn, user: dict = Depends(auth_admin)):
+        from cloud_saas.app import ApiRuleError  # import tardio: evita ciclo com app.py
+        raw, _ = _saved()
+        try:
+            dumped = caption_texts.merge_and_dump(raw, payload.notices, payload.tones)
+        except caption_texts.TextsError as exc:
+            raise ApiRuleError(422, "CAPTION_TEXTS_INVALID", str(exc))
+        actor = str(user.get("email") or "admin")
+        if dumped:
+            db.put_billing_setting(caption_texts.SETTING_KEY, dumped, False, actor)
+        else:
+            db.delete_billing_setting(caption_texts.SETTING_KEY)
+        db.add_billing_settings_audit(caption_texts.SETTING_KEY, "set", actor, "textos da legenda")
+        raw, row = _saved()
+        return caption_texts.view(raw, row)
+
+    @router.delete("/caption-texts")
+    def reset_texts(user: dict = Depends(auth_admin)):
+        actor = str(user.get("email") or "admin")
+        db.delete_billing_setting(caption_texts.SETTING_KEY)
+        db.add_billing_settings_audit(caption_texts.SETTING_KEY, "clear", actor, "textos da legenda: padrão restaurado")
+        return caption_texts.view("", None)
+
     @router.post("/caption")
     def caption(payload: CaptionIn, _user: dict = Depends(auth_admin)):
         try:
-            return captions.suggest(_config(), payload.body, payload.asset, payload.tone)
+            _, tones = caption_texts.effective(_saved()[0])
+            return captions.suggest(_config(), payload.body, payload.asset, payload.tone, tones)
         except captions.BridgeError as exc:
             from cloud_saas.app import ApiRuleError  # import tardio: evita ciclo com app.py
 

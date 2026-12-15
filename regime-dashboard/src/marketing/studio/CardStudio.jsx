@@ -8,6 +8,7 @@ import {
     formatSessionDateBr,
 } from "../../utils/instagramSignalMetrics";
 import { captionBody, finalCaption, placeClosing } from "../../utils/marketingCaption";
+import { useCaptionNotices } from "../useCaptionNotices";
 import {
     CARD_DIMENSIONS,
     DEFAULT_CARD_PREFS,
@@ -361,6 +362,7 @@ function CardPanel({ asset, etapa1, prefs, onSave, disabled, posts, appState, ru
                 : { allSignals: [], activeSignals: [], summary: {} },
         [ready, inputs, asset, excluded]
     );
+    const noticesVersion = useCaptionNotices();
     const autoCaption = useMemo(() => {
         if (!ready) return "";
         const raw = buildInstagramCaption({
@@ -371,7 +373,7 @@ function CardPanel({ asset, etapa1, prefs, onSave, disabled, posts, appState, ru
             handle: prefs.handle,
         });
         return finalCaption(raw, "end_of_day", asset);
-    }, [ready, asset, dateInfo, built, prefs.handle]);
+    }, [ready, asset, dateInfo, built, prefs.handle, noticesVersion]); // eslint-disable-line react-hooks/exhaustive-deps
     const original = captionText ?? autoCaption;
     const caption = usedTab !== "original" && tones[usedTab]?.state === "ready" ? tones[usedTab].text : original;
     // Abrir o Marketing mostra um formulário NOVO; só um post em aberto (rascunho, aprovado, publicando, falhou) é retomado.

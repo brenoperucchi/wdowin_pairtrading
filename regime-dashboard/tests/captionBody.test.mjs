@@ -59,3 +59,16 @@ test("placeClosing e finalCaption juntos: fechamento depois da divulgação, sem
     assert.ok(full.includes(`@magicwallsb3\n\n${CLOSE}\n\nEste resumo mostra`));
     assert.ok(!full.includes("Estudo quantitativo"));
 });
+
+test("configureNotices troca os avisos fixos e recusa aviso educacional sem a frase exigida", async () => {
+    const { configureNotices } = await import("../src/utils/marketingCaption.js");
+    try {
+        configureNotices({ result_notice: "Aviso novo.", past_notice: "Passado novo.", disclaimer: `${DISCLAIMER} Extra.` });
+        const full = finalCaption("Corpo", "end_of_day", "WIN");
+        assert.ok(full.includes("Aviso novo.") && full.includes(`${DISCLAIMER} Extra. Passado novo.`));
+        configureNotices({ disclaimer: "Sem a frase exigida." });
+        assert.ok(finalCaption("Corpo", "end_of_day", "WIN").includes(DISCLAIMER));
+    } finally {
+        configureNotices({});
+    }
+});

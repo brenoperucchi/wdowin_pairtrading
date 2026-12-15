@@ -9,7 +9,7 @@ test("cada rota tem um caminho em inglês e a leitura volta à mesma chave", () 
         assert.equal(routeKeyFromPathname(path, ""), key);
     }
     assert.deepEqual(Object.values(ROUTE_PATHS).sort(), [
-        "/", "/admin", "/admin/marketing", "/admin/marketing/create", "/admin/marketing/preview", "/admin/payments", "/admin/payments/asaas", "/admin/performance", "/admin/plans", "/admin/users", "/manual", "/morning-video", "/plans", "/subscribe", "/learn", "/learn/gex-regimes", "/learn/recent-sessions", "/learn/real-days", "/learn/how-it-works", "/learn/whats-included", "/learn/faq",
+        "/", "/admin", "/admin/marketing", "/admin/marketing/create", "/admin/marketing/preview", "/admin/marketing/texts", "/admin/payments", "/admin/payments/asaas", "/admin/performance", "/admin/plans", "/admin/users", "/manual", "/morning-video", "/plans", "/subscribe", "/learn", "/learn/gex-regimes", "/learn/recent-sessions", "/learn/real-days", "/learn/how-it-works", "/learn/whats-included", "/learn/faq",
         "/subscription", "/subscription/success", "/subscription/cancelled", "/subscription/expired",
     ].sort());
 });
