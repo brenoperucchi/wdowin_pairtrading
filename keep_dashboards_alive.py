@@ -312,14 +312,9 @@ def start_public_5199() -> None:
     start_public_port(5199, "painel_publico_5199.log")
 
 
-def start_public_5198() -> None:
-    start_public_port(5198, "painel_publico_5198.log", ["--mode", "5176"])
-
-
 TUNNEL_TOKEN_FILE = os.path.join(PROJECT_ROOT, "config", "cloudflared_tunnel_token.txt")
 SHARED_TUNNEL_FLAG = os.path.join(PROJECT_ROOT, "config", "cloudflared_shared_mfc.flag")
 CF_PID_FILE = os.path.join(PROJECT_ROOT, "logs", "cloudflared_5199.pid")
-CF_PID_FILE_5198 = os.path.join(PROJECT_ROOT, "logs", "cloudflared_5198.pid")
 
 
 def is_windows_service_active(service_name: str) -> bool:
@@ -383,53 +378,6 @@ def is_cloudflared_5199_running() -> bool:
     return is_cloudflared_port_running(5199, CF_PID_FILE, allow_shared=True)
 
 
-def _named_config_covers_port(port: int) -> bool:
-    cfg = os.path.join(PROJECT_ROOT, "config", "cloudflared-magicwalls.yml")
-    if not os.path.isfile(cfg):
-        return False
-    try:
-        with open(cfg, "r", encoding="utf-8") as f:
-            return f"127.0.0.1:{port}" in f.read()
-    except Exception:
-        return False
-
-
-def is_named_magicwalls_running() -> bool:
-    if is_windows_service_active("MagicWalls_Cloudflared"):
-        return True
-    if os.path.isfile(CF_PID_FILE):
-        try:
-            with open(CF_PID_FILE, "r", encoding="utf-8") as f:
-                pid = int(f.read().strip())
-            if is_pid_running(pid):
-                return True
-        except Exception:
-            pass
-    try:
-        ps = (
-            "Get-CimInstance Win32_Process -Filter \"Name='cloudflared.exe'\" | "
-            "Where-Object { $_.CommandLine -match 'run magicwalls' } | "
-            "Select-Object -ExpandProperty ProcessId"
-        )
-        out = subprocess.check_output(
-            ["powershell", "-NoProfile", "-Command", ps],
-            creationflags=CREATE_NO_WINDOW,
-            stderr=subprocess.DEVNULL,
-            text=True,
-            errors="ignore",
-            timeout=5,
-        ).strip()
-        return any(tok.isdigit() for tok in out.splitlines())
-    except Exception:
-        return False
-
-
-def is_cloudflared_5198_running() -> bool:
-    if _named_config_covers_port(5198) and is_named_magicwalls_running():
-        return True
-    return is_cloudflared_port_running(5198, CF_PID_FILE_5198, allow_shared=False)
-
-
 def start_cloudflared_tunnel(port: int, pid_file: str, log_filename: str, token: str = "", config: str = "") -> None:
     cf_exe = r"C:\Program Files (x86)\cloudflared\cloudflared.exe"
     if not os.path.exists(cf_exe):
@@ -484,16 +432,6 @@ def start_cloudflared_5199() -> None:
     start_cloudflared_tunnel(5199, CF_PID_FILE, "cloudflared_5199.log", _read_tunnel_token())
 
 
-def start_cloudflared_5198() -> None:
-    if _named_config_covers_port(5198) and is_named_magicwalls_running():
-        return
-    if _named_config_covers_port(5198):
-        # Named ingress covers 5198; do not fall back to a quick tunnel.
-        start_cloudflared_5199()
-        return
-    start_cloudflared_tunnel(5198, CF_PID_FILE_5198, "cloudflared_5198.log")
-
-
 def acquire_single_instance_or_exit() -> None:
     os.makedirs(os.path.dirname(PID_FILE), exist_ok=True)
     if os.path.exists(PID_FILE):
@@ -521,12 +459,11 @@ def run_watchdog(restart_all_on_boot: bool = False) -> None:
         start_vite_port(5176)
         start_vite_port(5178)
         start_public_5199()
-        start_public_5198()
         time.sleep(5.0)
         if not is_cloud_publisher_running():
             start_cloud_publisher()
 
-    fail_counts = {8080: 0, 5174: 0, 5176: 0, 5178: 0, 5199: 0, 5198: 0}
+    fail_counts = {8080: 0, 5174: 0, 5176: 0, 5178: 0, 5199: 0}
 
     while True:
         try:
@@ -579,28 +516,10 @@ def run_watchdog(restart_all_on_boot: bool = False) -> None:
                     fail_counts[5199] = 0
                     time.sleep(2.0)
 
-            # 3b. Verifica Proxy Somente-Leitura 5198 (Painel Público 5176 - Robôs Magic Walls)
-            if not check_port_open(5198):
-                fail_counts[5198] += 2
-            elif not check_http_ok("http://127.0.0.1:5198/health", timeout=4.0):
-                fail_counts[5198] += 1
-            else:
-                fail_counts[5198] = 0
-
-            if fail_counts[5198] >= 2:
-                log("Porta 5198 sem resposta. Reiniciando painel_publico.py (5198 --mode 5176)...")
-                start_public_5198()
-                fail_counts[5198] = 0
-                time.sleep(2.0)
-
-            # 4. Verifica Túneis Cloudflare (cloudflared.exe -> 5199 e 5198)
+            # 4. Verifica Túnel Cloudflare (cloudflared.exe -> 5199)
             if not is_cloudflared_5199_running():
                 log("Túnel cloudflared 5199 ausente. Reiniciando cloudflared -> 5199...")
                 start_cloudflared_5199()
-                time.sleep(3.0)
-            if not is_cloudflared_5198_running():
-                log("Túnel cloudflared 5198 ausente. Reiniciando cloudflared -> 5198...")
-                start_cloudflared_5198()
                 time.sleep(3.0)
 
             # 5. Verifica Produtor Push Cloud (scripts/cloud_publisher.py)
