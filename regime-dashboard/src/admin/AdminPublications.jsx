@@ -398,7 +398,11 @@ export default function AdminPublications() {
                                     return (
                                         <Fragment key={row.key}>
                                             <tr data-testid={`publication-row-${row.key}`}>
-                                                <td style={{ ...td, whiteSpace: "nowrap" }}>{formatDate(row.date)}</td>
+                                                <td style={{ ...td, whiteSpace: "nowrap" }}>
+                                                    {rowActions(row).openInstagram
+                                                        ? <a href={row.permalink} target="_blank" rel="noopener noreferrer" data-testid={`publication-date-link-${row.key}`} style={{ color: "inherit", textDecoration: "underline" }}>{formatDate(row.date)}</a>
+                                                        : formatDate(row.date)}
+                                                </td>
                                                 <td style={td}>{row.asset || "—"}</td>
                                                 <td style={{ ...td, whiteSpace: "nowrap" }}>{row.source === "system" ? TEXT.sourceSystem : TEXT.sourceExternal}</td>
                                                 <td style={td}><StatusBadge row={row} /></td>
