@@ -10,8 +10,10 @@ A chave do gateway nunca entra aqui: vem de um arquivo privado indicado pela con
 from __future__ import annotations
 
 import json
+import http.client
 import pathlib
 import re
+import socket
 import threading
 import unicodedata
 import urllib.error
@@ -174,6 +176,30 @@ class GatewayConfig:
     project: str        # projeto aprovado no gateway (aparece no log de uso do gateway)
     timeout: int = 90
     key: str = field(default="", repr=False)   # chave direta (ex.: variável de ambiente); vence o arquivo
+    addr: str = ""      # IP a conectar no lugar de resolver o nome (o TLS continua validando o nome da URL)
+
+
+class _PinnedHTTPS(http.client.HTTPSConnection):
+    """HTTPS que conecta num IP fixo e valida o certificado pelo nome da URL (o ks4 não resolve nomes da tailnet)."""
+
+    def __init__(self, *args, addr: str, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._create_connection = lambda address, *a, **k: socket.create_connection((addr, address[1]), *a, **k)
+
+
+class _PinnedHandler(urllib.request.HTTPSHandler):
+    def __init__(self, addr: str):
+        super().__init__()
+        self._addr = addr
+
+    def https_open(self, req):
+        return self.do_open(lambda host, **kw: _PinnedHTTPS(host, addr=self._addr, **kw), req)
+
+
+def _urlopen(cfg: "GatewayConfig", req: urllib.request.Request):
+    if cfg.addr and req.full_url.startswith("https://"):
+        return urllib.request.build_opener(_PinnedHandler(cfg.addr)).open(req, timeout=cfg.timeout)
+    return urllib.request.urlopen(req, timeout=cfg.timeout)
 
 
 def load_key(cfg: GatewayConfig) -> str:
@@ -209,7 +235,7 @@ def call_gateway(cfg: GatewayConfig, key: str, original: str, asset: str, feedba
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=cfg.timeout) as resp:
+        with _urlopen(cfg, req) as resp:
             body = json.load(resp)
     except urllib.error.HTTPError as exc:
         status = exc.code

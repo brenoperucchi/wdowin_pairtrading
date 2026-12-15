@@ -91,3 +91,23 @@ class CaptionRouteTests(MarketingBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PinnedAddrTests(unittest.TestCase):
+    def test_conecta_no_ip_fixo_mantendo_o_nome_da_url(self):
+        import socket
+
+        from cloud_saas import captions
+
+        seen = {}
+
+        def fake_create(address, *a, **k):
+            seen["address"] = address
+            raise OSError("parou aqui de propósito")
+
+        cfg = captions.GatewayConfig(url="https://nome-que-nao-resolve.ts.net:8444", key_file=None, project="p", key="k", addr="100.77.217.53", timeout=2)
+        with mock.patch.object(socket, "create_connection", fake_create):
+            with self.assertRaises(captions.BridgeError) as ctx:
+                captions.call_gateway(cfg, "k", "legenda 1", "WIN", None, "equilibrado")
+        self.assertEqual(seen["address"], ("100.77.217.53", 8444))
+        self.assertEqual(ctx.exception.code, "GATEWAY_DOWN")

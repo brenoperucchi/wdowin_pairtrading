@@ -4,6 +4,7 @@
 Chama o llm-gateway pela tailnet (`MW_GATEWAY_URL`, ex.: https://omarchy.<tailnet>.ts.net:8444). A chave do projeto
 aprovado no gateway vem de `MW_GATEWAY_KEY` ou de `MW_GATEWAY_KEY_FILE` e nunca volta na resposta. As regras e travas
 (números, termos proibidos, hashtags) ficam em `cloud_saas/captions.py`.
+`MW_GATEWAY_ADDR` fixa o IP da tailnet quando o servidor não resolve nomes `.ts.net` (caso do ks4).
 """
 
 from __future__ import annotations
@@ -34,6 +35,7 @@ def _config() -> captions.GatewayConfig:
         key_file=pathlib.Path(key_file) if key_file else None,
         project=os.environ.get("MW_GATEWAY_PROJECT", DEFAULT_PROJECT).strip(),
         key=os.environ.get("MW_GATEWAY_KEY", "").strip(),
+        addr=os.environ.get("MW_GATEWAY_ADDR", "").strip(),
     )
 
 
