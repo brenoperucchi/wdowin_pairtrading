@@ -54,6 +54,7 @@ from cloud_saas.billing.settings import ALL_KEYS, SECRET_KEYS, BillingSettings, 
 from cloud_saas.config import Settings
 from cloud_saas.database import brt_today_str, compute_days_left, create_database, utc_today_str
 from cloud_saas.marketing import register_marketing
+from cloud_saas.marketing.captions_route import register_captions
 from cloud_saas.perf import register_perf
 from cloud_saas.security import (
     canonicalize_email,
@@ -2350,6 +2351,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         return {"ok": True, "user": _pub_user(updated)}
 
     app.state.marketing_store = register_marketing(app, cfg, auth_admin)
+    register_captions(app, auth_admin)
 
     return app
 

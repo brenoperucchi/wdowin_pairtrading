@@ -26,8 +26,9 @@ import PostStages, { StatusPill } from "./PostStages";
 // é o que a API do Instagram aceita como imagem única.
 
 
-// Ponte local de legendas com IA (scripts/caption_bridge.py). A chave do gateway fica na ponte, nunca no navegador.
-const BRIDGE_BASE = import.meta.env.VITE_CAPTION_BRIDGE ?? "http://127.0.0.1:8095";
+// Legendas com IA: por padrão a rota do servidor (`${API}/caption`), que fala com o llm-gateway pela tailnet com a chave
+// guardada no servidor. Com VITE_CAPTION_BRIDGE definido, usa a ponte local (scripts/caption_bridge.py).
+const BRIDGE_BASE = import.meta.env.VITE_CAPTION_BRIDGE || "";
 
 const T = {
     title: "Estúdio de card",
@@ -71,7 +72,7 @@ const T = {
         chamativo: "Prende a atenção e leva ao painel, sem prometer resultado.",
     },
     toneNote: "A IA escreve só a primeira e a última linha; o resumo do meio fica intacto. Cada aba gera uma vez, ao ser aberta.",
-    bridgeDown: "A ponte de IA não está ligada. Rode: python3 scripts/caption_bridge.py",
+    bridgeDown: BRIDGE_BASE ? "A ponte de IA não está ligada. Rode: python3 scripts/caption_bridge.py" : "Sem conexão com o servidor. Tente de novo.",
     revisit: "Os sinais vêm do motor com o dia completo e podem diferir do que apareceu ao vivo. Confira antes de aprovar.",
 };
 
@@ -443,11 +444,8 @@ function CardPanel({ asset, etapa1, prefs, onSave, disabled, posts, appState, ru
         setTones((prev) => ({ ...prev, [tone]: { state: "loading" } }));
         try {
             // sempre parte da legenda ORIGINAL (nunca de outra versão da IA)
-            const res = await fetch(`${BRIDGE_BASE}/suggest`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ body: captionBody(original), asset, tone }),
-            });
+            const payload = { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ body: captionBody(original), asset, tone }) };
+            const res = BRIDGE_BASE ? await fetch(`${BRIDGE_BASE}/suggest`, payload) : await authFetch(`${API}/caption`, payload);
             const data = await res.json().catch(() => ({}));
             if (!res.ok || !data.variant_b) throw new Error(data.detail || `HTTP ${res.status}`);
             setTones((prev) => ({ ...prev, [tone]: { state: "ready", text: finalCaption(data.variant_b, "end_of_day", asset) } }));
