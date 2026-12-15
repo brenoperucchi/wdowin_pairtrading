@@ -2782,6 +2782,18 @@ def get_options_strategy_radar_win_context(force: int = 0):
         return {"ok": False, "error": str(e)}
 
 
+@app.get("/api/options-strategy-radar/equity-curves")
+def get_options_strategy_radar_equity_curves():
+    """Retorna curvas de capital diárias reais (2023–2026) dos 5 setups validados e portfólio Cap-6."""
+    try:
+        from core.b3_options_strategy_radar import b3_options_strategy_radar_singleton
+        return b3_options_strategy_radar_singleton.get_validated_equity_curves()
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return {"ok": False, "error": str(e)}
+
+
 @app.get("/api/options-strategy-radar/journal")
 def get_options_strategy_radar_journal(refresh: int = 1):
     """Retorna diário persistente zero-repintura (AUTO_RADAR, REAL, PAPER) com MTM real de liquidação."""

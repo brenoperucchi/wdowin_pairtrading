@@ -50,6 +50,14 @@ class TestB3OptionsStrategyRadar(unittest.TestCase):
             self.assertGreaterEqual(len(d["expiry_dates"]), 1)
             self.assertEqual(len(d["strategies"]), 12)
             self.assertGreater(len(d["oi_view"]), 0)
+            self.assertIn("option_chain", d)
+            self.assertGreater(len(d["option_chain"]), 0)
+            chain_legs = [row.get("ce") or row.get("pe") for row in d["option_chain"] if row.get("ce") or row.get("pe")]
+            self.assertGreater(len(chain_legs), 0)
+            self.assertIn("ticker", chain_legs[0])
+            self.assertIn("delta", chain_legs[0])
+            self.assertIn("iv", chain_legs[0])
+            self.assertIn("mid", chain_legs[0])
             self.assertEqual(d["lot"], 100)
             self.assertIn("rv20", d)
             self.assertIn("vrp", d)
@@ -149,6 +157,16 @@ class TestB3OptionsStrategyRadar(unittest.TestCase):
         self.assertIn("open", j_jn)
         self.assertIn("closed", j_jn)
         self.assertIn("summary", j_jn)
+
+        r_eq = client.get("/api/options-strategy-radar/equity-curves")
+        self.assertEqual(r_eq.status_code, 200)
+        j_eq = r_eq.json()
+        self.assertTrue(j_eq["ok"])
+        self.assertGreater(len(j_eq["portfolio"]["fixed_1k"]["curve"]), 10)
+        self.assertGreater(len(j_eq["portfolio"]["compound_5pct"]["curve"]), 10)
+        self.assertEqual(len(j_eq["strategies"]), 5)
+        for st_eq in j_eq["strategies"]:
+            self.assertGreater(len(st_eq["curve_fixed_1k"]), 5)
 
     def test_zero_instant_phantom_profit_debit_and_credit(self):
         # 1) DEBIT spread: BUY leg1 at ask=1.65 (bid=1.55), SELL leg2 at bid=0.60 (ask=0.68)

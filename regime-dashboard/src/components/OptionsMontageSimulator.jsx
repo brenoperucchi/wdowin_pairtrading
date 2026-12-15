@@ -74,7 +74,7 @@ function bsLegPriceGreeks(S, K, T, r, sigma, type) {
     return { price, delta, gamma, theta, vega };
 }
 
-function evalStructureMetrics({ item, spot, bdays, atmIv, selicRate, lot, simNetUnit, targetPrice, simDays, ivShiftPct }) {
+export function evalStructureMetrics({ item, spot, bdays, atmIv, selicRate, lot, simNetUnit, targetPrice, simDays, ivShiftPct, anchorPnlBrl = null }) {
     const legs = item?.legs || [];
     const safeSpot = Math.max(0.01, Number(spot) || 1);
     const safeLot = Math.max(1, Number(lot) || 100);
@@ -202,16 +202,24 @@ function evalStructureMetrics({ item, spot, bdays, atmIv, selicRate, lot, simNet
     const notionalLegsBrl = legs.reduce((acc, l) => acc + Math.max(0.01, Number(l.price || l.mid || 0)) * safeLot, 0);
     const b3CostsBrl = Math.max(0.1, Number((notionalLegsBrl * 0.0007).toFixed(2)));
 
-    // Calibração Black-Scholes T+0 ancorada no preço Mid justo do mercado
-    const TOrig = safeBdays / TRADING_DAYS_YEAR;
+    // Calibração Black-Scholes T+0 ancorada no MTM real ao vivo (se informado) ou no Mid justo
+    const hasLiveAnchor = anchorPnlBrl !== null && anchorPnlBrl !== undefined && Number.isFinite(Number(anchorPnlBrl)) && Number(simDays) > 0;
+    const TAnchor = (hasLiveAnchor ? Math.max(Number(simDays), 0.25) : safeBdays) / TRADING_DAYS_YEAR;
     let bsAnchorAtSpot = 0;
     for (const leg of legs) {
         const sig0 = normalizeSigma(leg.iv, atmIv);
-        const bs0 = bsLegPriceGreeks(safeSpot, Number(leg.strike || safeSpot), TOrig, r, sig0, leg.type);
+        const bs0 = bsLegPriceGreeks(safeSpot, Number(leg.strike || safeSpot), TAnchor, r, sig0, leg.type);
         bsAnchorAtSpot += (leg.action === "BUY" ? 1 : -1) * bs0.price;
     }
-    const marketFairAnchor = isCredit ? -baseNetMid : baseNetMid;
-    const anchorDiff = marketFairAnchor - bsAnchorAtSpot;
+    let anchorDiff;
+    if (hasLiveAnchor) {
+        const targetUnitPnl = Number(anchorPnlBrl) / safeLot;
+        const unitShift = targetUnitPnl - cashInitUnit - bsAnchorAtSpot;
+        anchorDiff = unitShift * (safeBdays / Math.max(Number(simDays), 0.25));
+    } else {
+        const marketFairAnchor = isCredit ? -baseNetMid : baseNetMid;
+        anchorDiff = marketFairAnchor - bsAnchorAtSpot;
+    }
 
     const evalAt = (px, daysLeft, shiftPct) => {
         const d = Math.max(0, Number(daysLeft) || 0);
@@ -293,13 +301,26 @@ function evalStructureMetrics({ item, spot, bdays, atmIv, selicRate, lot, simNet
     };
 }
 
-function DualPayoffCanvas({ metrics, spot, targetPrice, simDays, ivShiftPct, onPickTarget }) {
+export function DualPayoffCanvas({
+    metrics,
+    spot,
+    targetPrice,
+    simDays,
+    ivShiftPct,
+    onPickTarget,
+    tpPnlBrl = null,
+    slPnlBrl = null,
+    spotEntry = null,
+    livePnlBrl = null,
+    showBeLabels = true,
+}) {
     const canvasRef = useRef(null);
     const draggingRef = useRef(false);
 
     useEffect(() => {
         const canvas = canvasRef.current;
         if (!canvas || !metrics) return;
+        const draw = () => {
         const dpr = window.devicePixelRatio || 1;
         const rect = canvas.getBoundingClientRect();
         const width = Math.max(320, rect.width || 540);
@@ -307,7 +328,7 @@ function DualPayoffCanvas({ metrics, spot, targetPrice, simDays, ivShiftPct, onP
         canvas.width = width * dpr;
         canvas.height = height * dpr;
         const ctx = canvas.getContext("2d");
-        ctx.scale(dpr, dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.clearRect(0, 0, width, height);
 
         const xMin = metrics.chartXMin;
@@ -321,7 +342,13 @@ function DualPayoffCanvas({ metrics, spot, targetPrice, simDays, ivShiftPct, onP
             todayPts.push({ x: px, y: metrics.evalAt(px, simDays, ivShiftPct).pnlBrl });
         }
 
+        const hasTp = tpPnlBrl !== null && tpPnlBrl !== undefined && Number.isFinite(Number(tpPnlBrl));
+        const hasSl = slPnlBrl !== null && slPnlBrl !== undefined && Number.isFinite(Number(slPnlBrl));
+        const hasLive = livePnlBrl !== null && livePnlBrl !== undefined && Number.isFinite(Number(livePnlBrl));
         const allY = [...expPts.map((p) => p.y), ...todayPts.map((p) => p.y), 0];
+        if (hasTp) allY.push(Number(tpPnlBrl));
+        if (hasSl) allY.push(Number(slPnlBrl));
+        if (hasLive) allY.push(Number(livePnlBrl));
         const yMinRaw = Math.min(...allY);
         const yMaxRaw = Math.max(...allY);
         const ySpan = Math.max(yMaxRaw - yMinRaw, 10);
@@ -329,7 +356,7 @@ function DualPayoffCanvas({ metrics, spot, targetPrice, simDays, ivShiftPct, onP
         const yMax = yMaxRaw + ySpan * 0.14;
 
         const padL = 56;
-        const padR = 14;
+        const padR = 26;
         const padT = 16;
         const padB = 26;
         const toX = (v) => padL + ((v - xMin) / (xMax - xMin)) * (width - padL - padR);
@@ -456,24 +483,132 @@ function DualPayoffCanvas({ metrics, spot, targetPrice, simDays, ivShiftPct, onP
             }
         }
 
+        // Linhas horizontais TP / SL
+        if (hasTp) {
+            const tpVal = Number(tpPnlBrl);
+            const yTp = toY(tpVal);
+            if (yTp >= padT && yTp <= height - padB) {
+                ctx.save();
+                ctx.setLineDash([5, 4]);
+                ctx.strokeStyle = "rgba(76, 195, 138, 0.78)";
+                ctx.lineWidth = 1.25;
+                ctx.beginPath();
+                ctx.moveTo(padL, yTp);
+                ctx.lineTo(width - padR, yTp);
+                ctx.stroke();
+                ctx.restore();
+
+                const tpLbl = `TP ${tpVal >= 0 ? "+" : ""}R$ ${Math.round(tpVal)}`;
+                ctx.font = '600 9.5px "IBM Plex Mono", monospace';
+                const tw = ctx.measureText(tpLbl).width + 8;
+                const rx = width - padR - tw - 2;
+                const ry = Math.max(padT + 2, yTp - 13);
+                ctx.fillStyle = "rgba(16, 35, 27, 0.92)";
+                ctx.fillRect(rx, ry, tw, 13);
+                ctx.fillStyle = "#4cc38a";
+                ctx.textAlign = "left";
+                ctx.fillText(tpLbl, rx + 4, ry + 9.5);
+            }
+        }
+        if (hasSl) {
+            const slVal = Number(slPnlBrl);
+            const ySl = toY(slVal);
+            if (ySl >= padT && ySl <= height - padB) {
+                ctx.save();
+                ctx.setLineDash([5, 4]);
+                ctx.strokeStyle = "rgba(229, 72, 77, 0.8)";
+                ctx.lineWidth = 1.25;
+                ctx.beginPath();
+                ctx.moveTo(padL, ySl);
+                ctx.lineTo(width - padR, ySl);
+                ctx.stroke();
+                ctx.restore();
+
+                const slLbl = `SL ${slVal >= 0 ? "+" : "-"}R$ ${Math.abs(Math.round(slVal))}`;
+                ctx.font = '600 9.5px "IBM Plex Mono", monospace';
+                const sw = ctx.measureText(slLbl).width + 8;
+                const rx = width - padR - sw - 2;
+                const ry = Math.min(height - padB - 14, ySl + 2);
+                ctx.fillStyle = "rgba(38, 19, 22, 0.92)";
+                ctx.fillRect(rx, ry, sw, 13);
+                ctx.fillStyle = "#e5484d";
+                ctx.textAlign = "left";
+                ctx.fillText(slLbl, rx + 4, ry + 9.5);
+            }
+        }
+
+        // Spot Entrada (referência discreta quando difere do spot atual)
+        if (spotEntry && Number(spotEntry) > 0 && Math.abs(Number(spotEntry) - Number(spot)) / Math.max(1, Number(spot)) > 0.002) {
+            const ex = toX(Number(spotEntry));
+            if (ex >= padL && ex <= width - padR) {
+                ctx.save();
+                ctx.setLineDash([2, 3]);
+                ctx.strokeStyle = "rgba(163, 169, 184, 0.5)";
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.moveTo(ex, padT);
+                ctx.lineTo(ex, height - padB);
+                ctx.stroke();
+                ctx.restore();
+                ctx.fillStyle = "#a3a9b8";
+                ctx.textAlign = "left";
+                ctx.font = '500 9.5px "IBM Plex Mono", monospace';
+                ctx.fillText(`Entr. ${Number(spotEntry).toFixed(2)}`, Math.min(ex + 3, width - 82), height - padB - 4);
+            }
+        }
+
         // Break-evens
+        let lastBeLabelX = -Infinity;
         (metrics.breakevens || []).forEach((be) => {
             if (be >= xMin && be <= xMax) {
                 const bx = toX(be);
                 ctx.fillStyle = "#eef0f5";
                 ctx.beginPath();
-                ctx.arc(bx, y0, 3.5, 0, Math.PI * 2);
+                ctx.arc(bx, y0, 3.8, 0, Math.PI * 2);
                 ctx.fill();
+                if (showBeLabels && bx - lastBeLabelX >= 56) {
+                    const beLbl = `BE ${Number(be).toFixed(2)}`;
+                    ctx.font = '500 9.5px "IBM Plex Mono", monospace';
+                    ctx.fillStyle = "#eef0f5";
+                    ctx.textAlign = "center";
+                    const lblY = y0 > padT + 22 ? y0 - 7 : y0 + 14;
+                    ctx.fillText(beLbl, Math.max(padL + 26, Math.min(width - padR - 26, bx)), lblY);
+                    lastBeLabelX = bx;
+                }
             }
         });
-    }, [metrics, spot, targetPrice, simDays, ivShiftPct]);
+
+        // Marcador MTM atual no spot atual
+        if (hasLive && spot >= xMin && spot <= xMax) {
+            const lx = toX(spot);
+            const ly = toY(Number(livePnlBrl));
+            ctx.fillStyle = "#eef0f5";
+            ctx.beginPath();
+            ctx.arc(lx, ly, 5.2, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = Number(livePnlBrl) >= 0 ? "#4cc38a" : "#38bdf8";
+            ctx.beginPath();
+            ctx.arc(lx, ly, 3.4, 0, Math.PI * 2);
+            ctx.fill();
+        }
+        };
+        draw();
+        let ro;
+        if (typeof ResizeObserver !== "undefined") {
+            ro = new ResizeObserver(() => draw());
+            ro.observe(canvas);
+        }
+        return () => {
+            if (ro) ro.disconnect();
+        };
+    }, [metrics, spot, targetPrice, simDays, ivShiftPct, tpPnlBrl, slPnlBrl, spotEntry, livePnlBrl, showBeLabels]);
 
     const handlePointer = (e) => {
         const canvas = canvasRef.current;
         if (!canvas || !metrics || !onPickTarget) return;
         const rect = canvas.getBoundingClientRect();
         const padL = 56;
-        const padR = 14;
+        const padR = 26;
         const relX = e.clientX - rect.left;
         const frac = Math.max(0, Math.min(1, (relX - padL) / Math.max(1, rect.width - padL - padR)));
         const px = metrics.chartXMin + frac * (metrics.chartXMax - metrics.chartXMin);
@@ -512,7 +647,10 @@ function DualPayoffCanvas({ metrics, spot, targetPrice, simDays, ivShiftPct, onP
 
 export default function OptionsMontageSimulator({
     open = false,
+    embedded = false,
     onClose,
+    onExpandModal,
+    onOpenChain,
     optionsList = [],
     selectedItem = null,
     selectedKey = "",
@@ -538,10 +676,11 @@ export default function OptionsMontageSimulator({
     const [editLegsMode, setEditLegsMode] = useState(false);
     const [legPrices, setLegPrices] = useState([]);
 
-    const itemSig = `${open ? 1 : 0}|${symbol}|${expiry}|${selectedItem?.simKey || ""}`;
+    const legsSig = (selectedItem?.legs || []).map((l) => `${l.action}:${l.ticker}:${l.strike}:${l.price}`).join("|");
+    const itemSig = `${embedded ? "E" : "M"}|${open ? 1 : 0}|${symbol}|${expiry}|${selectedItem?.simKey || ""}|${legsSig}`;
 
     useEffect(() => {
-        if (!open || !selectedItem) return;
+        if ((!open && !embedded) || !selectedItem) return;
         const baseNet = Math.max(0.01, Number(selectedItem.net) || 0.01);
         setSimLot(defaultLot || 100);
         setSimNetUnit(Number(baseNet.toFixed(2)));
@@ -553,7 +692,7 @@ export default function OptionsMontageSimulator({
     }, [itemSig]);
 
     useEffect(() => {
-        if (!open) return undefined;
+        if (!open || embedded) return undefined;
         const prevOverflow = document.body.style.overflow;
         document.body.style.overflow = "hidden";
         const onKeyDown = (e) => {
@@ -564,7 +703,7 @@ export default function OptionsMontageSimulator({
             document.body.style.overflow = prevOverflow;
             window.removeEventListener("keydown", onKeyDown);
         };
-    }, [open, onClose]);
+    }, [open, embedded, onClose]);
 
     useEffect(() => {
         if (defaultLot && defaultLot > 0) setSimLot(defaultLot);
@@ -668,7 +807,53 @@ export default function OptionsMontageSimulator({
         });
     }, [itemWithSymbol, refPrices, spot, bdays, atmIv, selicRate, simLot, targetPrice, simDays, ivShiftPct]);
 
-    if (!open || !selectedItem || !metrics) return null;
+    const simTargets = useMemo(() => {
+        if (!selectedItem) return { tpPnlBrl: null, slPnlBrl: null };
+        const isCr = selectedItem.unit === "CREDIT";
+        const tpU = selectedItem.tpTargetDebit ? Number(selectedItem.tpTargetDebit) : null;
+        const slU = selectedItem.slTargetDebit ? Number(selectedItem.slTargetDebit) : null;
+        const tpPnlBrl = tpU !== null && tpU > 0 ? (isCr ? simNetUnit - tpU : tpU - simNetUnit) * simLot : null;
+        const slPnlBrl = slU !== null && slU > 0 ? (isCr ? simNetUnit - slU : slU - simNetUnit) * simLot : null;
+        return { tpPnlBrl, slPnlBrl };
+    }, [selectedItem, simNetUnit, simLot]);
+
+    if (!open && !embedded) return null;
+
+    if (embedded && (!selectedItem || !metrics)) {
+        return (
+            <section
+                className="mw-card"
+                style={{
+                    padding: 20,
+                    display: "flex",
+                    flexDirection: "column",
+                    alignItems: "flex-start",
+                    justifyContent: "center",
+                    gap: 10,
+                    minHeight: 340,
+                }}
+            >
+                <div style={{ fontSize: 14, fontWeight: 600, color: "var(--mw-text-1)" }}>
+                    Simulador &amp; Payoff ({symbol || "B3"})
+                </div>
+                <div style={{ fontSize: 12, color: "var(--mw-text-3)" }}>
+                    Selecione uma oportunidade ou estratégia ao lado, ou abra a Grade de Opções para montar pernas customizadas.
+                </div>
+                {onOpenChain && (
+                    <button
+                        type="button"
+                        className="mw-btn mw-btn-secondary"
+                        style={{ borderColor: "rgba(56, 189, 248, 0.45)", color: "#7dd3fc" }}
+                        onClick={onOpenChain}
+                    >
+                        Abrir Grade de Opções
+                    </button>
+                )}
+            </section>
+        );
+    }
+
+    if (!selectedItem || !metrics) return null;
 
     const isCredit = selectedItem.unit === "CREDIT";
     const diffBookUnit = isCredit ? simNetUnit - refPrices.book : refPrices.book - simNetUnit;
@@ -708,157 +893,167 @@ export default function OptionsMontageSimulator({
     const targetMin = Number(metrics.chartXMin.toFixed(2));
     const targetMax = Number(metrics.chartXMax.toFixed(2));
 
-    return (
+    const innerPanel = (
         <div
-            onClick={(e) => {
-                if (e.target === e.currentTarget && onClose) onClose();
-            }}
-            role="dialog"
-            aria-modal="true"
-            aria-label={`Simulador de Montagem ${symbol}`}
-            style={{
-                position: "fixed",
-                inset: 0,
-                zIndex: 1000,
-                background: "rgba(6, 9, 15, 0.82)",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                padding: 14,
-            }}
+            style={
+                embedded
+                    ? {
+                          display: "flex",
+                          flexDirection: "column",
+                          background: "var(--mw-card)",
+                          border: "1px solid var(--mw-hairline)",
+                          borderRadius: 10,
+                          overflow: "hidden",
+                      }
+                    : {
+                          width: "min(1120px, 96vw)",
+                          maxHeight: "92vh",
+                          display: "flex",
+                          flexDirection: "column",
+                          background: "var(--mw-bg)",
+                          border: "1px solid var(--mw-hairline)",
+                          borderRadius: 10,
+                          overflow: "hidden",
+                      }
+            }
         >
+            {/* Cabeçalho */}
             <div
                 style={{
-                    width: "min(1120px, 96vw)",
-                    maxHeight: "92vh",
+                    padding: "10px 14px",
+                    background: "var(--mw-chrome)",
+                    borderBottom: "1px solid var(--mw-hairline)",
                     display: "flex",
-                    flexDirection: "column",
-                    background: "var(--mw-bg)",
-                    border: "1px solid var(--mw-hairline)",
-                    borderRadius: 10,
-                    overflow: "hidden",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    flexWrap: "wrap",
+                    gap: 10,
                 }}
             >
-                {/* Cabeçalho Fixo do Pop-up */}
-                <div
-                    style={{
-                        padding: "10px 14px",
-                        background: "var(--mw-chrome)",
-                        borderBottom: "1px solid var(--mw-hairline)",
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        flexWrap: "wrap",
-                        gap: 10,
-                    }}
-                >
-                    <div>
-                        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                            <h3 style={{ margin: 0, fontSize: 14, fontWeight: 600, color: "var(--mw-text-1)" }}>
-                                Simulador de Montagem · {symbol}
-                                {expiryLabel ? ` (${expiryLabel} · ${bdays} du)` : ""}
-                            </h3>
-                            <span
-                                className="mw-mono"
-                                style={{
-                                    fontSize: 10.5,
-                                    fontWeight: 500,
-                                    color: isCredit ? "#4cc38a" : "#38bdf8",
-                                    background: isCredit ? "#10231b" : "rgba(56, 189, 248, 0.12)",
-                                    border: `1px solid ${isCredit ? "rgba(76, 195, 138, 0.35)" : "rgba(56, 189, 248, 0.35)"}`,
-                                    padding: "1px 7px",
-                                    borderRadius: 4,
-                                }}
-                            >
-                                {isCredit ? "CRÉDITO" : "DÉBITO"}
-                            </span>
-                        </div>
-                        <div style={{ fontSize: 11, color: "var(--mw-text-3)", marginTop: 2 }}>
-                            Curva azul (Hoje) vs Vencimento, métricas estilo OpLab e simulação de preço de montagem
-                        </div>
-                    </div>
-
+                <div>
                     <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                        {!isOverride && optionsList.length > 1 && (
-                            <select
-                                value={selectedKey}
-                                onChange={(e) => onSelectKey && onSelectKey(e.target.value)}
-                                style={{
-                                    height: 30,
-                                    padding: "0 10px",
-                                    borderRadius: 6,
-                                    border: "1px solid var(--mw-hairline)",
-                                    background: "var(--mw-bg)",
-                                    color: "var(--mw-text-1)",
-                                    fontSize: 12,
-                                    maxWidth: 300,
-                                }}
-                            >
-                                {optionsList.map((opt) => (
-                                    <option key={opt.simKey} value={opt.simKey}>
-                                        {opt.group === "Setups Validados (4A)" ? "[Setup 4A] " : ""}
-                                        {opt.name}
-                                    </option>
-                                ))}
-                            </select>
-                        )}
-
-                        <div style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                            <span style={{ fontSize: 11, color: "var(--mw-text-3)" }}>Qtd:</span>
-                            {[100, 300, 500, 1000].map((q) => (
-                                <button
-                                    key={q}
-                                    type="button"
-                                    className="mw-btn mw-btn-secondary"
-                                    style={{
-                                        padding: "3px 7px",
-                                        fontSize: 11,
-                                        borderColor: simLot === q ? "rgba(56, 189, 248, 0.5)" : undefined,
-                                        color: simLot === q ? "#7dd3fc" : undefined,
-                                    }}
-                                    onClick={() => setSimLot(q)}
-                                >
-                                    {q}
-                                </button>
-                            ))}
-                            <input
-                                type="number"
-                                min={100}
-                                step={100}
-                                value={simLot}
-                                onChange={(e) => setSimLot(Math.max(1, Number(e.target.value) || 100))}
-                                className="mw-mono"
-                                style={{
-                                    width: 62,
-                                    height: 28,
-                                    padding: "0 6px",
-                                    borderRadius: 6,
-                                    border: "1px solid var(--mw-hairline)",
-                                    background: "var(--mw-bg)",
-                                    color: "var(--mw-text-1)",
-                                    fontSize: 11.5,
-                                }}
-                            />
-                        </div>
-
-                        <button type="button" className="mw-btn mw-btn-secondary" onClick={handleReset}>
-                            Resetar
-                        </button>
-                        {onClose && (
-                            <button
-                                type="button"
-                                className="mw-btn mw-btn-secondary"
-                                style={{ borderColor: "rgba(229, 72, 77, 0.35)", color: "var(--mw-text-1)" }}
-                                onClick={onClose}
-                            >
-                                Fechar (Esc)
-                            </button>
-                        )}
+                        <h3 style={{ margin: 0, fontSize: 14, fontWeight: 600, color: "var(--mw-text-1)" }}>
+                            Simulador de Montagem · {symbol}
+                            {expiryLabel ? ` (${expiryLabel} · ${bdays} du)` : ""}
+                        </h3>
+                        <span
+                            className="mw-mono"
+                            style={{
+                                fontSize: 10.5,
+                                fontWeight: 500,
+                                color: isCredit ? "#4cc38a" : "#38bdf8",
+                                background: isCredit ? "#10231b" : "rgba(56, 189, 248, 0.12)",
+                                border: `1px solid ${isCredit ? "rgba(76, 195, 138, 0.35)" : "rgba(56, 189, 248, 0.35)"}`,
+                                padding: "1px 7px",
+                                borderRadius: 4,
+                            }}
+                        >
+                            {isCredit ? "CRÉDITO" : "DÉBITO"}
+                        </span>
+                    </div>
+                    <div style={{ fontSize: 11, color: "var(--mw-text-3)", marginTop: 2 }}>
+                        Curva azul (Hoje) vs Vencimento, métricas de risco e preço ideal de montagem
                     </div>
                 </div>
 
-                {/* Corpo Rolável do Pop-up */}
-                <div style={{ padding: "12px 14px", overflowY: "auto", display: "flex", flexDirection: "column", gap: 12 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                    {!isOverride && optionsList.length > 1 && (
+                        <select
+                            value={selectedKey}
+                            onChange={(e) => onSelectKey && onSelectKey(e.target.value)}
+                            style={{
+                                height: 30,
+                                padding: "0 10px",
+                                borderRadius: 6,
+                                border: "1px solid var(--mw-hairline)",
+                                background: "var(--mw-bg)",
+                                color: "var(--mw-text-1)",
+                                fontSize: 12,
+                                maxWidth: 260,
+                            }}
+                        >
+                            {optionsList.map((opt) => (
+                                <option key={opt.simKey} value={opt.simKey}>
+                                    {opt.group === "Setups Validados (4A)" ? "[Setup 4A] " : ""}
+                                    {opt.name}
+                                </option>
+                            ))}
+                        </select>
+                    )}
+
+                    <div style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                        <span style={{ fontSize: 11, color: "var(--mw-text-3)" }}>Qtd:</span>
+                        {[100, 300, 500, 1000].map((q) => (
+                            <button
+                                key={q}
+                                type="button"
+                                className="mw-btn mw-btn-secondary"
+                                style={{
+                                    padding: "3px 7px",
+                                    fontSize: 11,
+                                    borderColor: simLot === q ? "rgba(56, 189, 248, 0.5)" : undefined,
+                                    color: simLot === q ? "#7dd3fc" : undefined,
+                                }}
+                                onClick={() => setSimLot(q)}
+                            >
+                                {q}
+                            </button>
+                        ))}
+                        <input
+                            type="number"
+                            min={100}
+                            step={100}
+                            value={simLot}
+                            onChange={(e) => setSimLot(Math.max(1, Number(e.target.value) || 100))}
+                            className="mw-mono"
+                            style={{
+                                width: 62,
+                                height: 28,
+                                padding: "0 6px",
+                                borderRadius: 6,
+                                border: "1px solid var(--mw-hairline)",
+                                background: "var(--mw-bg)",
+                                color: "var(--mw-text-1)",
+                                fontSize: 11.5,
+                            }}
+                        />
+                    </div>
+
+                    {onOpenChain && (
+                        <button
+                            type="button"
+                            className="mw-btn mw-btn-secondary"
+                            style={{ borderColor: "rgba(56, 189, 248, 0.45)", color: "#7dd3fc" }}
+                            onClick={onOpenChain}
+                        >
+                            Grade de Opções
+                        </button>
+                    )}
+
+                    {embedded && onExpandModal && (
+                        <button type="button" className="mw-btn mw-btn-secondary" onClick={onExpandModal}>
+                            Tela cheia
+                        </button>
+                    )}
+
+                    <button type="button" className="mw-btn mw-btn-secondary" onClick={handleReset}>
+                        Resetar
+                    </button>
+                    {!embedded && onClose && (
+                        <button
+                            type="button"
+                            className="mw-btn mw-btn-secondary"
+                            style={{ borderColor: "rgba(229, 72, 77, 0.35)", color: "var(--mw-text-1)" }}
+                            onClick={onClose}
+                        >
+                            Fechar (Esc)
+                        </button>
+                    )}
+                </div>
+            </div>
+
+            {/* Corpo */}
+            <div style={{ padding: "12px 14px", overflowY: embedded ? "visible" : "auto", display: "flex", flexDirection: "column", gap: 12 }}>
 
             {/* Faixa de Controles (Preço Alvo, Prazo, Vol) */}
             <div
@@ -932,7 +1127,7 @@ export default function OptionsMontageSimulator({
                 </div>
             </div>
 
-            {/* Grade Principal: Gráfico + Tabela Hoje/Vencimento (esq) | Métricas OpLab (dir) */}
+            {/* Grade Principal: Gráfico + Tabela Hoje/Vencimento (esq) | Métricas de Risco (dir) */}
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(290px, 1fr))", gap: 12, alignItems: "start" }}>
                 {/* Esquerda */}
                 <div style={{ display: "flex", flexDirection: "column", gap: 10, minWidth: 0 }}>
@@ -944,12 +1139,16 @@ export default function OptionsMontageSimulator({
                             simDays={simDays}
                             ivShiftPct={ivShiftPct}
                             onPickTarget={(px) => setTargetPrice(px)}
+                            tpPnlBrl={simTargets.tpPnlBrl}
+                            slPnlBrl={simTargets.slPnlBrl}
                         />
                         <div className="mw-mono" style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8, marginTop: 6, fontSize: 10.5, color: "var(--mw-text-3)" }}>
                             <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
                                 <span style={{ color: "#38bdf8" }}>— Hoje ({simDays} du)</span>
                                 <span style={{ color: "#4cc38a" }}>— Vencimento (0 du)</span>
                                 <span style={{ color: "#d4a259" }}>¦ Alvo R$ {fmtBrl(targetPrice)}</span>
+                                {simTargets.tpPnlBrl !== null && <span style={{ color: "#4cc38a" }}>--- TP</span>}
+                                {simTargets.slPnlBrl !== null && <span style={{ color: "#e5484d" }}>--- SL</span>}
                             </div>
                             <span>Clique ou arraste no gráfico para mover o Preço Alvo</span>
                         </div>
@@ -1070,7 +1269,7 @@ export default function OptionsMontageSimulator({
                     </div>
                 </div>
 
-                {/* Direita: Métricas estilo OpLab */}
+                {/* Direita: Métricas de risco e payoff */}
                 <div
                     style={{
                         padding: "12px 14px",
@@ -1407,8 +1606,32 @@ export default function OptionsMontageSimulator({
                     </table>
                 </div>
             </div>
-                </div>
             </div>
+        </div>
+    );
+
+    if (embedded) return innerPanel;
+
+    return (
+        <div
+            onClick={(e) => {
+                if (e.target === e.currentTarget && onClose) onClose();
+            }}
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Simulador de Montagem ${symbol}`}
+            style={{
+                position: "fixed",
+                inset: 0,
+                zIndex: 1000,
+                background: "rgba(6, 9, 15, 0.82)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                padding: 14,
+            }}
+        >
+            {innerPanel}
         </div>
     );
 }

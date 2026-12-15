@@ -1,5 +1,8 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import OptionsMontageSimulator from "./OptionsMontageSimulator";
+import OptionsChainModal from "./OptionsChainModal";
+import OptionsValidatedPortfolioTab from "./OptionsValidatedPortfolioTab";
+import OpenPositionChartPanel from "./OpenPositionChartPanel";
 
 const QUICK_SYMBOLS = ["PETR4", "VALE3", "BOVA11", "BBAS3", "BBDC4", "ITUB4", "B3SA3", "MGLU3", "ABEV3", "CSAN3"];
 const PAPER_STORAGE_KEY = "mw_options_radar_paper_v1";
@@ -15,7 +18,7 @@ const DEFAULT_COCKPIT_CFG = {
     maxTotalSlots: 6,
     maxPerSymbol: 2,
     includeStraddle: true,
-    trackMode: "REAL", // "REAL" | "PAPER"
+    trackMode: "PAPER", // "PAPER" (simulado manual) + AUTO_RADAR
 };
 
 const FIT_META = {
@@ -483,7 +486,11 @@ export default function OptionsStrategyRadarPanel({
     const [autoRefresh, setAutoRefresh] = useState(false);
     const [definedRiskOnly, setDefinedRiskOnly] = useState(false);
     const [fitFilter, setFitFilter] = useState("ALL"); // ALL | ACTIONABLE
-    const [showScreener, setShowScreener] = useState(true);
+    const [activeRadarTab, setActiveRadarTab] = useState("OPPORTUNITIES"); // OPPORTUNITIES | JOURNAL | VALIDATED
+    const [oppListTab, setOppListTab] = useState("ACTIVE"); // ACTIVE | NEAR | ASSET
+    const [chainModalOpen, setChainModalOpen] = useState(false);
+
+    const [showScreener, setShowScreener] = useState(false);
     const [showGuide, setShowGuide] = useState(false);
     const [showBankrollCfg, setShowBankrollCfg] = useState(false);
     const [showFullScreener, setShowFullScreener] = useState(false);
@@ -497,6 +504,10 @@ export default function OptionsStrategyRadarPanel({
     const [simModalOpen, setSimModalOpen] = useState(false);
     const [simOverrideCtx, setSimOverrideCtx] = useState(null);
     const scrollToSection = (ref) => {
+        if (ref === journalSectionRef) {
+            setActiveRadarTab("JOURNAL");
+            return;
+        }
         try {
             ref?.current?.scrollIntoView({ behavior: "smooth", block: "start" });
         } catch {
@@ -514,7 +525,8 @@ export default function OptionsStrategyRadarPanel({
     const [cockpitCfg, setCockpitCfg] = useState(() => {
         try {
             const raw = localStorage.getItem(COCKPIT_CFG_KEY);
-            return raw ? { ...DEFAULT_COCKPIT_CFG, ...JSON.parse(raw) } : DEFAULT_COCKPIT_CFG;
+            const parsed = raw ? { ...DEFAULT_COCKPIT_CFG, ...JSON.parse(raw) } : DEFAULT_COCKPIT_CFG;
+            return { ...parsed, trackMode: "PAPER" };
         } catch {
             return DEFAULT_COCKPIT_CFG;
         }
@@ -548,6 +560,7 @@ export default function OptionsStrategyRadarPanel({
     const [registerDraft, setRegisterDraft] = useState(null);
     const [journalFilter, setJournalFilter] = useState("ALL"); // ALL | AUTO_RADAR | REAL | PAPER
     const [journalTab, setJournalTab] = useState("OPEN"); // OPEN | CLOSED
+    const [selectedJournalChartId, setSelectedJournalChartId] = useState("");
     const [closingId, setClosingId] = useState(null);
     const [closeForm, setCloseForm] = useState({ exitDebit: "", reason: "TP 50%" });
     const [copiedKey, setCopiedKey] = useState("");
@@ -596,6 +609,10 @@ export default function OptionsStrategyRadarPanel({
             (pt.legs || []).forEach((l) => {
                 if (l?.ticker) set.add(String(l.ticker).toUpperCase());
             });
+        });
+        mergedOpenTrades.forEach((pt) => {
+            const sym = String(pt?.symbol || "").toUpperCase();
+            if (sym && set.size < 24) set.add(sym);
         });
         return Array.from(set).sort().join(",");
     }, [mergedOpenTrades]);
@@ -737,7 +754,7 @@ export default function OptionsStrategyRadarPanel({
         setRegisterDraft({
             ...payload,
             lot: chosenLot,
-            mode: cockpitCfg.trackMode || "REAL",
+            mode: "PAPER",
             execPriceStr: defaultExec > 0 ? defaultExec.toFixed(2) : "",
             notes: "",
         });
@@ -747,7 +764,7 @@ export default function OptionsStrategyRadarPanel({
     const handleConfirmRegister = async () => {
         if (!registerDraft) return;
         const chosenLot = Math.max(1, Number(registerDraft.lot || lot) || 100);
-        const mode = registerDraft.mode || cockpitCfg.trackMode || "REAL";
+        const mode = "PAPER";
         const parsedExec = Number(String(registerDraft.execPriceStr || "").replace(",", "."));
         const baseNet = Number(registerDraft.net || 0);
         const finalExec = parsedExec > 0 ? Number(parsedExec.toFixed(2)) : baseNet;
@@ -975,7 +992,7 @@ export default function OptionsStrategyRadarPanel({
         URL.revokeObjectURL(url);
     };
 
-    const activeMode = cockpitCfg.trackMode || "REAL";
+    const activeMode = "PAPER";
     const currentEquity = useMemo(
         () => calcCurrentEquity(cockpitCfg, mergedClosedTrades, activeMode),
         [cockpitCfg, mergedClosedTrades, activeMode]
@@ -1100,6 +1117,58 @@ export default function OptionsStrategyRadarPanel({
         return mergedOpenTrades.filter((p) => (p.mode || "PAPER") === journalFilter);
     }, [mergedOpenTrades, journalFilter]);
 
+    useEffect(() => {
+        if (!visibleJournalOpen.length) return;
+        if (!selectedJournalChartId || !visibleJournalOpen.some((p) => p.id === selectedJournalChartId)) {
+            setSelectedJournalChartId(visibleJournalOpen[0].id);
+        }
+    }, [visibleJournalOpen, selectedJournalChartId]);
+
+    const handleOpenJournalTradeInSimulator = useCallback(
+        (pt, spotNow, remBdays) => {
+            if (!pt) return;
+            const normLegs = (pt.legs || []).map((l) => ({
+                action: l.action,
+                type: l.type,
+                strike: Number(l.strike || spotNow || pt.spotEntry || 1),
+                ticker: l.ticker,
+                price: Number(l.entry_exec_px || l.price || l.entry_mid || 0.05),
+                mid: Number(l.entry_mid || l.entry_exec_px || l.price || 0.05),
+                bid: Number(l.entry_bid || 0),
+                ask: Number(l.entry_ask || 0),
+                iv: Number(pt.iv_entry || data?.atm_iv || 30),
+            }));
+            setSimOverrideCtx({
+                symbol: pt.symbol,
+                expiry: pt.expiry,
+                bdays: remBdays || pt.bdays_entry || 15,
+                spot: spotNow || pt.spotEntry || data?.spot || 1,
+                atmIv: pt.iv_entry || data?.atm_iv || 30,
+                selicRate: data?.selic_rate || 0.1475,
+                defaultLot: pt.lot || 100,
+                item: {
+                    simKey: `JRN:${pt.id}`,
+                    group: "Posição Aberta (Diário)",
+                    key: pt.setupId || pt.id,
+                    setupId: pt.setupId || pt.id,
+                    name: `${pt.name} (${pt.symbol})`,
+                    unit: String(pt.unit || "DEBIT").toUpperCase(),
+                    net: Number(pt.netEntry || 0.01),
+                    net_mid: Number(pt.entryNetMid || pt.netEntry || 0.01),
+                    spread_cost_unit: Number(pt.entrySpreadCostUnit || 0),
+                    book_status: pt.bookStatusEntry,
+                    tpTargetDebit: pt.tpTargetDebit,
+                    slTargetDebit: pt.slTargetDebit,
+                    exitDeadlineDate: pt.exitDeadlineDate,
+                    exitRule: pt.exitRule,
+                    legs: normLegs,
+                },
+            });
+            setActiveRadarTab("OPPORTUNITIES");
+        },
+        [data]
+    );
+
     const visibleJournalClosed = useMemo(() => {
         if (journalFilter === "ALL") return mergedClosedTrades;
         return mergedClosedTrades.filter((p) => (p.mode || "PAPER") === journalFilter);
@@ -1139,9 +1208,9 @@ export default function OptionsStrategyRadarPanel({
     const safeLot = Math.max(1, Number(lot) || 100);
     const todayIso = getTodayBrtIso();
 
-    const effectiveFullScreener = !simpleMode ? showScreener : showFullScreener;
-    const effectiveShowTech = !simpleMode || showTechDetails;
-    const effectiveBankrollExpanded = !simpleMode || showBankrollCfg;
+    const effectiveFullScreener = showFullScreener;
+    const effectiveShowTech = showTechDetails;
+    const effectiveBankrollExpanded = activeRadarTab === "JOURNAL" || showBankrollCfg;
 
     const topActiveOpp = visibleOpportunities[0] || null;
     const topNearOpp = visibleNearOpportunities[0] || null;
@@ -1219,51 +1288,136 @@ export default function OptionsStrategyRadarPanel({
         return simOptionsList[0];
     }, [simOptionsList, simSelectionKey, data, topDefinedStrat]);
 
-    const handleSimulateItem = (simKey) => {
+    const buildOppOverrideCtx = useCallback(
+        (op, suggestedLot = null) => {
+            if (!op) return null;
+            return {
+                symbol: op.symbol,
+                expiry: op.expiry,
+                bdays: op.bdays,
+                spot: op.spot,
+                atmIv: op.atm_iv,
+                selicRate: data?.selic_rate || 0.1475,
+                defaultLot: suggestedLot || lot,
+                item: {
+                    simKey: `OP:${op.symbol}:${op.id}:${op.expiry}`,
+                    group: "Oportunidade Validada (4A)",
+                    key: op.id,
+                    setupId: op.id,
+                    name: op.name,
+                    unit: "DEBIT",
+                    net: Number(op.debit || 0),
+                    net_mid: Number(op.net_mid ?? op.debit ?? 0),
+                    spread_cost_unit: Number(op.spread_cost_unit || 0),
+                    book_status: op.book_status,
+                    book_executable: op.book_executable,
+                    book_reason: op.book_reason,
+                    tpTargetDebit: op.tp_target_debit,
+                    slTargetDebit: op.sl_target_debit,
+                    exitDeadlineDate: op.exit_deadline_date,
+                    exitRule: op.exit_rule,
+                    legs: op.legs,
+                    vrp: op.vrp,
+                    ivRank: op.iv_rank60,
+                    dataSource: op.data_source,
+                },
+            };
+        },
+        [data?.selic_rate, lot]
+    );
+
+    const handleSimulateItem = (simKey, openModal = false) => {
         setSimOverrideCtx(null);
         setSimSelectionKey(simKey);
-        setSimModalOpen(true);
+        if (openModal) {
+            setSimModalOpen(true);
+        } else {
+            setActiveRadarTab("OPPORTUNITIES");
+        }
     };
 
-    const handleSimulateOpportunity = (op, suggestedLot) => {
+    const handleSimulateOpportunity = (op, suggestedLot, openModal = false) => {
         if (!op) return;
-        if (op.symbol === data?.symbol && op.expiry === data?.expiry) {
-            handleSimulateItem(`VS:${op.id}`);
-            return;
+        const ctx = buildOppOverrideCtx(op, suggestedLot);
+        setSimOverrideCtx(ctx);
+        if (openModal) {
+            setSimModalOpen(true);
+        } else {
+            setActiveRadarTab("OPPORTUNITIES");
         }
-        setSimOverrideCtx({
-            symbol: op.symbol,
-            expiry: op.expiry,
-            bdays: op.bdays,
-            spot: op.spot,
-            atmIv: op.atm_iv,
-            selicRate: data?.selic_rate || 0.1475,
-            defaultLot: suggestedLot || lot,
-            item: {
-                simKey: `OP:${op.symbol}:${op.id}:${op.expiry}`,
-                group: "Oportunidade Validada (4A)",
-                key: op.id,
-                setupId: op.id,
-                name: op.name,
-                unit: "DEBIT",
-                net: Number(op.debit || 0),
-                net_mid: Number(op.net_mid ?? op.debit ?? 0),
-                spread_cost_unit: Number(op.spread_cost_unit || 0),
-                book_status: op.book_status,
-                book_executable: op.book_executable,
-                book_reason: op.book_reason,
-                tpTargetDebit: op.tp_target_debit,
-                slTargetDebit: op.sl_target_debit,
-                exitDeadlineDate: op.exit_deadline_date,
-                exitRule: op.exit_rule,
-                legs: op.legs,
-                vrp: op.vrp,
-                ivRank: op.iv_rank60,
-                dataSource: op.data_source,
-            },
-        });
-        setSimModalOpen(true);
     };
+
+    const handleSimulateFromChain = (customItem, customLotVal) => {
+        if (!customItem) return;
+        setSimOverrideCtx({
+            symbol: data?.symbol || symbol,
+            expiry: data?.expiry || expiry,
+            bdays: data?.bdays ?? 15,
+            spot: data?.spot ?? 0,
+            atmIv: data?.atm_iv ?? 30,
+            selicRate: data?.selic_rate ?? 0.1475,
+            defaultLot: customLotVal || lot,
+            item: customItem,
+        });
+        setChainModalOpen(false);
+        setActiveRadarTab("OPPORTUNITIES");
+    };
+
+    const handleRegisterFromChain = (customItem, customLotVal) => {
+        if (!customItem) return;
+        setChainModalOpen(false);
+        handleRegisterPosition(
+            {
+                key: customItem.key,
+                setupId: customItem.setupId,
+                symbol: data?.symbol || symbol,
+                expiry: data?.expiry || expiry,
+                bdays: data?.bdays,
+                spotEntry: data?.spot,
+                ivEntry: data?.atm_iv,
+                vrpEntry: customItem.vrp ?? data?.vrp,
+                ivRankEntry: customItem.ivRank ?? data?.iv_rank60,
+                dataSource: customItem.dataSource || data?.data_source,
+                bookStatus: customItem.book_status,
+                bookExecutable: customItem.book_executable,
+                bookReason: customItem.book_reason,
+                netMid: customItem.net_mid,
+                spreadCostUnit: customItem.spread_cost_unit,
+                name: customItem.name,
+                unit: customItem.unit,
+                net: customItem.net,
+                tpTargetDebit: customItem.tpTargetDebit,
+                slTargetDebit: customItem.slTargetDebit,
+                exitDeadlineDate: customItem.exitDeadlineDate,
+                exitRule: customItem.exitRule,
+                legs: customItem.legs,
+            },
+            customLotVal || lot
+        );
+    };
+
+    const inlineSimSpec = useMemo(() => {
+        if (simOverrideCtx?.item) {
+            return {
+                item: simOverrideCtx.item,
+                ctx: simOverrideCtx,
+                isOverride: true,
+            };
+        }
+        if (simSelectionKey) {
+            const explicit = simOptionsList.find((o) => o.simKey === simSelectionKey);
+            if (explicit) {
+                return { item: explicit, ctx: null, isOverride: false };
+            }
+        }
+        if (visibleOpportunities.length > 0) {
+            const op0 = visibleOpportunities[0];
+            const sz0 = calcSuggestedLot(op0.debit, currentRiskBudget);
+            const ctx0 = buildOppOverrideCtx(op0, sz0.lot);
+            return { item: ctx0.item, ctx: ctx0, isOverride: true };
+        }
+        return { item: selectedSimItem, ctx: null, isOverride: false };
+    }, [simOverrideCtx, simSelectionKey, simOptionsList, visibleOpportunities, currentRiskBudget, buildOppOverrideCtx, selectedSimItem]);
 
     const handleRegisterSimulated = (item, simLotVal, simNetVal) => {
         if (!item) return;
@@ -1318,11 +1472,25 @@ export default function OptionsStrategyRadarPanel({
     }, [data]);
 
     return (
-        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-            {/* Barra de Controles */}
+        <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+            <style>{`
+                .mw-radar-hero {
+                    display: grid;
+                    grid-template-columns: minmax(340px, 1fr) minmax(430px, 1.35fr);
+                    gap: 14px;
+                    align-items: start;
+                }
+                @media (max-width: 1020px) {
+                    .mw-radar-hero {
+                        grid-template-columns: 1fr;
+                    }
+                }
+            `}</style>
+
+            {/* Barra de Controles + Navegação em 3 Abas */}
             <section className="mw-card" style={{ padding: "12px 16px", display: "flex", flexDirection: "column", gap: 10 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
                         <div style={{ display: "flex", alignItems: "center", gap: 8, borderLeft: "2px solid var(--mw-accent)", paddingLeft: 10 }}>
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                                 <path d="M3 3v18h18" />
@@ -1333,52 +1501,42 @@ export default function OptionsStrategyRadarPanel({
                             </span>
                         </div>
 
-                        <div className="mw-track" role="group" aria-label="Ativos líquidos B3">
-                            {QUICK_SYMBOLS.map((sym) => (
-                                <button
-                                    key={sym}
-                                    type="button"
-                                    className="mw-btn mw-mono"
-                                    data-active={symbol === sym ? "true" : "false"}
-                                    onClick={() => handleSelectSymbol(sym)}
-                                >
-                                    {symbol === sym && <span className="mw-dot-accent" />}
-                                    <span>{sym}</span>
-                                </button>
-                            ))}
+                        {/* Navegação principal em 3 abas */}
+                        <div className="mw-track" role="tablist" aria-label="Seções do Radar de Opções">
+                            {[
+                                { id: "OPPORTUNITIES", label: "Oportunidades & Simulação", count: visibleOpportunities.length },
+                                { id: "JOURNAL", label: "Diário (Auto & Paper)", count: mergedOpenTrades.length, alert: journalOverview.alerts > 0 },
+                                { id: "VALIDATED", label: "Setups Validados & Capital", count: "5 · Cap-6" },
+                            ].map((tb) => {
+                                const isActive = activeRadarTab === tb.id;
+                                return (
+                                    <button
+                                        key={tb.id}
+                                        type="button"
+                                        role="tab"
+                                        aria-selected={isActive}
+                                        className="mw-btn"
+                                        data-active={isActive ? "true" : "false"}
+                                        onClick={() => setActiveRadarTab(tb.id)}
+                                    >
+                                        {isActive && <span className="mw-dot-accent" />}
+                                        <span>{tb.label}</span>
+                                        <span
+                                            className="mw-mono"
+                                            style={{
+                                                fontSize: 10,
+                                                padding: "0 5px",
+                                                borderRadius: 4,
+                                                background: isActive ? "rgba(56, 189, 248, 0.16)" : "var(--mw-bg)",
+                                                color: tb.alert ? "#d4a259" : isActive ? "#7dd3fc" : "var(--mw-text-3)",
+                                            }}
+                                        >
+                                            {tb.count}
+                                        </span>
+                                    </button>
+                                );
+                            })}
                         </div>
-
-                        <form
-                            onSubmit={(e) => {
-                                e.preventDefault();
-                                if (customInput.trim()) {
-                                    handleSelectSymbol(customInput);
-                                    setCustomInput("");
-                                }
-                            }}
-                            style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
-                        >
-                            <input
-                                type="text"
-                                value={customInput}
-                                onChange={(e) => setCustomInput(e.target.value.toUpperCase())}
-                                placeholder="Outro ativo (ex. B3SA3)"
-                                className="mw-mono"
-                                style={{
-                                    height: 30,
-                                    width: 146,
-                                    padding: "0 10px",
-                                    borderRadius: 6,
-                                    border: "1px solid var(--mw-hairline)",
-                                    background: "var(--mw-chrome)",
-                                    color: "var(--mw-text-1)",
-                                    fontSize: 12,
-                                }}
-                            />
-                            <button type="submit" className="mw-btn mw-btn-secondary">
-                                Ir
-                            </button>
-                        </form>
                     </div>
 
                     <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
@@ -1398,85 +1556,13 @@ export default function OptionsStrategyRadarPanel({
                                 {srcStyle.label}
                             </span>
                         )}
-                        {!simpleMode && data?.oi_date && (
-                            <span className="mw-mono" style={{ fontSize: 11, color: "var(--mw-text-3)" }}>
-                                OI B3: {fmtDateBr(data.oi_date)}
-                            </span>
-                        )}
                         {data?.timestamp && (
                             <span className="mw-mono" style={{ fontSize: 11, color: "var(--mw-text-3)" }}>
                                 {data.timestamp}
                             </span>
                         )}
-                    </div>
-                </div>
-
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                        <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--mw-text-2)" }}>
-                            <span>Vencimento</span>
-                            <select
-                                className="mw-select"
-                                value={expiry}
-                                onChange={(e) => handleSelectExpiry(e.target.value)}
-                                disabled={!data?.expiries_meta?.length}
-                            >
-                                {(data?.expiries_meta || []).map((em) => (
-                                    <option key={em.date} value={em.date}>
-                                        {fmtDateBr(em.date)} · {em.bdays} du · {em.kind}
-                                    </option>
-                                ))}
-                            </select>
-                        </label>
-
-                        {!simpleMode && (
-                            <>
-                                <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--mw-text-2)" }}>
-                                    <span>Lote base</span>
-                                    <input
-                                        type="number"
-                                        min={1}
-                                        step={100}
-                                        value={lot}
-                                        onChange={(e) => setLot(Math.max(1, Number(e.target.value) || 100))}
-                                        className="mw-mono"
-                                        style={{
-                                            width: 78,
-                                            height: 30,
-                                            padding: "0 8px",
-                                            borderRadius: 6,
-                                            border: "1px solid var(--mw-hairline)",
-                                            background: "var(--mw-chrome)",
-                                            color: "var(--mw-text-1)",
-                                            fontSize: 12,
-                                        }}
-                                    />
-                                </label>
-
-                                <button
-                                    type="button"
-                                    className="mw-btn mw-btn-secondary"
-                                    data-active={definedRiskOnly ? "true" : "false"}
-                                    onClick={() => setDefinedRiskOnly((v) => !v)}
-                                >
-                                    Somente risco travado
-                                </button>
-
-                                <button
-                                    type="button"
-                                    className="mw-btn mw-btn-secondary"
-                                    data-active={autoRefresh ? "true" : "false"}
-                                    onClick={() => setAutoRefresh((v) => !v)}
-                                >
-                                    Auto 60s
-                                </button>
-                            </>
-                        )}
-                    </div>
-
-                    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                         {typeof onChangeSimpleMode === "function" && (
-                            <div className="mw-track" title="Alternar entre leitura guiada (Simples) e todos os parâmetros técnicos (Pro)">
+                            <div className="mw-track" title="Alternar entre leitura guiada (Simples) e parâmetros técnicos (Pro)">
                                 {[
                                     { id: true, label: "Simples" },
                                     { id: false, label: "Pro" },
@@ -1494,51 +1580,23 @@ export default function OptionsStrategyRadarPanel({
                                 ))}
                             </div>
                         )}
-
+                        <button
+                            type="button"
+                            className="mw-btn mw-btn-secondary"
+                            style={{ borderColor: "rgba(56, 189, 248, 0.55)", color: "#7dd3fc" }}
+                            onClick={() => setChainModalOpen(true)}
+                            disabled={!data}
+                        >
+                            Grade de Opções
+                        </button>
                         <button
                             type="button"
                             className="mw-btn mw-btn-secondary"
                             data-active={showGuide ? "true" : "false"}
                             onClick={() => setShowGuide((v) => !v)}
                         >
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                <circle cx="12" cy="12" r="10" />
-                                <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
-                                <path d="M12 17h.01" />
-                            </svg>
-                            <span>{showGuide ? "Fechar guia" : "Como funciona"}</span>
+                            <span>{showGuide ? "Fechar guia" : "Guia"}</span>
                         </button>
-
-                        {selectedSimItem && (
-                            <button
-                                type="button"
-                                className="mw-btn mw-btn-secondary"
-                                style={{ borderColor: "rgba(56, 189, 248, 0.45)", color: "#7dd3fc" }}
-                                onClick={() => {
-                                    setSimOverrideCtx(null);
-                                    setSimModalOpen(true);
-                                }}
-                            >
-                                Simulador
-                            </button>
-                        )}
-
-                        {!simpleMode && (
-                            <>
-                                <button
-                                    type="button"
-                                    className="mw-btn mw-btn-secondary"
-                                    data-active={showScreener ? "true" : "false"}
-                                    onClick={() => setShowScreener((v) => !v)}
-                                >
-                                    Screener Top 10
-                                </button>
-                                <button type="button" className="mw-btn mw-btn-secondary" onClick={() => window.print()}>
-                                    Exportar PDF
-                                </button>
-                            </>
-                        )}
-
                         <button
                             type="button"
                             className="mw-btn mw-btn-secondary"
@@ -1554,6 +1612,88 @@ export default function OptionsStrategyRadarPanel({
                         </button>
                     </div>
                 </div>
+
+                {activeRadarTab !== "JOURNAL" && (
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                            <div className="mw-track" role="group" aria-label="Ativos líquidos B3">
+                                {QUICK_SYMBOLS.map((sym) => (
+                                    <button
+                                        key={sym}
+                                        type="button"
+                                        className="mw-btn mw-mono"
+                                        data-active={symbol === sym ? "true" : "false"}
+                                        onClick={() => handleSelectSymbol(sym)}
+                                    >
+                                        {symbol === sym && <span className="mw-dot-accent" />}
+                                        <span>{sym}</span>
+                                    </button>
+                                ))}
+                            </div>
+
+                            <form
+                                onSubmit={(e) => {
+                                    e.preventDefault();
+                                    if (customInput.trim()) {
+                                        handleSelectSymbol(customInput);
+                                        setCustomInput("");
+                                    }
+                                }}
+                                style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
+                            >
+                                <input
+                                    type="text"
+                                    value={customInput}
+                                    onChange={(e) => setCustomInput(e.target.value.toUpperCase())}
+                                    placeholder="Outro ativo..."
+                                    className="mw-mono"
+                                    style={{
+                                        height: 30,
+                                        width: 118,
+                                        padding: "0 10px",
+                                        borderRadius: 6,
+                                        border: "1px solid var(--mw-hairline)",
+                                        background: "var(--mw-chrome)",
+                                        color: "var(--mw-text-1)",
+                                        fontSize: 12,
+                                    }}
+                                />
+                                <button type="submit" className="mw-btn mw-btn-secondary">
+                                    Ir
+                                </button>
+                            </form>
+                        </div>
+
+                        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                            <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--mw-text-2)" }}>
+                                <span>Vencimento</span>
+                                <select
+                                    className="mw-select"
+                                    value={expiry}
+                                    onChange={(e) => handleSelectExpiry(e.target.value)}
+                                    disabled={!data?.expiries_meta?.length}
+                                >
+                                    {(data?.expiries_meta || []).map((em) => (
+                                        <option key={em.date} value={em.date}>
+                                            {fmtDateBr(em.date)} · {em.bdays} du · {em.kind}
+                                        </option>
+                                    ))}
+                                </select>
+                            </label>
+
+                            {!simpleMode && (
+                                <button
+                                    type="button"
+                                    className="mw-btn mw-btn-secondary"
+                                    data-active={autoRefresh ? "true" : "false"}
+                                    onClick={() => setAutoRefresh((v) => !v)}
+                                >
+                                    Auto 60s
+                                </button>
+                            )}
+                        </div>
+                    </div>
+                )}
             </section>
 
             {/* Guia Rápido para Iniciantes (Colapsável) */}
@@ -1611,308 +1751,91 @@ export default function OptionsStrategyRadarPanel({
                 </section>
             )}
 
-            {/* Bloco 1: Resumo em 1 Olhar (3 Cards de Decisão) */}
-            <section style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(290px, 1fr))", gap: 12 }}>
-                {/* Card A: O que está pronto agora */}
+            {error && (
                 <div
                     className="mw-card"
                     style={{
-                        padding: 14,
-                        borderLeft: `2px solid ${visibleOpportunities.length > 0 ? "#4cc38a" : "#38bdf8"}`,
-                        display: "flex",
-                        flexDirection: "column",
-                        justifyContent: "space-between",
-                        gap: 10,
+                        padding: "10px 16px",
+                        background: "var(--mw-neg-bg)",
+                        borderColor: "rgba(229, 72, 77, 0.35)",
+                        color: "var(--mw-neg)",
+                        fontSize: 12,
                     }}
                 >
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
-                        <div>
-                            <div style={{ fontSize: 11, color: "var(--mw-text-3)" }}>Scanner 10 ativos · Agora</div>
-                            <div
-                                className="mw-mono"
-                                style={{
-                                    fontSize: 21,
-                                    fontWeight: 600,
-                                    color: visibleOpportunities.length > 0 ? "#4cc38a" : "var(--mw-text-1)",
-                                    marginTop: 2,
-                                }}
-                            >
-                                {visibleOpportunities.length > 0
-                                    ? `${visibleOpportunities.length} gatilho(s) pronto(s)`
-                                    : screenerLoading
-                                    ? "Escaneando mercado..."
-                                    : "Nenhum gatilho pronto"}
-                            </div>
-                        </div>
-                        <button type="button" className="mw-btn mw-btn-secondary" onClick={() => scrollToSection(oppsSectionRef)}>
-                            Ver lista
-                        </button>
-                    </div>
-
-                    {topActiveOpp ? (
-                        <div style={{ padding: "8px 10px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)", fontSize: 11.5 }}>
-                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
-                                <span className="mw-mono" style={{ fontWeight: 600, color: "var(--mw-text-1)" }}>
-                                    #1 {topActiveOpp.symbol} · {topActiveOpp.short_label}
-                                </span>
-                                <span
-                                    className="mw-mono"
-                                    style={{
-                                        fontSize: 10,
-                                        color: bookBadgeMeta(topActiveOpp.book_status).color,
-                                        background: bookBadgeMeta(topActiveOpp.book_status).bg,
-                                        border: `1px solid ${bookBadgeMeta(topActiveOpp.book_status).border}`,
-                                        padding: "1px 6px",
-                                        borderRadius: 4,
-                                    }}
-                                >
-                                    {bookBadgeMeta(topActiveOpp.book_status).label}
-                                </span>
-                            </div>
-                            <div className="mw-mono" style={{ fontSize: 11, color: "var(--mw-text-2)", marginTop: 4 }}>
-                                Montagem no book: <strong style={{ fontWeight: 500, color: "var(--mw-accent-ink)" }}>R$ {fmtBrl(topActiveOpp.debit)}/op</strong> · Venc. {fmtDateBr(topActiveOpp.expiry).slice(0, 5)} ({topActiveOpp.bdays} du)
-                            </div>
-                        </div>
-                    ) : (
-                        <div style={{ padding: "8px 10px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)", fontSize: 11.5, color: "var(--mw-text-2)", lineHeight: 1.45 }}>
-                            {topNearOpp ? (
-                                <>
-                                    <span style={{ color: "#d4a259", fontWeight: 500 }}>{visibleNearOpportunities.length} quase pronto(s): </span>
-                                    mais próximo é <strong className="mw-mono" style={{ fontWeight: 500, color: "var(--mw-text-1)" }}>{topNearOpp.symbol}</strong> ({topNearOpp.short_label}).
-                                </>
-                            ) : (
-                                "Nenhum setup 4A atingiu todos os filtros neste momento."
-                            )}
-                        </div>
-                    )}
+                    {error}
                 </div>
+            )}
 
-                {/* Card B: Raio-X direto do ativo selecionado */}
-                <div
-                    className="mw-card"
-                    style={{
-                        padding: 14,
-                        borderLeft: `2px solid ${viewStyle.color}`,
-                        display: "flex",
-                        flexDirection: "column",
-                        justifyContent: "space-between",
-                        gap: 10,
-                    }}
-                >
-                    {data ? (
-                        <>
-                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
-                                <div>
-                                    <div style={{ fontSize: 11, color: "var(--mw-text-3)" }}>
-                                        Raio-X · {data.symbol} (R$ {fmtBrl(data.spot)})
-                                    </div>
-                                    <div style={{ fontSize: 18, fontWeight: 600, color: viewStyle.color, marginTop: 2 }}>
-                                        {data.view_label}
-                                    </div>
-                                    {emRangeBounds && (
-                                        <div className="mw-mono" style={{ fontSize: 11, color: "var(--mw-text-2)", marginTop: 2 }}>
-                                            Faixa esperada ±{fmtBrl(data.em_pct, 1)}%: R$ {fmtBrl(emRangeBounds.low)} a R$ {fmtBrl(emRangeBounds.high)}
-                                        </div>
-                                    )}
-                                </div>
-                                <button type="button" className="mw-btn mw-btn-secondary" onClick={() => scrollToSection(strategiesSectionRef)}>
-                                    Estratégias
-                                </button>
-                            </div>
-
-                            {/* Régua visual Put Wall · Spot · Call Wall */}
-                            <div style={{ padding: "8px 10px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)" }}>
-                                <div style={{ position: "relative", height: 6, borderRadius: 999, background: "var(--mw-raised)", marginTop: 4 }}>
-                                    <div
-                                        style={{
-                                            position: "absolute",
-                                            left: `${spotWallPct}%`,
-                                            top: "50%",
-                                            transform: "translate(-50%, -50%)",
-                                            width: 10,
-                                            height: 10,
-                                            borderRadius: "50%",
-                                            background: "#38bdf8",
-                                            border: "2px solid var(--mw-chrome)",
-                                        }}
-                                    />
-                                </div>
-                                <div className="mw-mono" style={{ display: "flex", justifyContent: "space-between", marginTop: 6, fontSize: 10.5 }}>
-                                    <span style={{ color: "var(--mw-pos)" }}>Suporte R$ {fmtBrl(data.support)}</span>
-                                    <span style={{ color: "var(--mw-accent-ink)" }}>Spot {fmtBrl(data.spot)}</span>
-                                    <span style={{ color: "var(--mw-neg)" }}>Resist. R$ {fmtBrl(data.resistance)}</span>
-                                </div>
-                            </div>
-
-                            {topDefinedStrat && (
-                                <div className="mw-mono" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, fontSize: 11, color: "var(--mw-text-2)" }}>
-                                    <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                                        Sugestão travada: <strong style={{ fontWeight: 500, color: "var(--mw-text-1)" }}>{topDefinedStrat.name}</strong> (R$ {fmtBrl(topDefinedStrat.net)}/op)
+            {/* ABA 1: Oportunidades & Simulação (Hero 2 Colunas) */}
+            {activeRadarTab === "OPPORTUNITIES" && (
+                <>
+                    {/* Faixa Compacta de Contexto do Ativo + Banca + Diário */}
+                    <section
+                        className="mw-card"
+                        style={{
+                            padding: "9px 14px",
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                            flexWrap: "wrap",
+                            gap: 10,
+                        }}
+                    >
+                        <div className="mw-mono" style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", fontSize: 11.5 }}>
+                            <span>
+                                <strong style={{ color: "var(--mw-text-1)", fontSize: 13 }}>{data?.symbol || symbol}</strong>{" "}
+                                <strong style={{ color: "#38bdf8" }}>R$ {fmtBrl(data?.spot)}</strong>
+                                {data?.trend?.chg1d !== undefined && data?.trend?.chg1d !== null && (
+                                    <span style={{ marginLeft: 5, color: Number(data.trend.chg1d) >= 0 ? "#4cc38a" : "#e5484d" }}>
+                                        ({Number(data.trend.chg1d) >= 0 ? "+" : ""}{fmtBrl(data.trend.chg1d, 2)}%)
                                     </span>
-                                    <span
-                                        style={{
-                                            fontSize: 10,
-                                            color: bookBadgeMeta(topDefinedStrat.book_status).color,
-                                            background: bookBadgeMeta(topDefinedStrat.book_status).bg,
-                                            border: `1px solid ${bookBadgeMeta(topDefinedStrat.book_status).border}`,
-                                            padding: "1px 5px",
-                                            borderRadius: 4,
-                                            flexShrink: 0,
-                                        }}
-                                    >
-                                        {bookBadgeMeta(topDefinedStrat.book_status).label}
-                                    </span>
-                                </div>
-                            )}
-                        </>
-                    ) : (
-                        <div style={{ fontSize: 12, color: "var(--mw-text-3)" }}>Carregando análise de {symbol}...</div>
-                    )}
-                </div>
-
-                {/* Card C: Diário & P&L Real (Zero Repintura) */}
-                {(() => {
-                    const hasLive = journalOverview.withBook > 0;
-                    const hasEst = !hasLive && journalOverview.withMid > 0;
-                    const headlineVal = hasLive ? journalOverview.totalLiq : hasEst ? journalOverview.totalMid : 0;
-                    const headlinePct =
-                        journalOverview.openCount > 0 && (hasLive || hasEst) && journalOverview.totalEntryBrl > 0
-                            ? (headlineVal / journalOverview.totalEntryBrl) * 100
-                            : null;
-                    const borderCol =
-                        journalOverview.openCount > 0 && (hasLive || hasEst)
-                            ? headlineVal >= 0
-                                ? "#4cc38a"
-                                : "#e5484d"
-                            : "var(--mw-hairline)";
-                    const valCol =
-                        journalOverview.openCount === 0 || (!hasLive && !hasEst)
-                            ? "var(--mw-text-1)"
-                            : headlineVal >= 0
-                            ? "var(--mw-pos)"
-                            : "var(--mw-neg)";
-                    const modeBreakdown = [
-                        ["REAL", "REAL"],
-                        ["PAPER", "PAPER"],
-                        ["AUTO_RADAR", "AUTO"],
-                    ]
-                        .map(([k, lbl]) => {
-                            const m = journalOverview.byMode?.[k];
-                            if (!m || m.count === 0) return null;
-                            const useLiq = m.withBook > 0;
-                            const useMid = !useLiq && m.withMid > 0;
-                            if (!useLiq && !useMid) return `${lbl}: —`;
-                            const v = useLiq ? m.liq : m.mid;
-                            return `${lbl}: ${v >= 0 ? "+" : ""}R$ ${fmtBrl(v)}`;
-                        })
-                        .filter(Boolean)
-                        .join(" · ");
-
-                    return (
-                        <div
-                            className="mw-card"
-                            style={{
-                                padding: 14,
-                                borderLeft: `2px solid ${borderCol}`,
-                                display: "flex",
-                                flexDirection: "column",
-                                justifyContent: "space-between",
-                                gap: 10,
-                            }}
-                        >
-                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
-                                <div>
-                                    <div style={{ fontSize: 11, color: "var(--mw-text-3)" }}>
-                                        Diário Zero-Repintura · {journalOverview.openCount} aberta(s) / {journalOverview.closedCount} fechada(s)
-                                    </div>
-                                    <div
-                                        className="mw-mono"
-                                        style={{
-                                            fontSize: 20,
-                                            fontWeight: 600,
-                                            color: valCol,
-                                            marginTop: 2,
-                                            display: "flex",
-                                            alignItems: "baseline",
-                                            gap: 6,
-                                            flexWrap: "wrap",
-                                        }}
-                                    >
-                                        {journalOverview.openCount === 0 ? (
-                                            "Sem posições abertas"
-                                        ) : hasLive || hasEst ? (
-                                            <>
-                                                <span>{`${headlineVal >= 0 ? "+" : ""}R$ ${fmtBrl(headlineVal)}`}</span>
-                                                {headlinePct !== null && (
-                                                    <span style={{ fontSize: 12.5, fontWeight: 500 }}>
-                                                        ({`${headlinePct >= 0 ? "+" : ""}${headlinePct.toFixed(1).replace(".", ",")}%`})
-                                                    </span>
-                                                )}
-                                            </>
-                                        ) : (
-                                            "Aguardando cotação"
-                                        )}
-                                    </div>
-                                    {journalOverview.openCount > 0 && (
-                                        <div style={{ marginTop: 4 }}>
-                                            {hasLive ? (
-                                                <span
-                                                    style={{
-                                                        display: "inline-block",
-                                                        fontSize: 10,
-                                                        fontWeight: 500,
-                                                        color: "#4cc38a",
-                                                        background: "#10231b",
-                                                        border: "1px solid rgba(76, 195, 138, 0.4)",
-                                                        padding: "1px 6px",
-                                                        borderRadius: 4,
-                                                    }}
-                                                >
-                                                    Book real (2 pontas)
-                                                </span>
-                                            ) : hasEst ? (
-                                                <span
-                                                    style={{
-                                                        display: "inline-block",
-                                                        fontSize: 10,
-                                                        fontWeight: 500,
-                                                        color: "#d4a259",
-                                                        background: "#211d17",
-                                                        border: "1px solid rgba(212, 162, 89, 0.4)",
-                                                        padding: "1px 6px",
-                                                        borderRadius: 4,
-                                                    }}
-                                                >
-                                                    Estimado · pregão fechado
-                                                </span>
-                                            ) : (
-                                                <span style={{ fontSize: 10, color: "var(--mw-text-3)" }}>Aguardando cotação</span>
-                                            )}
-                                        </div>
-                                    )}
-                                </div>
-                                <button type="button" className="mw-btn mw-btn-secondary" onClick={() => scrollToSection(journalSectionRef)}>
-                                    Ver Diário
-                                </button>
-                            </div>
-
-                            <div style={{ padding: "8px 10px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)", fontSize: 11.5, color: "var(--mw-text-2)", lineHeight: 1.45 }}>
-                                {journalOverview.openCount > 0 ? (
-                                    <div className="mw-mono" style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-                                        <span>{modeBreakdown || "Sem referência Mid"}</span>
-                                        <span style={{ color: journalOverview.alerts > 0 ? "#d4a259" : "var(--mw-text-3)" }}>
-                                            {journalOverview.alerts > 0 ? `${journalOverview.alerts} alerta(s) de saída` : "Sem alertas de saída"}
-                                        </span>
-                                    </div>
-                                ) : (
-                                    <span>Sinais ACTIVE com BOOK OK entram automaticamente em AUTO; ou registre em REAL / PAPER.</span>
                                 )}
-                            </div>
+                            </span>
+                            {data && (
+                                <>
+                                    <span style={{ color: viewStyle.color }}>Viés: {viewStyle.label} ({data.confidence}%)</span>
+                                    <span style={{ color: "var(--mw-text-3)" }}>
+                                        Put <strong style={{ color: "#e5484d" }}>{fmtBrl(data.support)}</strong> · Call <strong style={{ color: "#4cc38a" }}>{fmtBrl(data.resistance)}</strong>
+                                    </span>
+                                    <span style={{ color: "var(--mw-text-3)" }}>
+                                        IV {fmtBrl(data.atm_iv, 1)}% · VRP <strong style={{ color: Number(data.vrp) >= 2 ? "#4cc38a" : "var(--mw-text-2)" }}>{Number(data.vrp) >= 0 ? "+" : ""}{fmtBrl(data.vrp, 1)}</strong> · Mov. Esp. ±{fmtBrl(data.em_pct, 1)}%
+                                    </span>
+                                </>
+                            )}
                         </div>
-                    );
-                })()}
-            </section>
 
+                        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                            <button
+                                type="button"
+                                className="mw-btn mw-btn-secondary mw-mono"
+                                style={{ fontSize: 11 }}
+                                onClick={() => setShowBankrollCfg((v) => !v)}
+                                title="Configurar banca e teto Cap-6"
+                            >
+                                {activeMode} · Slots {openInActiveMode.length}/{cockpitCfg.maxTotalSlots} · R$ {fmtBrl(currentRiskBudget, 0)}/op
+                            </button>
+                            <button
+                                type="button"
+                                className="mw-btn mw-btn-secondary mw-mono"
+                                style={{ fontSize: 11 }}
+                                onClick={() => setActiveRadarTab("JOURNAL")}
+                            >
+                                Diário: {journalOverview.openCount} abertas ({journalOverview.totalLiq >= 0 ? "+" : ""}R$ {fmtBrl(journalOverview.totalLiq, 0)})
+                            </button>
+                            <button
+                                type="button"
+                                className="mw-btn mw-btn-secondary"
+                                style={{ borderColor: "rgba(56, 189, 248, 0.5)", color: "#7dd3fc" }}
+                                onClick={() => setChainModalOpen(true)}
+                                disabled={!data}
+                            >
+                                Grade de Opções ({data?.expiries_meta?.length || 0} venc.)
+                            </button>
+                        </div>
+                    </section>
+
+                    {showBankrollCfg && (
+                        <>
             {/* Seção A: Banca & Teto Operacional (Compacta no modo Simples, completa no Pro ou quando expandida) */}
             {!effectiveBankrollExpanded ? (
                 <section
@@ -1943,20 +1866,20 @@ export default function OptionsStrategyRadarPanel({
                     </div>
 
                     <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                        <div className="mw-track" role="group" aria-label="Modo da carteira">
-                            {["REAL", "PAPER"].map((m) => (
-                                <button
-                                    key={m}
-                                    type="button"
-                                    className="mw-btn mw-mono"
-                                    data-active={activeMode === m ? "true" : "false"}
-                                    onClick={() => setCockpitCfg((c) => ({ ...c, trackMode: m }))}
-                                >
-                                    {activeMode === m && <span className="mw-dot-accent" />}
-                                    <span>{m}</span>
-                                </button>
-                            ))}
-                        </div>
+                        <span
+                            className="mw-mono"
+                            style={{
+                                fontSize: 11,
+                                fontWeight: 500,
+                                color: "#38bdf8",
+                                background: "rgba(56, 189, 248, 0.12)",
+                                border: "1px solid rgba(56, 189, 248, 0.35)",
+                                padding: "3px 8px",
+                                borderRadius: 5,
+                            }}
+                        >
+                            Simulado PAPER + AUTO
+                        </span>
                         <button type="button" className="mw-btn mw-btn-secondary" onClick={() => setShowBankrollCfg(true)}>
                             Configurar banca
                         </button>
@@ -1975,20 +1898,20 @@ export default function OptionsStrategyRadarPanel({
                         </div>
 
                         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                            <div className="mw-track" role="group" aria-label="Modo da carteira">
-                                {["REAL", "PAPER"].map((m) => (
-                                    <button
-                                        key={m}
-                                        type="button"
-                                        className="mw-btn mw-mono"
-                                        data-active={activeMode === m ? "true" : "false"}
-                                        onClick={() => setCockpitCfg((c) => ({ ...c, trackMode: m }))}
-                                    >
-                                        {activeMode === m && <span className="mw-dot-accent" />}
-                                        <span>{m === "REAL" ? "Carteira REAL" : "Simulado PAPER"}</span>
-                                    </button>
-                                ))}
-                            </div>
+                            <span
+                                className="mw-mono"
+                                style={{
+                                    fontSize: 11,
+                                    fontWeight: 500,
+                                    color: "#38bdf8",
+                                    background: "rgba(56, 189, 248, 0.12)",
+                                    border: "1px solid rgba(56, 189, 248, 0.35)",
+                                    padding: "4px 9px",
+                                    borderRadius: 6,
+                                }}
+                            >
+                                Simulado PAPER + AUTO
+                            </span>
 
                             <button
                                 type="button"
@@ -2136,1413 +2059,437 @@ export default function OptionsStrategyRadarPanel({
                 </section>
             )}
 
-            {/* Seção B: Oportunidades Validadas Hoje (Multi-Vencimento) */}
-            <section ref={oppsSectionRef} className="mw-card" style={{ padding: "14px 16px", display: "flex", flexDirection: "column", gap: 10 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-                    <div style={{ borderLeft: "2px solid #38bdf8", paddingLeft: 10 }}>
-                        <h2 style={{ fontSize: 14, fontWeight: 600, color: "var(--mw-text-1)" }}>
-                            Oportunidades Validadas Hoje (Scanner Multi-Vencimento · Prioridade Causal)
-                        </h2>
-                        <span style={{ fontSize: 12, color: "var(--mw-text-3)" }}>
-                            Varre 5 du, 15 du e 35 du nos 10 ativos · prioridade: ITM 15du &gt; Straddle 35du &gt; Bear Put 5du &gt; ATM 5du
-                        </span>
-                    </div>
-                    <span className="mw-mono" style={{ fontSize: 11, color: "var(--mw-text-2)" }}>
-                        {visibleOpportunities.length} gatilho(s) ativo(s) agora
-                    </span>
-                </div>
 
-                {visibleOpportunities.length > 0 ? (
-                    <div style={{ overflowX: "auto" }}>
-                        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
-                            <thead>
-                                <tr style={{ borderBottom: "1px solid var(--mw-hairline)", color: "var(--mw-text-3)", textAlign: "left" }}>
-                                    <th style={{ padding: "7px 8px", fontWeight: 500 }}>#</th>
-                                    <th style={{ padding: "7px 8px", fontWeight: 500 }}>Ativo</th>
-                                    <th style={{ padding: "7px 8px", fontWeight: 500 }}>Setup</th>
-                                    <th style={{ padding: "7px 8px", fontWeight: 500 }}>Venc.</th>
-                                    <th style={{ padding: "7px 8px", fontWeight: 500 }}>Pernas B3</th>
-                                    <th style={{ padding: "7px 8px", fontWeight: 500 }}>Débito &amp; Book</th>
-                                    <th style={{ padding: "7px 8px", fontWeight: 500 }}>Lote Sug.</th>
-                                    <th style={{ padding: "7px 8px", fontWeight: 500 }}>Alvo TP / Prazo</th>
-                                    <th style={{ padding: "7px 8px", fontWeight: 500 }}>Teto 6</th>
-                                    <th style={{ padding: "7px 8px", fontWeight: 500, textAlign: "right" }}>Ações</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {visibleOpportunities.map((op, idx) => {
-                                    const sizing = calcSuggestedLot(op.debit, currentRiskBudget);
-                                    const cap = checkCapGuardrail(mergedOpenTrades, activeMode, op.symbol, cockpitCfg);
-                                    const copyId = `opp_${op.symbol}_${op.id}_${op.expiry}`;
-                                    const bMeta = bookBadgeMeta(op.book_status || (op.book_executable ? "BOOK_OK" : "SEM_BOOK"));
-                                    return (
-                                        <tr key={copyId} style={{ borderBottom: "1px solid var(--mw-hairline)" }}>
-                                            <td className="mw-mono" style={{ padding: "8px", fontWeight: 600, color: "var(--mw-accent-ink)" }}>
-                                                #{idx + 1}
-                                            </td>
-                                            <td className="mw-mono" style={{ padding: "8px", fontWeight: 600, color: "var(--mw-text-1)" }}>
-                                                {op.symbol}
-                                                <div style={{ fontSize: 10.5, fontWeight: 400, color: "var(--mw-text-3)" }}>
-                                                    R$ {fmtBrl(op.spot)}
-                                                </div>
-                                            </td>
-                                            <td style={{ padding: "8px", color: "var(--mw-text-1)", fontWeight: 500 }}>
-                                                {op.short_label}
-                                                <div className="mw-mono" style={{ fontSize: 10.5, fontWeight: 400, color: "var(--mw-text-3)" }}>
-                                                    OOS PF {op.bt_stats?.pf_oos} · WR {op.bt_stats?.wr}%
-                                                </div>
-                                            </td>
-                                            <td className="mw-mono" style={{ padding: "8px", color: "var(--mw-text-2)" }}>
-                                                {fmtDateBr(op.expiry).slice(0, 5)} · {op.bdays} du
-                                            </td>
-                                            <td className="mw-mono" style={{ padding: "8px", fontSize: 11, color: "var(--mw-text-2)" }}>
-                                                {(op.legs || []).map((l) => (
-                                                    <div key={`${l.ticker}_${l.action}`} style={{ whiteSpace: "nowrap" }}>
-                                                        {l.action === "BUY" ? "+" : "-"}{l.ticker} ({fmtBrl(l.strike)}) ·{" "}
-                                                        <span style={{ color: "var(--mw-text-3)" }}>
-                                                            {l.bid > 0 || l.ask > 0 ? `${fmtBrl(l.bid)}x${fmtBrl(l.ask)}` : legStatusShort(l.quote_status)}
-                                                        </span>
-                                                    </div>
-                                                ))}
-                                            </td>
-                                            <td className="mw-mono" style={{ padding: "8px" }}>
-                                                <div style={{ color: "var(--mw-accent-ink)", fontWeight: 600 }}>
-                                                    Book R$ {fmtBrl(op.debit)}/op
-                                                </div>
-                                                <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>
-                                                    Mid R$ {fmtBrl(op.net_mid ?? op.debit)} · Custo spread R$ {fmtBrl(op.spread_cost_unit ?? 0)}
-                                                </div>
-                                                <span
-                                                    style={{
-                                                        display: "inline-block",
-                                                        marginTop: 2,
-                                                        fontSize: 10,
-                                                        fontWeight: 500,
-                                                        color: bMeta.color,
-                                                        background: bMeta.bg,
-                                                        border: `1px solid ${bMeta.border}`,
-                                                        padding: "1px 6px",
-                                                        borderRadius: 4,
-                                                    }}
-                                                >
-                                                    {bMeta.label}{op.max_leg_spread_pct !== null && op.max_leg_spread_pct !== undefined ? ` (${op.max_leg_spread_pct}%)` : ""}
-                                                </span>
-                                            </td>
-                                            <td className="mw-mono" style={{ padding: "8px" }}>
-                                                <div style={{ color: "var(--mw-text-1)", fontWeight: 600 }}>
-                                                    {fmtInt(sizing.lot)} opç.
-                                                </div>
-                                                <div style={{ fontSize: 10.5, color: sizing.exceedsBudget ? "#d4a259" : "var(--mw-text-3)" }}>
-                                                    Risco R$ {fmtBrl(sizing.actualRisk, 0)}
-                                                </div>
-                                            </td>
-                                            <td className="mw-mono" style={{ padding: "8px", fontSize: 11 }}>
-                                                <div style={{ color: "var(--mw-pos)" }}>
-                                                    TP R$ {fmtBrl(op.tp_target_debit)}
-                                                    {op.sl_target_debit ? ` · SL ${fmtBrl(op.sl_target_debit)}` : ""}
-                                                </div>
-                                                <div style={{ color: "var(--mw-text-3)" }}>
-                                                    Prazo {fmtDateBr(op.exit_deadline_date).slice(0, 5)}
-                                                </div>
-                                            </td>
-                                            <td style={{ padding: "8px" }}>
-                                                <span
-                                                    style={{
-                                                        fontSize: 10.5,
-                                                        fontWeight: 500,
-                                                        color: cap.blocked ? "#e5484d" : "#4cc38a",
-                                                        background: cap.blocked ? "#261316" : "#10231b",
-                                                        border: `1px solid ${cap.blocked ? "rgba(229, 72, 77, 0.35)" : "rgba(76, 195, 138, 0.35)"}`,
-                                                        padding: "2px 7px",
-                                                        borderRadius: 5,
-                                                        whiteSpace: "nowrap",
-                                                    }}
-                                                >
-                                                    {cap.reason}
-                                                </span>
-                                            </td>
-                                            <td style={{ padding: "8px", textAlign: "right", whiteSpace: "nowrap" }}>
-                                                <div style={{ display: "inline-flex", gap: 6 }}>
-                                                    <button
-                                                        type="button"
-                                                        className="mw-btn mw-btn-secondary"
-                                                        onClick={() => handleSimulateOpportunity(op, sizing.lot)}
-                                                    >
-                                                        Simular
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        className="mw-btn mw-btn-secondary"
-                                                        onClick={() => handleSelectSymbol(op.symbol, op.expiry)}
-                                                    >
-                                                        Abrir
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        className="mw-btn mw-btn-secondary"
-                                                        onClick={() => handleCopyOrder(formatOrderTicket(op, op.symbol, op.expiry, sizing), copyId)}
-                                                    >
-                                                        {copiedKey === copyId ? "Copiado" : "Copiar"}
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        className="mw-btn mw-btn-secondary"
-                                                        style={
-                                                            cap.blocked
-                                                                ? { opacity: 0.65, borderColor: "rgba(229, 72, 77, 0.35)" }
-                                                                : { borderColor: "rgba(76, 195, 138, 0.45)", color: "#4cc38a" }
-                                                        }
-                                                        onClick={() =>
-                                                            handleRegisterPosition(
-                                                                {
-                                                                    key: op.id,
-                                                                    setupId: op.id,
-                                                                    symbol: op.symbol,
-                                                                    expiry: op.expiry,
-                                                                    bdays: op.bdays,
-                                                                    spotEntry: op.spot,
-                                                                    ivEntry: op.atm_iv,
-                                                                    vrpEntry: op.vrp,
-                                                                    ivRankEntry: op.iv_rank60,
-                                                                    dataSource: op.data_source,
-                                                                    bookStatus: op.book_status,
-                                                                    bookExecutable: op.book_executable,
-                                                                    bookReason: op.book_reason,
-                                                                    netMid: op.net_mid,
-                                                                    spreadCostUnit: op.spread_cost_unit,
-                                                                    name: op.name,
-                                                                    unit: "DEBIT",
-                                                                    net: op.debit,
-                                                                    tpTargetDebit: op.tp_target_debit,
-                                                                    slTargetDebit: op.sl_target_debit,
-                                                                    exitDeadlineDate: op.exit_deadline_date,
-                                                                    exitRule: op.exit_rule,
-                                                                    legs: op.legs,
-                                                                },
-                                                                sizing.lot
-                                                            )
-                                                        }
-                                                    >
-                                                        + {activeMode}
-                                                    </button>
-                                                </div>
-                                            </td>
-                                        </tr>
-                                    );
-                                })}
-                            </tbody>
-                        </table>
-                    </div>
-                ) : (
-                    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                        <div style={{ padding: "10px 12px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)", fontSize: 12, color: "var(--mw-text-2)" }}>
-                            {screenerLoading
-                                ? "Varrendo os vencimentos de 5 du, 15 du e 35 du nos 10 ativos..."
-                                : "Nenhum dos 5 setups validados disparou todos os critérios agora. Abaixo estão os sinais a apenas 1 critério do gatilho:"}
-                        </div>
+                        </>
+                    )}
 
-                        {visibleNearOpportunities.length > 0 && (
-                            <div style={{ overflowX: "auto" }}>
-                                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11.5 }}>
-                                    <thead>
-                                        <tr style={{ borderBottom: "1px solid var(--mw-hairline)", color: "var(--mw-text-3)", textAlign: "left" }}>
-                                            <th style={{ padding: "6px 8px", fontWeight: 500 }}>Ativo</th>
-                                            <th style={{ padding: "6px 8px", fontWeight: 500 }}>Setup Próximo</th>
-                                            <th style={{ padding: "6px 8px", fontWeight: 500 }}>Venc.</th>
-                                            <th style={{ padding: "6px 8px", fontWeight: 500 }}>Critério Faltante (1)</th>
-                                            <th style={{ padding: "6px 8px", fontWeight: 500, textAlign: "right" }}>Abrir</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        {visibleNearOpportunities.slice(0, 6).map((nop) => {
-                                            const missingCrit = (nop.criteria || []).find((c) => !c.ok);
-                                            return (
-                                                <tr key={`${nop.symbol}_${nop.id}_${nop.expiry}`} style={{ borderBottom: "1px solid var(--mw-hairline)" }}>
-                                                    <td className="mw-mono" style={{ padding: "6px 8px", fontWeight: 600, color: "var(--mw-text-1)" }}>
-                                                        {nop.symbol}
-                                                    </td>
-                                                    <td style={{ padding: "6px 8px", color: "var(--mw-text-2)" }}>{nop.short_label}</td>
-                                                    <td className="mw-mono" style={{ padding: "6px 8px", color: "var(--mw-text-3)" }}>
-                                                        {fmtDateBr(nop.expiry).slice(0, 5)} · {nop.bdays} du
-                                                    </td>
-                                                    <td style={{ padding: "6px 8px", color: "#d4a259" }}>
-                                                        {missingCrit ? `${missingCrit.label} (atual: ${missingCrit.actual})` : "—"}
-                                                    </td>
-                                                    <td style={{ padding: "6px 8px", textAlign: "right" }}>
-                                                        <button
-                                                            type="button"
-                                                            className="mw-btn mw-btn-secondary"
-                                                            onClick={() => handleSelectSymbol(nop.symbol, nop.expiry)}
-                                                        >
-                                                            Inspecionar
-                                                        </button>
-                                                    </td>
-                                                </tr>
-                                            );
-                                        })}
-                                    </tbody>
-                                </table>
-                            </div>
-                        )}
-                    </div>
-                )}
-            </section>
-
-            {error && (
-                <div
-                    className="mw-card"
-                    style={{
-                        padding: "10px 16px",
-                        background: "var(--mw-neg-bg)",
-                        borderColor: "rgba(229, 72, 77, 0.35)",
-                        color: "var(--mw-neg)",
-                        fontSize: 12,
-                    }}
-                >
-                    {error}
-                </div>
-            )}
-
-            {/* Seção E: Diário Persistente Zero-Repintura & Posições Abertas */}
-            <section ref={journalSectionRef} className="mw-card" style={{ padding: "14px 16px", display: "flex", flexDirection: "column", gap: 10 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
-                    <div style={{ borderLeft: "2px solid #38bdf8", paddingLeft: 10 }}>
-                        <h2 style={{ fontSize: 14, fontWeight: 600, color: "var(--mw-text-1)" }}>
-                            Diário Zero-Repintura &amp; Posições Abertas ({mergedOpenTrades.length} abertas · {mergedClosedTrades.length} encerradas)
-                        </h2>
-                        <span style={{ fontSize: 12, color: "var(--mw-text-3)" }}>
-                            Entrada congelada pelo book no servidor · MTM conservador na liquidação (BUY zera no Bid, SELL zera no Ask){quotesTimestamp ? ` · ${quotesTimestamp}` : ""}
-                        </span>
-                    </div>
-
-                    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                        <div className="mw-track">
-                            <button
-                                type="button"
-                                className="mw-btn"
-                                data-active={journalTab === "OPEN" ? "true" : "false"}
-                                onClick={() => setJournalTab("OPEN")}
-                            >
-                                Abertas ({mergedOpenTrades.length})
-                            </button>
-                            <button
-                                type="button"
-                                className="mw-btn"
-                                data-active={journalTab === "CLOSED" ? "true" : "false"}
-                                onClick={() => setJournalTab("CLOSED")}
-                            >
-                                Histórico ({mergedClosedTrades.length})
-                            </button>
-                        </div>
-
-                        <div className="mw-track">
-                            {["ALL", "AUTO_RADAR", "REAL", "PAPER"].map((flt) => (
-                                <button
-                                    key={flt}
-                                    type="button"
-                                    className="mw-btn mw-mono"
-                                    data-active={journalFilter === flt ? "true" : "false"}
-                                    onClick={() => setJournalFilter(flt)}
-                                >
-                                    {flt === "ALL" ? "Todas" : flt === "AUTO_RADAR" ? "AUTO" : flt}
-                                </button>
-                            ))}
-                        </div>
-
-                        <button
-                            type="button"
-                            className="mw-btn mw-btn-secondary"
-                            onClick={() => {
-                                loadJournal(true);
-                                if (openTickersKey) loadOpenQuotes(openTickersKey);
-                            }}
-                            disabled={journalLoading}
-                        >
-                            {journalLoading ? "Atualizando MTM..." : "Atualizar MTM"}
-                        </button>
-
-                        {mergedClosedTrades.length > 0 && (
-                            <button type="button" className="mw-btn mw-btn-secondary" onClick={handleExportClosedCsv}>
-                                Exportar CSV
-                            </button>
-                        )}
-                    </div>
-                </div>
-
-                {journalNotice && (
-                    <div
-                        className="mw-mono"
-                        style={{
-                            padding: "7px 10px",
-                            borderRadius: 6,
-                            background: "var(--mw-chrome)",
-                            border: "1px solid var(--mw-hairline)",
-                            color: "var(--mw-accent-ink)",
-                            fontSize: 11.5,
-                            display: "flex",
-                            justifyContent: "space-between",
-                            alignItems: "center",
-                            gap: 8,
-                        }}
-                    >
-                        <span>{journalNotice}</span>
-                        <button type="button" className="mw-btn mw-btn-secondary" onClick={() => setJournalNotice("")}>
-                            Fechar
-                        </button>
-                    </div>
-                )}
-
-                {(serverJournal?.summary?.[journalFilter] || visibleOpenSummary.count > 0) && (
-                    <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(120px, 1fr))", gap: 8 }}>
-                        {(() => {
-                            const sm = serverJournal?.summary?.[journalFilter] || {};
-                            const hasLive = visibleOpenSummary.withBook > 0;
-                            const hasEst = !hasLive && visibleOpenSummary.withMid > 0;
-                            const openVal = hasLive ? visibleOpenSummary.totalLiq : hasEst ? visibleOpenSummary.totalMid : 0;
-                            const openPct = visibleOpenSummary.entryBrl > 0 ? (openVal / visibleOpenSummary.entryBrl) * 100 : null;
-                            const pctStr = openPct !== null ? ` (${openPct >= 0 ? "+" : ""}${openPct.toFixed(1).replace(".", ",")}%)` : "";
-                            const openBoxTitle = hasLive
-                                ? "Resultado Aberto (Book Real)"
-                                : hasEst
-                                ? "Resultado Aberto (Estimado EOD)"
-                                : "Resultado Aberto";
-                            const openBoxVal =
-                                hasLive || hasEst
-                                    ? `${openVal >= 0 ? "+" : ""}R$ ${fmtBrl(openVal)}${pctStr}`
-                                    : "R$ 0,00";
-                            const openBoxCol =
-                                hasLive || hasEst
-                                    ? openVal >= 0
-                                        ? "var(--mw-pos)"
-                                        : "var(--mw-neg)"
-                                    : "var(--mw-text-2)";
-                            const openCountDesc =
-                                visibleOpenSummary.withBook > 0
-                                    ? `${visibleOpenSummary.withBook} c/ book ao vivo`
-                                    : visibleOpenSummary.count > 0
-                                    ? "pregão fechado / EOD"
-                                    : "nenhuma";
-                            return [
-                                ["Posições Abertas", `${visibleOpenSummary.count} (${openCountDesc})`, "var(--mw-text-1)"],
-                                [openBoxTitle, openBoxVal, openBoxCol],
-                                ["PnL Realizado", `${Number(sm.realized_pnl_brl || 0) >= 0 ? "+" : ""}R$ ${fmtBrl(sm.realized_pnl_brl || 0)}`, Number(sm.realized_pnl_brl || 0) >= 0 ? "var(--mw-pos)" : "var(--mw-neg)"],
-                                ["Win Rate", sm.win_rate_pct !== null && sm.win_rate_pct !== undefined ? `${sm.win_rate_pct}% (${sm.wins_count}/${sm.closed_count})` : "—", "var(--mw-accent-ink)"],
-                            ].map(([lbl, val, col]) => (
-                                <div key={lbl} style={{ padding: "6px 10px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)" }}>
-                                    <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>{lbl}</div>
-                                    <div className="mw-mono" style={{ fontSize: 12.5, fontWeight: 600, color: col, marginTop: 2 }}>
-                                        {val}
-                                    </div>
+                    {/* Grade Principal: Oportunidades (Esq) + Simulador & Gráfico de Payoff Inline (Dir) */}
+                    <section ref={oppsSectionRef} className="mw-radar-hero">
+                        {/* Coluna Esquerda: Lista Focada de Oportunidades / Estratégias */}
+                        <div className="mw-card" style={{ padding: "12px 14px", display: "flex", flexDirection: "column", gap: 10 }}>
+                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+                                <div className="mw-track">
+                                    {[
+                                        { id: "ACTIVE", label: `Prontas (${visibleOpportunities.length})` },
+                                        { id: "NEAR", label: `Quase (${visibleNearOpportunities.length})` },
+                                        { id: "ASSET", label: `${data?.symbol || symbol} (${visibleStrategies.length})` },
+                                    ].map((lt) => (
+                                        <button
+                                            key={lt.id}
+                                            type="button"
+                                            className="mw-btn"
+                                            data-active={oppListTab === lt.id ? "true" : "false"}
+                                            onClick={() => setOppListTab(lt.id)}
+                                        >
+                                            {oppListTab === lt.id && <span className="mw-dot-accent" />}
+                                            <span>{lt.label}</span>
+                                        </button>
+                                    ))}
                                 </div>
-                            ));
-                        })()}
-                    </div>
-                )}
+                                <button
+                                    type="button"
+                                    className="mw-btn mw-btn-secondary"
+                                    style={{ fontSize: 11 }}
+                                    onClick={() => setActiveRadarTab("VALIDATED")}
+                                >
+                                    Ver curvas 4A
+                                </button>
+                            </div>
 
-                {journalTab === "OPEN" ? (
-                    visibleJournalOpen.length === 0 ? (
-                        <div style={{ padding: "12px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)", fontSize: 12, color: "var(--mw-text-3)" }}>
-                            Nenhuma posição aberta neste filtro. Sinais validados <strong style={{ color: "var(--mw-text-1)", fontWeight: 500 }}>ACTIVE com BOOK OK</strong> entram automaticamente em <strong style={{ color: "var(--mw-text-1)", fontWeight: 500 }}>AUTO</strong>, ou clique em <strong style={{ color: "var(--mw-text-1)", fontWeight: 500 }}>+ {activeMode}</strong> em qualquer card confirmando seu preço executado.
-                        </div>
-                    ) : (
-                        <div style={{ overflowX: "auto" }}>
-                            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
-                                <thead>
-                                    <tr style={{ borderBottom: "1px solid var(--mw-hairline)", color: "var(--mw-text-3)", textAlign: "left" }}>
-                                        <th style={{ padding: "6px 8px", fontWeight: 500 }}>Carteira / Entrada</th>
-                                        <th style={{ padding: "6px 8px", fontWeight: 500 }}>Ativo / Venc.</th>
-                                        <th style={{ padding: "6px 8px", fontWeight: 500 }}>Estratégia</th>
-                                        <th style={{ padding: "6px 8px", fontWeight: 500 }}>Pernas &amp; Book Atual</th>
-                                        <th style={{ padding: "6px 8px", fontWeight: 500 }}>Lote</th>
-                                        <th style={{ padding: "6px 8px", fontWeight: 500 }}>Entrada Congelada</th>
-                                        <th style={{ padding: "6px 8px", fontWeight: 500 }}>Resultado Aberto</th>
-                                        <th style={{ padding: "6px 8px", fontWeight: 500 }}>Status Saída</th>
-                                        <th style={{ padding: "6px 8px", fontWeight: 500, textAlign: "right" }}>Ações</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {visibleJournalOpen.map((pt) => {
-                                        const mtm = computeConservativeMtm(pt, liveQuotes, priceLookup, data);
-                                        const ptMode = pt.mode || "PAPER";
-                                        const bMeta = bookBadgeMeta(mtm.bookStatus);
-                                        const modeStyle =
-                                            ptMode === "AUTO_RADAR"
-                                                ? { label: "AUTO RADAR", color: "#d4a259", bg: "#211d17" }
-                                                : ptMode === "REAL"
-                                                ? { label: "REAL", color: "#4cc38a", bg: "#10231b" }
-                                                : { label: "PAPER", color: "#38bdf8", bg: "rgba(56, 189, 248, 0.12)" };
-
-                                        const refUnit = mtm.liqUnit ?? mtm.midUnit;
-                                        let tpPct = null;
-                                        if (refUnit !== null && pt.tpTargetDebit && pt.tpTargetDebit > pt.netEntry) {
-                                            tpPct = Math.round(((refUnit - pt.netEntry) / (pt.tpTargetDebit - pt.netEntry)) * 100);
-                                        }
-
-                                        let alertBadge = { label: "Em aberto", color: "var(--mw-text-2)", bg: "var(--mw-chrome)", border: "var(--mw-hairline)" };
-                                        if (mtm.liqUnit !== null && pt.tpTargetDebit && mtm.liqUnit >= pt.tpTargetDebit) {
-                                            alertBadge = { label: "BATEU TP", color: "#4cc38a", bg: "#10231b", border: "rgba(76, 195, 138, 0.45)" };
-                                        } else if (mtm.liqUnit !== null && pt.slTargetDebit && mtm.liqUnit <= pt.slTargetDebit) {
-                                            alertBadge = { label: "BATEU STOP -50%", color: "#e5484d", bg: "#261316", border: "rgba(229, 72, 77, 0.45)" };
-                                        } else if (pt.exitDeadlineDate && todayIso >= pt.exitDeadlineDate) {
-                                            alertBadge = { label: "SAIR HOJE (Prazo)", color: "#d4a259", bg: "#211d17", border: "rgba(212, 162, 89, 0.45)" };
-                                        }
-
-                                        const entryTotalBrl = Math.abs(Number(pt.netEntry || 0)) * Number(pt.lot || 0);
-                                        const hasLiveLiq = mtm.pnlLiqBrl !== null && mtm.pnlLiqBrl !== undefined;
-                                        const hasMidEst = mtm.pnlMidBrl !== null && mtm.pnlMidBrl !== undefined;
-                                        const displayPnl = hasLiveLiq ? mtm.pnlLiqBrl : hasMidEst ? mtm.pnlMidBrl : null;
-                                        const displayUnit = hasLiveLiq ? mtm.liqUnit : hasMidEst ? mtm.midUnit : null;
-                                        const displayPct = displayPnl !== null && entryTotalBrl > 0 ? (displayPnl / entryTotalBrl) * 100 : null;
-
-                                        return (
-                                            <tr key={pt.id} style={{ borderBottom: "1px solid var(--mw-hairline)" }}>
-                                                <td style={{ padding: "6px 8px" }}>
-                                                    <span
-                                                        className="mw-mono"
-                                                        style={{
-                                                            fontSize: 10.5,
-                                                            fontWeight: 500,
-                                                            color: modeStyle.color,
-                                                            background: modeStyle.bg,
-                                                            padding: "2px 6px",
-                                                            borderRadius: 4,
-                                                            display: "inline-block",
-                                                        }}
-                                                    >
-                                                        {modeStyle.label}
-                                                    </span>
-                                                    <div className="mw-mono" style={{ fontSize: 10, color: "var(--mw-text-3)", marginTop: 2 }}>
-                                                        {pt.createdAt}
-                                                    </div>
-                                                </td>
-                                                <td className="mw-mono" style={{ padding: "6px 8px", color: "var(--mw-text-1)" }}>
-                                                    {pt.symbol} · {fmtDateBr(pt.expiry).slice(0, 5)}
-                                                    {pt.spotEntry && (
-                                                        <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>Spot R$ {fmtBrl(pt.spotEntry)}</div>
-                                                    )}
-                                                </td>
-                                                <td style={{ padding: "6px 8px", color: "var(--mw-text-1)", fontWeight: 500 }}>
-                                                    {pt.name}
-                                                    {pt.tpTargetDebit && (
-                                                        <div className="mw-mono" style={{ fontSize: 10.5, fontWeight: 400, color: "var(--mw-text-3)" }}>
-                                                            TP R$ {fmtBrl(pt.tpTargetDebit)} · Prazo {fmtDateBr(pt.exitDeadlineDate).slice(0, 5)}
+                            {oppListTab === "ACTIVE" && (
+                                visibleOpportunities.length > 0 ? (
+                                    <div style={{ display: "flex", flexDirection: "column", gap: 8, maxHeight: 680, overflowY: "auto", paddingRight: 2 }}>
+                                        {visibleOpportunities.map((op, idx) => {
+                                            const sizing = calcSuggestedLot(op.debit, currentRiskBudget);
+                                            const cap = checkCapGuardrail(mergedOpenTrades, activeMode, op.symbol, cockpitCfg);
+                                            const copyId = `opp_${op.symbol}_${op.id}_${op.expiry}`;
+                                            const bMeta = bookBadgeMeta(op.book_status || (op.book_executable ? "BOOK_OK" : "SEM_BOOK"));
+                                            const isSimSelected = inlineSimSpec?.item?.simKey === `OP:${op.symbol}:${op.id}:${op.expiry}`;
+                                            return (
+                                                <article
+                                                    key={copyId}
+                                                    style={{
+                                                        padding: "10px 12px",
+                                                        borderRadius: 8,
+                                                        background: isSimSelected ? "rgba(56, 189, 248, 0.08)" : "var(--mw-chrome)",
+                                                        border: `1px solid ${isSimSelected ? "rgba(56, 189, 248, 0.55)" : "var(--mw-hairline)"}`,
+                                                        borderLeft: `3px solid ${isSimSelected ? "#38bdf8" : bMeta.color}`,
+                                                        display: "flex",
+                                                        flexDirection: "column",
+                                                        gap: 7,
+                                                    }}
+                                                >
+                                                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 6 }}>
+                                                        <div>
+                                                            <div className="mw-mono" style={{ fontSize: 12.5, fontWeight: 700, color: "var(--mw-text-1)" }}>
+                                                                #{idx + 1} · {op.symbol}{" "}
+                                                                <span style={{ fontWeight: 400, color: "var(--mw-text-3)" }}>
+                                                                    R$ {fmtBrl(op.spot)} · {fmtDateBr(op.expiry).slice(0, 5)} ({op.bdays} du)
+                                                                </span>
+                                                            </div>
+                                                            <div style={{ fontSize: 12, fontWeight: 600, color: "#7dd3fc", marginTop: 1 }}>
+                                                                {op.short_label}
+                                                            </div>
                                                         </div>
-                                                    )}
-                                                </td>
-                                                <td className="mw-mono" style={{ padding: "6px 8px", color: "var(--mw-text-2)", fontSize: 10.5 }}>
-                                                    {(mtm.mtmLegs || pt.legs || []).map((l, idx) => (
-                                                        <div key={`${l.ticker}_${idx}`} style={{ whiteSpace: "nowrap" }}>
-                                                            {l.action === "BUY" ? "+" : "-"}{l.ticker}:{" "}
-                                                            <span style={{ color: l.quote_status === "LIVE_BOOK" ? "var(--mw-text-1)" : "var(--mw-text-3)" }}>
-                                                                {l.bid > 0 || l.ask > 0
-                                                                    ? `${fmtBrl(l.bid)}×${fmtBrl(l.ask)}${l.bid_qty || l.ask_qty ? ` (${fmtInt(l.bid_qty)}×${fmtInt(l.ask_qty)})` : ""}`
-                                                                    : Number(l.last || l.mid || 0) > 0
-                                                                    ? `R$ ${fmtBrl(l.last || l.mid)} (${legStatusShort(l.quote_status)})`
-                                                                    : legStatusShort(l.quote_status)}
+                                                        <div style={{ display: "flex", gap: 4, flexWrap: "wrap", justifyContent: "flex-end" }}>
+                                                            <span
+                                                                className="mw-mono"
+                                                                style={{
+                                                                    fontSize: 10,
+                                                                    fontWeight: 500,
+                                                                    color: bMeta.color,
+                                                                    background: bMeta.bg,
+                                                                    border: `1px solid ${bMeta.border}`,
+                                                                    padding: "1px 6px",
+                                                                    borderRadius: 4,
+                                                                }}
+                                                            >
+                                                                {bMeta.label}
+                                                            </span>
+                                                            <span
+                                                                className="mw-mono"
+                                                                style={{
+                                                                    fontSize: 10,
+                                                                    color: cap.blocked ? "#e5484d" : "#4cc38a",
+                                                                    background: cap.blocked ? "#261316" : "#10231b",
+                                                                    border: `1px solid ${cap.blocked ? "rgba(229, 72, 77, 0.35)" : "rgba(76, 195, 138, 0.35)"}`,
+                                                                    padding: "1px 6px",
+                                                                    borderRadius: 4,
+                                                                }}
+                                                            >
+                                                                {cap.reason}
                                                             </span>
                                                         </div>
-                                                    ))}
-                                                    <span
-                                                        style={{
-                                                            display: "inline-block",
-                                                            marginTop: 2,
-                                                            fontSize: 9.5,
-                                                            color: bMeta.color,
-                                                            background: bMeta.bg,
-                                                            border: `1px solid ${bMeta.border}`,
-                                                            padding: "1px 5px",
-                                                            borderRadius: 4,
-                                                        }}
-                                                    >
-                                                        {bMeta.label}
-                                                    </span>
-                                                </td>
-                                                <td className="mw-mono" style={{ padding: "6px 8px", color: "var(--mw-text-2)" }}>
-                                                    {fmtInt(pt.lot)}
-                                                </td>
-                                                <td className="mw-mono" style={{ padding: "6px 8px", color: "var(--mw-text-2)" }}>
-                                                    {pt.unit === "CREDIT" ? "Créd." : "Déb."} R$ {fmtBrl(pt.netEntry * pt.lot)}
-                                                    <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>
-                                                        R$ {fmtBrl(pt.netEntry)}/op · {pt.bookStatusEntry}
                                                     </div>
-                                                    {pt.entrySpreadCostUnit > 0 && (
-                                                        <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>
-                                                            Spread ent. R$ {fmtBrl(pt.entrySpreadCostUnit)}/op
-                                                        </div>
-                                                    )}
-                                                </td>
-                                                <td
-                                                    className="mw-mono"
-                                                    style={{
-                                                        padding: "6px 8px",
-                                                        color:
-                                                            displayPnl === null
-                                                                ? "var(--mw-text-3)"
-                                                                : displayPnl >= 0
-                                                                ? "var(--mw-pos)"
-                                                                : "var(--mw-neg)",
-                                                    }}
-                                                >
-                                                    <div style={{ fontSize: 13, fontWeight: 600 }}>
-                                                        {displayPnl === null
-                                                            ? "Sem cotação"
-                                                            : `${displayPnl >= 0 ? "+" : ""}R$ ${fmtBrl(displayPnl)}${
-                                                                  displayPct !== null
-                                                                      ? ` (${displayPct >= 0 ? "+" : ""}${displayPct.toFixed(1).replace(".", ",")}%)`
-                                                                      : ""
-                                                              }`}
+
+                                                    <div className="mw-mono" style={{ fontSize: 11, color: "var(--mw-text-2)", display: "flex", flexDirection: "column", gap: 2 }}>
+                                                        {(op.legs || []).map((l) => (
+                                                            <div key={`${l.ticker}_${l.action}`} style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                                                                <span>
+                                                                    <strong style={{ color: l.action === "BUY" ? "#4cc38a" : "#e5484d" }}>
+                                                                        {l.action === "BUY" ? "+" : "-"}
+                                                                    </strong>{" "}
+                                                                    {l.ticker} ({l.type} {fmtBrl(l.strike)})
+                                                                </span>
+                                                                <span style={{ color: "var(--mw-text-3)" }}>
+                                                                    {l.bid > 0 || l.ask > 0 ? `${fmtBrl(l.bid)} × ${fmtBrl(l.ask)}` : legStatusShort(l.quote_status)}
+                                                                </span>
+                                                            </div>
+                                                        ))}
                                                     </div>
-                                                    {hasLiveLiq ? (
-                                                        <span
-                                                            style={{
-                                                                display: "inline-block",
-                                                                marginTop: 2,
-                                                                fontSize: 9.5,
-                                                                fontWeight: 500,
-                                                                color: "#4cc38a",
-                                                                background: "#10231b",
-                                                                border: "1px solid rgba(76, 195, 138, 0.4)",
-                                                                padding: "1px 5px",
-                                                                borderRadius: 4,
-                                                            }}
-                                                        >
-                                                            Book real (2 pontas)
-                                                        </span>
-                                                    ) : hasMidEst ? (
-                                                        <span
-                                                            style={{
-                                                                display: "inline-block",
-                                                                marginTop: 2,
-                                                                fontSize: 9.5,
-                                                                fontWeight: 500,
-                                                                color: "#d4a259",
-                                                                background: "#211d17",
-                                                                border: "1px solid rgba(212, 162, 89, 0.4)",
-                                                                padding: "1px 5px",
-                                                                borderRadius: 4,
-                                                            }}
-                                                        >
-                                                            {mtm.bookStatus === "EOD_REF" ? "Estimado · pregão fechado" : "Estimado · sem book 2p"}
-                                                        </span>
-                                                    ) : null}
-                                                    {displayUnit !== null && (
-                                                        <div style={{ fontSize: 10.5, fontWeight: 400, color: "var(--mw-text-2)", marginTop: 2 }}>
-                                                            R$ {fmtBrl(pt.netEntry)} → R$ {fmtBrl(displayUnit)}/op
-                                                            {tpPct !== null ? ` · ${tpPct}% do TP` : ""}
-                                                        </div>
-                                                    )}
-                                                    {hasLiveLiq && hasMidEst && (
-                                                        <div style={{ fontSize: 10, fontWeight: 400, color: "var(--mw-text-3)" }}>
-                                                            Ref. Mid {mtm.pnlMidBrl >= 0 ? "+" : ""}R$ {fmtBrl(mtm.pnlMidBrl)}
-                                                        </div>
-                                                    )}
-                                                    {(pt.mfe_liq_brl !== null && pt.mfe_liq_brl !== undefined) && (
-                                                        <div style={{ fontSize: 10, fontWeight: 400, color: "var(--mw-text-3)" }}>
-                                                            MFE {fmtBrl(pt.mfe_liq_brl, 0)} · MAE {fmtBrl(pt.mae_liq_brl, 0)}
-                                                        </div>
-                                                    )}
-                                                </td>
-                                                <td style={{ padding: "6px 8px" }}>
-                                                    <span
+
+                                                    <div
+                                                        className="mw-mono"
                                                         style={{
+                                                            display: "grid",
+                                                            gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+                                                            gap: 6,
+                                                            padding: "6px 8px",
+                                                            borderRadius: 6,
+                                                            background: "var(--mw-bg)",
                                                             fontSize: 10.5,
-                                                            fontWeight: 500,
-                                                            color: alertBadge.color,
-                                                            background: alertBadge.bg,
-                                                            border: `1px solid ${alertBadge.border}`,
-                                                            padding: "2px 7px",
-                                                            borderRadius: 5,
-                                                            whiteSpace: "nowrap",
                                                         }}
                                                     >
-                                                        {alertBadge.label}
-                                                    </span>
-                                                </td>
-                                                <td style={{ padding: "6px 8px", textAlign: "right", whiteSpace: "nowrap" }}>
-                                                    {closingId === pt.id ? (
-                                                        <div style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                                                            <input
-                                                                type="text"
-                                                                value={closeForm.exitDebit}
-                                                                onChange={(e) => setCloseForm((f) => ({ ...f, exitDebit: e.target.value }))}
-                                                                className="mw-mono"
-                                                                title="Preço unitário de saída"
-                                                                style={{
-                                                                    width: 64,
-                                                                    height: 26,
-                                                                    padding: "0 6px",
-                                                                    borderRadius: 5,
-                                                                    border: "1px solid var(--mw-hairline)",
-                                                                    background: "var(--mw-chrome)",
-                                                                    color: "var(--mw-text-1)",
-                                                                    fontSize: 11,
-                                                                }}
-                                                            />
-                                                            <select
-                                                                className="mw-select"
-                                                                value={closeForm.reason}
-                                                                onChange={(e) => setCloseForm((f) => ({ ...f, reason: e.target.value }))}
-                                                                style={{ height: 26, fontSize: 11 }}
-                                                            >
-                                                                <option value="TP 50%">TP 50%</option>
-                                                                <option value="SL -50%">SL -50%</option>
-                                                                <option value="Prazo D-1 / 5du">Prazo</option>
-                                                                <option value="Manual">Manual</option>
-                                                            </select>
-                                                            <button type="button" className="mw-btn mw-btn-secondary" style={{ color: "#4cc38a" }} onClick={() => handleConfirmClose(pt)}>
-                                                                Salvar
-                                                            </button>
-                                                            <button type="button" className="mw-btn mw-btn-secondary" onClick={() => setClosingId(null)}>
-                                                                Cancelar
-                                                            </button>
+                                                        <div>
+                                                            <div style={{ color: "var(--mw-text-3)" }}>Book / Mid</div>
+                                                            <div style={{ color: "var(--mw-accent-ink)", fontWeight: 600 }}>
+                                                                R$ {fmtBrl(op.debit)} / {fmtBrl(op.net_mid ?? op.debit)}
+                                                            </div>
                                                         </div>
-                                                    ) : (
-                                                        <div style={{ display: "inline-flex", gap: 6 }}>
+                                                        <div>
+                                                            <div style={{ color: "var(--mw-text-3)" }}>Lote ({fmtInt(sizing.lot)})</div>
+                                                            <div style={{ color: "var(--mw-text-1)", fontWeight: 600 }}>
+                                                                Risco R$ {fmtBrl(sizing.actualRisk, 0)}
+                                                            </div>
+                                                        </div>
+                                                        <div>
+                                                            <div style={{ color: "var(--mw-text-3)" }}>Alvo / Prazo</div>
+                                                            <div style={{ color: "#4cc38a", fontWeight: 600 }}>
+                                                                TP {fmtBrl(op.tp_target_debit)} · {fmtDateBr(op.exit_deadline_date).slice(0, 5)}
+                                                            </div>
+                                                        </div>
+                                                    </div>
+
+                                                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                                                        <span className="mw-mono" style={{ fontSize: 10.5, color: "var(--mw-text-3)" }}>
+                                                            OOS PF {op.bt_stats?.pf_oos} · WR {op.bt_stats?.wr}%
+                                                        </span>
+                                                        <div style={{ display: "inline-flex", gap: 5, flexWrap: "wrap" }}>
                                                             <button
                                                                 type="button"
                                                                 className="mw-btn mw-btn-secondary"
-                                                                onClick={() => handleStartClose(pt, mtm.liqUnit ?? mtm.midUnit ?? pt.netEntry)}
+                                                                style={
+                                                                    isSimSelected
+                                                                        ? { borderColor: "#38bdf8", color: "#7dd3fc", background: "rgba(56, 189, 248, 0.14)" }
+                                                                        : undefined
+                                                                }
+                                                                onClick={() => handleSimulateOpportunity(op, sizing.lot, false)}
                                                             >
-                                                                Encerrar
+                                                                {isSimSelected ? "No Gráfico" : "Simular"}
                                                             </button>
-                                                            {ptMode !== "AUTO_RADAR" && (
-                                                                <button
-                                                                    type="button"
-                                                                    className="mw-btn mw-btn-secondary"
-                                                                    onClick={() => handleRemovePaper(pt)}
-                                                                >
-                                                                    Excluir
-                                                                </button>
-                                                            )}
+                                                            <button
+                                                                type="button"
+                                                                className="mw-btn mw-btn-secondary"
+                                                                onClick={() => handleCopyOrder(formatOrderTicket(op, op.symbol, op.expiry, sizing), copyId)}
+                                                            >
+                                                                {copiedKey === copyId ? "Copiado" : "Copiar"}
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                className="mw-btn mw-btn-secondary"
+                                                                style={
+                                                                    cap.blocked
+                                                                        ? { opacity: 0.7, borderColor: "rgba(229, 72, 77, 0.35)" }
+                                                                        : { borderColor: "rgba(76, 195, 138, 0.45)", color: "#4cc38a" }
+                                                                }
+                                                                onClick={() =>
+                                                                    handleRegisterPosition(
+                                                                        {
+                                                                            key: op.id,
+                                                                            setupId: op.id,
+                                                                            symbol: op.symbol,
+                                                                            expiry: op.expiry,
+                                                                            bdays: op.bdays,
+                                                                            spotEntry: op.spot,
+                                                                            ivEntry: op.atm_iv,
+                                                                            vrpEntry: op.vrp,
+                                                                            ivRankEntry: op.iv_rank60,
+                                                                            dataSource: op.data_source,
+                                                                            bookStatus: op.book_status,
+                                                                            bookExecutable: op.book_executable,
+                                                                            bookReason: op.book_reason,
+                                                                            netMid: op.net_mid,
+                                                                            spreadCostUnit: op.spread_cost_unit,
+                                                                            name: op.name,
+                                                                            unit: "DEBIT",
+                                                                            net: op.debit,
+                                                                            tpTargetDebit: op.tp_target_debit,
+                                                                            slTargetDebit: op.sl_target_debit,
+                                                                            exitDeadlineDate: op.exit_deadline_date,
+                                                                            exitRule: op.exit_rule,
+                                                                            legs: op.legs,
+                                                                        },
+                                                                        sizing.lot
+                                                                    )
+                                                                }
+                                                            >
+                                                                + {activeMode}
+                                                            </button>
                                                         </div>
-                                                    )}
-                                                </td>
-                                            </tr>
-                                        );
-                                    })}
-                                </tbody>
-                            </table>
-                        </div>
-                    )
-                ) : visibleJournalClosed.length === 0 ? (
-                    <div style={{ padding: "12px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)", fontSize: 12, color: "var(--mw-text-3)" }}>
-                        Nenhuma operação encerrada registrada ainda. Ao clicar em <strong style={{ color: "var(--mw-text-1)", fontWeight: 500 }}>Encerrar</strong> numa posição aberta (ou quando o <strong style={{ color: "var(--mw-text-1)", fontWeight: 500 }}>AUTO RADAR</strong> atinge TP/SL/Prazo), o resultado realizado fica congelado aqui.
-                    </div>
-                ) : (
-                    <div style={{ overflowX: "auto" }}>
-                        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
-                            <thead>
-                                <tr style={{ borderBottom: "1px solid var(--mw-hairline)", color: "var(--mw-text-3)", textAlign: "left" }}>
-                                    <th style={{ padding: "6px 8px", fontWeight: 500 }}>Carteira</th>
-                                    <th style={{ padding: "6px 8px", fontWeight: 500 }}>Entrada → Saída</th>
-                                    <th style={{ padding: "6px 8px", fontWeight: 500 }}>Ativo / Venc.</th>
-                                    <th style={{ padding: "6px 8px", fontWeight: 500 }}>Estratégia</th>
-                                    <th style={{ padding: "6px 8px", fontWeight: 500 }}>Lote</th>
-                                    <th style={{ padding: "6px 8px", fontWeight: 500 }}>Preço Ent. → Saída</th>
-                                    <th style={{ padding: "6px 8px", fontWeight: 500 }}>MFE / MAE</th>
-                                    <th style={{ padding: "6px 8px", fontWeight: 500 }}>PnL Realizado</th>
-                                    <th style={{ padding: "6px 8px", fontWeight: 500 }}>Motivo</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {visibleJournalClosed.map((ct) => {
-                                    const cMode = ct.mode || "PAPER";
-                                    const modeStyle =
-                                        cMode === "AUTO_RADAR"
-                                            ? { label: "AUTO RADAR", color: "#d4a259", bg: "#211d17" }
-                                            : cMode === "REAL"
-                                            ? { label: "REAL", color: "#4cc38a", bg: "#10231b" }
-                                            : { label: "PAPER", color: "#38bdf8", bg: "rgba(56, 189, 248, 0.12)" };
-                                    return (
-                                        <tr key={ct.id} style={{ borderBottom: "1px solid var(--mw-hairline)" }}>
-                                            <td style={{ padding: "6px 8px" }}>
-                                                <span
-                                                    className="mw-mono"
-                                                    style={{
-                                                        fontSize: 10.5,
-                                                        fontWeight: 500,
-                                                        color: modeStyle.color,
-                                                        background: modeStyle.bg,
-                                                        padding: "2px 6px",
-                                                        borderRadius: 4,
-                                                    }}
-                                                >
-                                                    {modeStyle.label}
-                                                </span>
-                                            </td>
-                                            <td className="mw-mono" style={{ padding: "6px 8px", color: "var(--mw-text-3)", fontSize: 10.5 }}>
-                                                <div>{ct.createdAt}</div>
-                                                <div>→ {ct.closedAt}</div>
-                                            </td>
-                                            <td className="mw-mono" style={{ padding: "6px 8px", color: "var(--mw-text-1)" }}>
-                                                {ct.symbol} · {fmtDateBr(ct.expiry).slice(0, 5)}
-                                            </td>
-                                            <td style={{ padding: "6px 8px", color: "var(--mw-text-2)" }}>{ct.name}</td>
-                                            <td className="mw-mono" style={{ padding: "6px 8px", color: "var(--mw-text-2)" }}>{fmtInt(ct.lot)}</td>
-                                            <td className="mw-mono" style={{ padding: "6px 8px", color: "var(--mw-text-2)" }}>
-                                                R$ {fmtBrl(ct.netEntry)} → R$ {fmtBrl(ct.exitDebit)}
-                                            </td>
-                                            <td className="mw-mono" style={{ padding: "6px 8px", color: "var(--mw-text-3)", fontSize: 11 }}>
-                                                {ct.mfe_liq_brl !== null && ct.mfe_liq_brl !== undefined
-                                                    ? `${fmtBrl(ct.mfe_liq_brl, 0)} / ${fmtBrl(ct.mae_liq_brl, 0)}`
-                                                    : "—"}
-                                            </td>
-                                            <td
-                                                className="mw-mono"
-                                                style={{
-                                                    padding: "6px 8px",
-                                                    fontWeight: 600,
-                                                    color: Number(ct.realizedPnl) >= 0 ? "var(--mw-pos)" : "var(--mw-neg)",
-                                                }}
-                                            >
-                                                {Number(ct.realizedPnl) >= 0 ? "+" : ""}R$ {fmtBrl(ct.realizedPnl)}
-                                            </td>
-                                            <td style={{ padding: "6px 8px", color: "var(--mw-text-3)" }}>{ct.exitReason}</td>
-                                        </tr>
-                                    );
-                                })}
-                            </tbody>
-                        </table>
-                    </div>
-                )}
-            </section>
-
-            {/* Seção D: Setups Validados em Backtest 4A (Walk-Forward 2023-2026) */}
-            {data?.validated_setups?.length > 0 && (
-                <section style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-                        <div style={{ borderLeft: "2px solid var(--mw-pos)", paddingLeft: 10 }}>
-                            <h2 style={{ fontSize: 15, fontWeight: 600, color: "var(--mw-text-1)" }}>
-                                Setups Validados em Backtest (4 Anos · Walk-Forward 2023–2026)
-                            </h2>
-                            <span style={{ fontSize: 12, color: "var(--mw-text-3)" }}>
-                                Padrões aprovados em 2023–24, 2025 e 2026 após custos reais · {data.validated_active_count || 0} ativo(s) neste vencimento · risco-alvo R$ {fmtBrl(currentRiskBudget, 0)}
-                            </span>
-                        </div>
-                        {data.asset_tier === "LOW_PX" && (
-                            <span
-                                style={{
-                                    fontSize: 11,
-                                    color: "#d4a259",
-                                    background: "#211d17",
-                                    border: "1px solid rgba(212, 162, 89, 0.35)",
-                                    padding: "4px 9px",
-                                    borderRadius: 6,
-                                }}
-                            >
-                                Spot abaixo de R$ 25: travas sofrem slippage elevado no BT (apenas Trava Alta ITM 15du inclui todos os ativos)
-                            </span>
-                        )}
-                    </div>
-
-                    <div
-                        style={{
-                            display: "grid",
-                            gridTemplateColumns: "repeat(auto-fit, minmax(310px, 1fr))",
-                            gap: 12,
-                        }}
-                    >
-                        {data.validated_setups
-                            .filter((vs) => cockpitCfg.includeStraddle || vs.id !== "BT_LONG_STRADDLE_35DU")
-                            .map((vs) => {
-                                const stMeta =
-                                    vs.status === "ACTIVE"
-                                        ? { label: "Setup Ativo", color: "#4cc38a", bg: "#10231b", border: "rgba(76, 195, 138, 0.45)" }
-                                        : vs.status === "WATCH"
-                                        ? { label: "Aguardando filtro", color: "#d4a259", bg: "#211d17", border: "rgba(212, 162, 89, 0.35)" }
-                                        : { label: "Outro vencimento", color: "var(--mw-text-3)", bg: "var(--mw-chrome)", border: "var(--mw-hairline)" };
-
-                                const sizing = calcSuggestedLot(vs.debit, currentRiskBudget);
-                                const cap = checkCapGuardrail(mergedOpenTrades, activeMode, data.symbol, cockpitCfg);
-                                const copyKey = `vs_${data.symbol}_${vs.id}_${data.expiry}`;
-                                const bMeta = bookBadgeMeta(vs.book_status || (vs.book_executable ? "BOOK_OK" : "SEM_BOOK"));
-
-                                return (
-                                    <article
-                                        key={vs.id}
-                                        className="mw-card"
-                                        style={{
-                                            padding: 14,
-                                            display: "flex",
-                                            flexDirection: "column",
-                                            gap: 10,
-                                            borderColor: stMeta.border,
-                                            borderLeft: `2px solid ${stMeta.color}`,
-                                        }}
-                                    >
-                                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
-                                            <div>
-                                                <div style={{ fontSize: 11, color: "var(--mw-text-3)" }}>
-                                                    #{vs.priority_rank || "—"} · {vs.category} · Janela {vs.dte_window}
-                                                </div>
-                                                <h3 style={{ margin: "2px 0 0", fontSize: 13.5, fontWeight: 600, color: "var(--mw-text-1)" }}>
-                                                    {vs.name}
-                                                </h3>
-                                            </div>
-                                            <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
-                                                {vs.legs?.length > 0 && (
-                                                    <span
-                                                        className="mw-mono"
-                                                        title={vs.book_reason || ""}
-                                                        style={{
-                                                            fontSize: 10,
-                                                            fontWeight: 500,
-                                                            color: bMeta.color,
-                                                            background: bMeta.bg,
-                                                            border: `1px solid ${bMeta.border}`,
-                                                            padding: "2px 6px",
-                                                            borderRadius: 5,
-                                                            whiteSpace: "nowrap",
-                                                        }}
-                                                    >
-                                                        {bMeta.label}
-                                                    </span>
-                                                )}
-                                                <span
-                                                    style={{
-                                                        fontSize: 11,
-                                                        fontWeight: 500,
-                                                        color: stMeta.color,
-                                                        background: stMeta.bg,
-                                                        border: `1px solid ${stMeta.border}`,
-                                                        padding: "2px 8px",
-                                                        borderRadius: 5,
-                                                        whiteSpace: "nowrap",
-                                                    }}
-                                                >
-                                                    {stMeta.label}
-                                                </span>
-                                            </div>
+                                                    </div>
+                                                </article>
+                                            );
+                                        })}
+                                    </div>
+                                ) : (
+                                    <div style={{ padding: "12px", borderRadius: 8, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)", fontSize: 12, color: "var(--mw-text-2)", display: "flex", flexDirection: "column", gap: 8 }}>
+                                        <div>
+                                            {screenerLoading
+                                                ? "Varrendo os vencimentos nos 10 ativos líquidos..."
+                                                : "Nenhum dos 5 setups validados disparou todos os critérios agora."}
                                         </div>
+                                        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                                            {visibleNearOpportunities.length > 0 && (
+                                                <button type="button" className="mw-btn mw-btn-secondary" onClick={() => setOppListTab("NEAR")}>
+                                                    Ver Quase Prontas ({visibleNearOpportunities.length})
+                                                </button>
+                                            )}
+                                            <button type="button" className="mw-btn mw-btn-secondary" onClick={() => setOppListTab("ASSET")}>
+                                                Ver Estratégias de {data?.symbol || symbol}
+                                            </button>
+                                        </div>
+                                    </div>
+                                )
+                            )}
 
-                                        {/* Checklist de critérios */}
-                                        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                                            {vs.criteria.map((cr, idx) => (
+                            {oppListTab === "NEAR" && (
+                                <div style={{ display: "flex", flexDirection: "column", gap: 8, maxHeight: 680, overflowY: "auto" }}>
+                                    {!visibleNearOpportunities.length ? (
+                                        <div style={{ padding: 12, fontSize: 12, color: "var(--mw-text-3)" }}>
+                                            Nenhuma operação a 1 critério do gatilho no momento.
+                                        </div>
+                                    ) : (
+                                        visibleNearOpportunities.map((nop) => {
+                                            const missingCrit = (nop.criteria || []).find((c) => !c.ok);
+                                            return (
                                                 <div
-                                                    key={idx}
+                                                    key={`${nop.symbol}_${nop.id}_${nop.expiry}`}
                                                     style={{
+                                                        padding: "9px 11px",
+                                                        borderRadius: 8,
+                                                        background: "var(--mw-chrome)",
+                                                        border: "1px solid var(--mw-hairline)",
                                                         display: "flex",
                                                         justifyContent: "space-between",
                                                         alignItems: "center",
                                                         gap: 8,
-                                                        fontSize: 11.5,
                                                     }}
                                                 >
-                                                    <span style={{ display: "inline-flex", alignItems: "center", gap: 6, color: cr.ok ? "var(--mw-text-1)" : "var(--mw-text-3)" }}>
-                                                        {cr.ok ? (
-                                                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#4cc38a" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                                                <path d="M20 6 9 17l-5-5" />
-                                                            </svg>
-                                                        ) : (
-                                                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#848da2" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-                                                                <path d="M18 6 6 18M6 6l12 12" />
-                                                            </svg>
+                                                    <div>
+                                                        <div className="mw-mono" style={{ fontSize: 12, fontWeight: 600, color: "var(--mw-text-1)" }}>
+                                                            {nop.symbol} · {nop.short_label}
+                                                        </div>
+                                                        <div className="mw-mono" style={{ fontSize: 10.5, color: "var(--mw-text-3)" }}>
+                                                            {fmtDateBr(nop.expiry).slice(0, 5)} · {nop.bdays} du
+                                                        </div>
+                                                        <div style={{ fontSize: 11, color: "#d4a259", marginTop: 3 }}>
+                                                            Falta: {missingCrit ? `${missingCrit.label} (${missingCrit.actual})` : "—"}
+                                                        </div>
+                                                    </div>
+                                                    <div style={{ display: "flex", gap: 6 }}>
+                                                        {nop.legs?.length > 0 && (
+                                                            <button
+                                                                type="button"
+                                                                className="mw-btn mw-btn-secondary"
+                                                                onClick={() => handleSimulateOpportunity(nop, calcSuggestedLot(nop.debit, currentRiskBudget).lot, false)}
+                                                            >
+                                                                Simular
+                                                            </button>
                                                         )}
-                                                        <span>{cr.label}</span>
-                                                    </span>
-                                                    <span className="mw-mono" style={{ color: cr.ok ? "var(--mw-pos)" : "var(--mw-text-3)", fontWeight: 500 }}>
-                                                        {cr.actual}
-                                                    </span>
-                                                </div>
-                                            ))}
-                                        </div>
-
-                                        {/* Pernas reais ou atalho para vencimento compatível */}
-                                        {vs.status === "OTHER_DTE" && vs.suggested_expiry ? (
-                                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 10px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)", gap: 8 }}>
-                                                <span className="mw-mono" style={{ fontSize: 11.5, color: "var(--mw-text-2)" }}>
-                                                    Compatível em {fmtDateBr(vs.suggested_expiry)} ({vs.suggested_bdays} du)
-                                                </span>
-                                                <button
-                                                    type="button"
-                                                    className="mw-btn mw-btn-secondary"
-                                                    onClick={() => handleSelectExpiry(vs.suggested_expiry)}
-                                                >
-                                                    Abrir venc. {fmtDateBr(vs.suggested_expiry).slice(0, 5)}
-                                                </button>
-                                            </div>
-                                        ) : vs.legs?.length > 0 ? (
-                                            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                                                <div style={{ overflowX: "auto" }}>
-                                                    <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11 }}>
-                                                        <thead>
-                                                            <tr style={{ borderBottom: "1px solid var(--mw-hairline)", color: "var(--mw-text-3)", textAlign: "left" }}>
-                                                                <th style={{ padding: "3px 2px", fontWeight: 500 }}>Perna</th>
-                                                                <th style={{ padding: "3px 2px", fontWeight: 500 }}>Código</th>
-                                                                <th style={{ padding: "3px 2px", fontWeight: 500 }}>Bid × Ask (Qtd)</th>
-                                                                <th style={{ padding: "3px 2px", fontWeight: 500, textAlign: "right" }}>Exec.</th>
-                                                            </tr>
-                                                        </thead>
-                                                        <tbody>
-                                                            {vs.legs.map((leg, lIdx) => (
-                                                                <tr key={lIdx} style={{ borderBottom: "1px solid var(--mw-hairline)" }}>
-                                                                    <td className="mw-mono" style={{ padding: "4px 2px", fontWeight: 600, color: leg.action === "BUY" ? "var(--mw-pos)" : "var(--mw-neg)" }}>
-                                                                        {leg.action === "BUY" ? "COMPRA" : "VENDA"} {leg.type === "CE" ? "C" : "P"} {fmtBrl(leg.strike)}
-                                                                    </td>
-                                                                    <td className="mw-mono" style={{ padding: "4px 2px", color: "var(--mw-text-1)" }}>
-                                                                        {leg.ticker}
-                                                                    </td>
-                                                                    <td className="mw-mono" style={{ padding: "4px 2px", color: "var(--mw-text-2)" }}>
-                                                                        {leg.bid > 0 || leg.ask > 0
-                                                                            ? `${fmtBrl(leg.bid)}×${fmtBrl(leg.ask)}${leg.bid_qty || leg.ask_qty ? ` (${fmtInt(leg.bid_qty)}×${fmtInt(leg.ask_qty)})` : ""}`
-                                                                            : legStatusShort(leg.quote_status)}
-                                                                    </td>
-                                                                    <td className="mw-mono" style={{ padding: "4px 2px", color: "var(--mw-accent-ink)", textAlign: "right" }}>
-                                                                        R$ {fmtBrl(leg.price)}
-                                                                        {leg.spread_pct !== null && leg.spread_pct !== undefined && (
-                                                                            <span style={{ color: "var(--mw-text-3)", marginLeft: 4 }}>({leg.spread_pct}%)</span>
-                                                                        )}
-                                                                    </td>
-                                                                </tr>
-                                                            ))}
-                                                        </tbody>
-                                                    </table>
-                                                </div>
-
-                                                <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 6 }}>
-                                                    <div style={{ padding: "5px 7px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)" }}>
-                                                        <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>Lote Sug. (Risco R$ {fmtBrl(currentRiskBudget, 0)})</div>
-                                                        <div className="mw-mono" style={{ fontSize: 11.5, fontWeight: 600, color: "var(--mw-accent-ink)" }}>
-                                                            {fmtInt(sizing.lot)} · R$ {fmtBrl(sizing.actualRisk, 0)}
-                                                        </div>
-                                                    </div>
-                                                    <div style={{ padding: "5px 7px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)" }}>
-                                                        <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>Alvo Lucro 50% · Prazo</div>
-                                                        <div className="mw-mono" style={{ fontSize: 11.5, fontWeight: 600, color: "var(--mw-pos)" }}>
-                                                            R$ {fmtBrl(vs.tp_target_debit)} · {fmtDateBr(vs.exit_deadline_date).slice(0, 5)}
-                                                        </div>
-                                                    </div>
-                                                    <div style={{ padding: "5px 7px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)" }}>
-                                                        <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>Você paga (Book) · Mid</div>
-                                                        <div className="mw-mono" style={{ fontSize: 11.5, fontWeight: 600, color: bMeta.color }}>
-                                                            R$ {fmtBrl(vs.debit)} · Mid {fmtBrl(vs.net_mid ?? vs.debit)}
-                                                        </div>
-                                                        <div className="mw-mono" style={{ fontSize: 10, color: "var(--mw-text-3)" }}>
-                                                            Spread {vs.spread_cost_unit !== undefined ? `R$ ${fmtBrl(vs.spread_cost_unit)}` : "—"} · Retorno {vs.rr_ratio !== null ? `${fmtBrl(vs.rr_ratio)}x` : "Vol"}
-                                                        </div>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        ) : null}
-
-                                        <div style={{ fontSize: 11, color: "var(--mw-text-2)", padding: "5px 8px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)" }}>
-                                            Saída validada: <strong style={{ fontWeight: 500, color: "var(--mw-text-1)" }}>{vs.exit_rule}</strong>
-                                            {vs.sl_target_debit ? ` (Stop R$ ${fmtBrl(vs.sl_target_debit)}/op)` : ""}
-                                        </div>
-
-                                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, marginTop: "auto", flexWrap: "wrap" }}>
-                                            <span className="mw-mono" style={{ fontSize: 10.5, color: "var(--mw-text-3)" }}>
-                                                4A PF {vs.bt_stats.pf_4y} · OOS {vs.bt_stats.pf_oos} · Stress {vs.bt_stats.pf_stress}
-                                            </span>
-                                            {vs.legs?.length > 0 && (
-                                                <div style={{ display: "inline-flex", gap: 6 }}>
-                                                    <button
-                                                        type="button"
-                                                        className="mw-btn mw-btn-secondary"
-                                                        onClick={() => handleSimulateItem(`VS:${vs.id}`)}
-                                                    >
-                                                        Simular
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        className="mw-btn mw-btn-secondary"
-                                                        onClick={() => handleCopyOrder(formatOrderTicket(vs, data.symbol, data.expiry, sizing), copyKey)}
-                                                    >
-                                                        {copiedKey === copyKey ? "Copiado" : "Copiar Ordem"}
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        className="mw-btn mw-btn-secondary"
-                                                        title={cap.reason}
-                                                        style={cap.blocked ? { opacity: 0.65, borderColor: "rgba(229, 72, 77, 0.35)" } : undefined}
-                                                        onClick={() =>
-                                                            handleRegisterPosition(
-                                                                {
-                                                                    key: vs.id,
-                                                                    setupId: vs.id,
-                                                                    symbol: data.symbol,
-                                                                    expiry: data.expiry,
-                                                                    bdays: data.bdays,
-                                                                    spotEntry: data.spot,
-                                                                    ivEntry: data.atm_iv,
-                                                                    vrpEntry: data.vrp,
-                                                                    ivRankEntry: data.iv_rank60,
-                                                                    dataSource: data.data_source,
-                                                                    bookStatus: vs.book_status,
-                                                                    bookExecutable: vs.book_executable,
-                                                                    bookReason: vs.book_reason,
-                                                                    netMid: vs.net_mid,
-                                                                    spreadCostUnit: vs.spread_cost_unit,
-                                                                    name: vs.name,
-                                                                    unit: "DEBIT",
-                                                                    net: vs.debit,
-                                                                    tpTargetDebit: vs.tp_target_debit,
-                                                                    slTargetDebit: vs.sl_target_debit,
-                                                                    exitDeadlineDate: vs.exit_deadline_date,
-                                                                    exitRule: vs.exit_rule,
-                                                                    legs: vs.legs,
-                                                                },
-                                                                sizing.lot
-                                                            )
-                                                        }
-                                                    >
-                                                        + {activeMode} ({fmtInt(sizing.lot)})
-                                                    </button>
-                                                </div>
-                                            )}
-                                        </div>
-                                    </article>
-                                );
-                            })}
-                    </div>
-                </section>
-            )}
-
-            {/* Saída Principal: Estratégias Ranqueadas */}
-            {data && (
-                <section ref={strategiesSectionRef} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
-                        <div>
-                            <h2 style={{ fontSize: 15, fontWeight: 600, color: "var(--mw-text-1)" }}>
-                                Estratégias para {data.symbol} ({fmtDateBr(data.expiry)} · {data.bdays} du)
-                            </h2>
-                            <span style={{ fontSize: 12, color: "var(--mw-text-3)" }}>
-                                Valores para lote base de {fmtInt(safeLot)} opções
-                                {simpleMode && !showAllStrategies && allFilteredStrategies.length > visibleStrategies.length
-                                    ? ` · exibindo ${visibleStrategies.length} melhores (recomendadas/viáveis)`
-                                    : ` · Selic ${(Number(data.selic_rate || 0.1475) * 100).toFixed(2)}% a.a.`}
-                            </span>
-                        </div>
-
-                        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                            {simpleMode && allFilteredStrategies.length > visibleStrategies.length && (
-                                <button
-                                    type="button"
-                                    className="mw-btn mw-btn-secondary"
-                                    onClick={() => setShowAllStrategies(true)}
-                                >
-                                    Ver todas as {allFilteredStrategies.length} estratégias
-                                </button>
-                            )}
-                            {simpleMode && showAllStrategies && (
-                                <button
-                                    type="button"
-                                    className="mw-btn mw-btn-secondary"
-                                    onClick={() => setShowAllStrategies(false)}
-                                >
-                                    Só recomendadas/viáveis
-                                </button>
-                            )}
-                            <div className="mw-track">
-                                <button
-                                    type="button"
-                                    className="mw-btn"
-                                    data-active={fitFilter === "ALL" ? "true" : "false"}
-                                    onClick={() => setFitFilter("ALL")}
-                                >
-                                    Todas ({data.strategies?.length || 0})
-                                </button>
-                                <button
-                                    type="button"
-                                    className="mw-btn"
-                                    data-active={fitFilter === "ACTIONABLE" ? "true" : "false"}
-                                    onClick={() => setFitFilter("ACTIONABLE")}
-                                >
-                                    Recomendadas e viáveis
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div
-                        style={{
-                            display: "grid",
-                            gridTemplateColumns: "repeat(auto-fit, minmax(360px, 1fr))",
-                            gap: 14,
-                        }}
-                    >
-                        {visibleStrategies.map((st) => {
-                            const fm = FIT_META[st.fit] || FIT_META.viable;
-                            const bMeta = bookBadgeMeta(st.book_status || (st.book_executable ? "BOOK_OK" : "SEM_BOOK"));
-                            const netTotal = st.net * safeLot;
-                            const maxProfitTotal = st.maxProfit !== null && st.maxProfit !== undefined ? st.maxProfit * safeLot : null;
-                            const maxLossTotal = st.maxLoss !== null && st.maxLoss !== undefined ? st.maxLoss * safeLot : null;
-
-                            return (
-                                <article
-                                    key={st.key}
-                                    className="mw-card rb-card"
-                                    style={{
-                                        padding: 14,
-                                        display: "flex",
-                                        flexDirection: "column",
-                                        gap: 10,
-                                        borderColor: st.fit === "recommended" ? fm.border : "var(--mw-hairline)",
-                                        opacity: st.fit === "avoid" ? 0.78 : 1,
-                                    }}
-                                >
-                                    {/* Header */}
-                                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
-                                        <div>
-                                            <div style={{ fontSize: 11, color: "var(--mw-text-3)" }}>
-                                                Estratégia {GROUP_PT[st.group] || st.group}
-                                            </div>
-                                            <h3 style={{ margin: "2px 0 0", fontSize: 14, fontWeight: 600, color: "var(--mw-text-1)" }}>
-                                                {st.name}
-                                            </h3>
-                                        </div>
-                                        <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0, flexWrap: "wrap", justifyContent: "flex-end" }}>
-                                            <span
-                                                className="mw-mono"
-                                                title={st.book_reason || ""}
-                                                style={{
-                                                    fontSize: 10,
-                                                    fontWeight: 500,
-                                                    color: bMeta.color,
-                                                    background: bMeta.bg,
-                                                    border: `1px solid ${bMeta.border}`,
-                                                    padding: "2px 6px",
-                                                    borderRadius: 5,
-                                                }}
-                                            >
-                                                {bMeta.label}
-                                            </span>
-                                            {!st.defined_risk && (
-                                                <span
-                                                    style={{
-                                                        fontSize: 10.5,
-                                                        fontWeight: 500,
-                                                        color: "#e5484d",
-                                                        background: "#261316",
-                                                        border: "1px solid rgba(229, 72, 77, 0.35)",
-                                                        padding: "2px 7px",
-                                                        borderRadius: 5,
-                                                    }}
-                                                >
-                                                    Risco ilimitado
-                                                </span>
-                                            )}
-                                            <span
-                                                style={{
-                                                    fontSize: 11,
-                                                    fontWeight: 500,
-                                                    color: fm.color,
-                                                    background: fm.bg,
-                                                    border: `1px solid ${fm.border}`,
-                                                    padding: "2px 8px",
-                                                    borderRadius: 5,
-                                                }}
-                                            >
-                                                {fm.label}
-                                            </span>
-                                        </div>
-                                    </div>
-
-                                    <div style={{ fontSize: 11.5, color: "var(--mw-text-2)", lineHeight: 1.45 }}>
-                                        <span style={{ color: fm.color, fontWeight: 500 }}>{st.fit_note}.</span> {st.why}
-                                    </div>
-
-                                    {/* Pernas reais da B3 */}
-                                    <div style={{ overflowX: "auto" }}>
-                                        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11.5 }}>
-                                            <thead>
-                                                <tr style={{ borderBottom: "1px solid var(--mw-hairline)", color: "var(--mw-text-3)", textAlign: "left" }}>
-                                                    <th style={{ padding: "5px 4px", fontWeight: 500 }}>Ação</th>
-                                                    <th style={{ padding: "5px 4px", fontWeight: 500 }}>Código B3</th>
-                                                    <th style={{ padding: "5px 4px", fontWeight: 500 }}>Strike</th>
-                                                    <th style={{ padding: "5px 4px", fontWeight: 500 }}>Book (Bid×Ask)</th>
-                                                    <th style={{ padding: "5px 4px", fontWeight: 500 }}>Exec.</th>
-                                                    <th style={{ padding: "5px 4px", fontWeight: 500 }}>IV</th>
-                                                    <th style={{ padding: "5px 4px", fontWeight: 500, textAlign: "right" }}>OI</th>
-                                                </tr>
-                                            </thead>
-                                            <tbody>
-                                                {st.legs.map((leg, i) => (
-                                                    <tr key={i} style={{ borderBottom: "1px solid var(--mw-hairline)" }}>
-                                                        <td
-                                                            className="mw-mono"
-                                                            style={{
-                                                                padding: "5px 4px",
-                                                                fontWeight: 600,
-                                                                color: leg.action === "BUY" ? "var(--mw-pos)" : "var(--mw-neg)",
+                                                        <button
+                                                            type="button"
+                                                            className="mw-btn mw-btn-secondary"
+                                                            onClick={() => {
+                                                                handleSelectSymbol(nop.symbol, nop.expiry);
+                                                                setOppListTab("ASSET");
                                                             }}
                                                         >
-                                                            {leg.action === "BUY" ? "COMPRA" : "VENDA"} {leg.type === "CE" ? "C" : "P"}
-                                                        </td>
-                                                        <td className="mw-mono" style={{ padding: "5px 4px", color: "var(--mw-text-1)" }}>
-                                                            {leg.ticker}{leg.american ? " (A)" : ""}
-                                                        </td>
-                                                        <td className="mw-mono" style={{ padding: "5px 4px", color: "var(--mw-text-1)" }}>
-                                                            R$ {fmtBrl(leg.strike)}
-                                                        </td>
-                                                        <td className="mw-mono" style={{ padding: "5px 4px", color: "var(--mw-text-2)", fontSize: 10.5 }}>
-                                                            {leg.bid > 0 || leg.ask > 0 ? (
-                                                                <div>
-                                                                    {fmtBrl(leg.bid)}×{fmtBrl(leg.ask)}
-                                                                    {(leg.bid_qty > 0 || leg.ask_qty > 0) && (
-                                                                        <span style={{ color: "var(--mw-text-3)" }}> ({fmtInt(leg.bid_qty)}×{fmtInt(leg.ask_qty)})</span>
-                                                                    )}
-                                                                </div>
-                                                            ) : (
-                                                                <span style={{ color: "#d4a259" }}>{legStatusShort(leg.quote_status)}</span>
-                                                            )}
-                                                        </td>
-                                                        <td className="mw-mono" style={{ padding: "5px 4px", color: "var(--mw-accent-ink)" }}>
-                                                            R$ {fmtBrl(leg.price)}
-                                                            {leg.spread_pct !== null && leg.spread_pct !== undefined && (
-                                                                <span style={{ color: "var(--mw-text-3)", fontSize: 10, marginLeft: 3 }}>({leg.spread_pct}%)</span>
-                                                            )}
-                                                        </td>
-                                                        <td className="mw-mono" style={{ padding: "5px 4px", color: "var(--mw-text-2)" }}>
-                                                            {fmtBrl(leg.iv, 1)}%
-                                                        </td>
-                                                        <td className="mw-mono" style={{ padding: "5px 4px", color: "var(--mw-text-3)", textAlign: "right" }}>
-                                                            {fmtInt(leg.oi)}
-                                                        </td>
-                                                    </tr>
-                                                ))}
-                                            </tbody>
-                                        </table>
-                                    </div>
-
-                                    {/* Métricas Financeiras */}
-                                    <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 6 }}>
-                                        <div style={{ padding: "6px 8px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)" }}>
-                                            <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>
-                                                {st.unit === "CREDIT" ? "Você recebe (Book)" : "Você paga (Book)"}
-                                            </div>
-                                            <div className="mw-mono" style={{ fontSize: 11.5, fontWeight: 600, color: st.unit === "CREDIT" ? "var(--mw-pos)" : "var(--mw-accent-ink)" }}>
-                                                R$ {fmtBrl(netTotal)}
-                                            </div>
-                                            <div className="mw-mono" style={{ fontSize: 10, color: "var(--mw-text-3)" }}>
-                                                R$ {fmtBrl(st.net)}/op · Mid {fmtBrl(st.net_mid ?? st.net)}
-                                            </div>
-                                            {st.spread_cost_unit > 0 && (
-                                                <div className="mw-mono" style={{ fontSize: 9.5, color: "var(--mw-text-3)" }}>
-                                                    Spread R$ {fmtBrl(st.spread_cost_unit)}/op
+                                                            Abrir
+                                                        </button>
+                                                    </div>
                                                 </div>
-                                            )}
-                                        </div>
-
-                                        <div style={{ padding: "6px 8px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)" }}>
-                                            <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>Lucro máximo</div>
-                                            <div className="mw-mono" style={{ fontSize: 11.5, fontWeight: 600, color: "var(--mw-pos)" }}>
-                                                {maxProfitTotal !== null ? `R$ ${fmtBrl(maxProfitTotal)}` : st.maxProfitNote || "Ilimitado"}
-                                            </div>
-                                        </div>
-
-                                        <div style={{ padding: "6px 8px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)" }}>
-                                            <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>Risco máximo</div>
-                                            <div className="mw-mono" style={{ fontSize: 11.5, fontWeight: 600, color: "var(--mw-neg)" }}>
-                                                {maxLossTotal !== null ? `R$ ${fmtBrl(maxLossTotal)}` : st.maxLossNote || "Ilimitado"}
-                                            </div>
-                                        </div>
-
-                                        <div
-                                            title="POP = probabilidade estimada de lucro no vencimento; Equilíbrio = preço do ativo onde a operação empata no vencimento."
-                                            style={{ padding: "6px 8px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)" }}
-                                        >
-                                            <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>Chance (POP) / Empate</div>
-                                            <div className="mw-mono" style={{ fontSize: 11.5, fontWeight: 600, color: "var(--mw-text-1)" }}>
-                                                {st.pop !== null && st.pop !== undefined ? `${st.pop}%` : "—"}
-                                            </div>
-                                            <div className="mw-mono" style={{ fontSize: 10, color: "var(--mw-text-3)" }}>
-                                                {(st.breakevens || []).map((b) => `R$ ${fmtBrl(b)}`).join(" / ") || "—"}
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    {/* Payoff Canvas */}
-                                    <StrategyPayoffCanvas strategy={st} spot={data.spot} />
-
-                                    {/* Gregas + Botão Registrar */}
-                                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-                                        <div className="mw-mono" style={{ fontSize: 11, color: "var(--mw-text-3)", display: "flex", gap: 10, flexWrap: "wrap" }}>
-                                            <span title="Delta: sensibilidade do prêmio a cada R$ 1 de variação na ação">Δ {fmtBrl(st.greeks.delta * safeLot, 1)}</span>
-                                            <span title="Gamma: velocidade de mudança do Delta">Γ {fmtBrl(st.greeks.gamma * safeLot, 2)}</span>
-                                            <span
-                                                title="Theta: ganho ou desgaste estimado pelo tempo por dia útil"
-                                                style={{ color: st.greeks.theta >= 0 ? "var(--mw-pos)" : "var(--mw-neg)" }}
-                                            >
-                                                Θ R$ {fmtBrl(st.greeks.theta * safeLot, 2)}/du
-                                            </span>
-                                            <span title="Vega: impacto de +1% na volatilidade implícita">Vega R$ {fmtBrl(st.greeks.vega * safeLot, 2)}</span>
-                                        </div>
-                                        <div style={{ display: "inline-flex", gap: 6, flexWrap: "wrap" }}>
-                                            <button
-                                                type="button"
-                                                className="mw-btn mw-btn-secondary"
-                                                onClick={() => handleSimulateItem(`ST:${st.key}`)}
-                                            >
-                                                Simular
-                                            </button>
-                                            <button
-                                                type="button"
-                                                className="mw-btn mw-btn-secondary"
-                                                onClick={() => handleAddPaperTrade(st)}
-                                            >
-                                                + {activeMode} ({fmtInt(safeLot)})
-                                            </button>
-                                        </div>
-                                    </div>
-
-                                    {st.alerts?.length > 0 && (
-                                        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                                            {st.alerts.map((al, aIdx) => (
-                                                <div
-                                                    key={aIdx}
-                                                    style={{
-                                                        fontSize: 11,
-                                                        color: "#d4a259",
-                                                        background: "#211d17",
-                                                        border: "1px solid rgba(212, 162, 89, 0.28)",
-                                                        padding: "4px 8px",
-                                                        borderRadius: 6,
-                                                    }}
-                                                >
-                                                    {al}
-                                                </div>
-                                            ))}
-                                        </div>
+                                            );
+                                        })
                                     )}
-                                </article>
-                            );
-                        })}
-                    </div>
-                </section>
-            )}
+                                </div>
+                            )}
 
-            {/* Camadas Técnicas Colapsáveis (Simples por padrão recolhido; Pro expandido) */}
-            <section className="mw-card" style={{ padding: "10px 14px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
-                <div>
-                    <div style={{ fontSize: 12.5, fontWeight: 600, color: "var(--mw-text-1)" }}>
-                        Camadas técnicas e grade completa ({data?.symbol || symbol})
-                    </div>
-                    <div style={{ fontSize: 11.5, color: "var(--mw-text-3)" }}>
-                        Tabela dos 10 ativos, diagnóstico de 12 indicadores, mapa de Open Interest e playbook de referência
-                    </div>
-                </div>
-                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                    <button
-                        type="button"
-                        className="mw-btn mw-btn-secondary"
-                        data-active={effectiveFullScreener ? "true" : "false"}
-                        onClick={() => (simpleMode ? setShowFullScreener((v) => !v) : setShowScreener((v) => !v))}
-                    >
-                        {effectiveFullScreener ? "Ocultar tabela 10 ativos" : "Ver tabela completa dos 10 ativos"}
-                    </button>
-                    {simpleMode && (
-                        <button
-                            type="button"
-                            className="mw-btn mw-btn-secondary"
-                            data-active={showTechDetails ? "true" : "false"}
-                            onClick={() => setShowTechDetails((v) => !v)}
-                        >
-                            {showTechDetails ? "Ocultar diagnóstico técnico" : "Ver diagnóstico técnico, OI e Playbook"}
-                        </button>
-                    )}
-                </div>
-            </section>
+                            {oppListTab === "ASSET" && (
+                                <div style={{ display: "flex", flexDirection: "column", gap: 8, maxHeight: 680, overflowY: "auto" }}>
+                                    {visibleStrategies.map((st) => {
+                                        const fMeta = FIT_META[st.fit] || FIT_META.viable;
+                                        const isSelected = inlineSimSpec?.item?.simKey === `ST:${st.key}`;
+                                        return (
+                                            <div
+                                                key={st.key}
+                                                style={{
+                                                    padding: "9px 11px",
+                                                    borderRadius: 8,
+                                                    background: isSelected ? "rgba(56, 189, 248, 0.08)" : "var(--mw-chrome)",
+                                                    border: `1px solid ${isSelected ? "rgba(56, 189, 248, 0.55)" : "var(--mw-hairline)"}`,
+                                                    display: "flex",
+                                                    flexDirection: "column",
+                                                    gap: 6,
+                                                }}
+                                            >
+                                                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                                                    <div style={{ fontSize: 12.5, fontWeight: 600, color: "var(--mw-text-1)" }}>{st.name}</div>
+                                                    <span
+                                                        style={{
+                                                            fontSize: 10,
+                                                            color: fMeta.color,
+                                                            background: fMeta.bg,
+                                                            border: `1px solid ${fMeta.border}`,
+                                                            padding: "1px 6px",
+                                                            borderRadius: 4,
+                                                            whiteSpace: "nowrap",
+                                                        }}
+                                                    >
+                                                        {fMeta.label}
+                                                    </span>
+                                                </div>
+                                                <div className="mw-mono" style={{ fontSize: 10.5, color: "var(--mw-text-3)", display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 6 }}>
+                                                    <span>{(st.legs || []).map((l) => `${l.action === "BUY" ? "+" : "-"}${l.ticker}`).join(" ")}</span>
+                                                    <span style={{ color: "var(--mw-accent-ink)" }}>
+                                                        {st.unit === "CREDIT" ? "Créd." : "Déb."} R$ {fmtBrl(st.net)}/op
+                                                    </span>
+                                                </div>
+                                                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+                                                    <span className="mw-mono" style={{ fontSize: 10.5, color: "var(--mw-text-3)" }}>
+                                                        Lucro: {st.max_profit_brl === null ? "Ilim." : `R$ ${fmtBrl(st.max_profit_brl, 0)}`} · Risco: {st.max_loss_brl === null ? "Ilim." : `R$ ${fmtBrl(st.max_loss_brl, 0)}`}
+                                                    </span>
+                                                    <div style={{ display: "inline-flex", gap: 5 }}>
+                                                        <button
+                                                            type="button"
+                                                            className="mw-btn mw-btn-secondary"
+                                                            style={isSelected ? { borderColor: "#38bdf8", color: "#7dd3fc" } : undefined}
+                                                            onClick={() => handleSimulateItem(`ST:${st.key}`, false)}
+                                                        >
+                                                            {isSelected ? "No Gráfico" : "Simular"}
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            className="mw-btn mw-btn-secondary"
+                                                            onClick={() => handleAddPaperTrade(st)}
+                                                        >
+                                                            + {activeMode}
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            )}
+                        </div>
+
+                        {/* Coluna Direita: Simulador & Gráfico de Payoff Inline */}
+                        <OptionsMontageSimulator
+                            open={true}
+                            embedded={true}
+                            onExpandModal={() => setSimModalOpen(true)}
+                            onOpenChain={() => setChainModalOpen(true)}
+                            optionsList={simOptionsList}
+                            selectedItem={inlineSimSpec?.item || null}
+                            selectedKey={inlineSimSpec?.item?.simKey || ""}
+                            onSelectKey={(k) => {
+                                setSimOverrideCtx(null);
+                                setSimSelectionKey(k);
+                            }}
+                            spot={inlineSimSpec?.ctx?.spot ?? data?.spot ?? 0}
+                            bdays={inlineSimSpec?.ctx?.bdays ?? data?.bdays ?? 15}
+                            atmIv={inlineSimSpec?.ctx?.atmIv ?? data?.atm_iv ?? 30}
+                            selicRate={inlineSimSpec?.ctx?.selicRate ?? data?.selic_rate ?? 0.1475}
+                            symbol={inlineSimSpec?.ctx?.symbol || data?.symbol || symbol}
+                            expiry={inlineSimSpec?.ctx?.expiry || data?.expiry || expiry}
+                            expiryLabel={fmtDateBr(inlineSimSpec?.ctx?.expiry || data?.expiry || "").slice(0, 5)}
+                            isOverride={Boolean(inlineSimSpec?.isOverride)}
+                            defaultLot={inlineSimSpec?.ctx?.defaultLot ?? lot}
+                            activeMode={activeMode}
+                            simpleMode={simpleMode}
+                            onRegisterSimulated={handleRegisterSimulated}
+                        />
+                    </section>
+
+                    {/* Camadas Técnicas Recolhidas por Padrão */}
+                    <section className="mw-card" style={{ padding: "10px 14px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+                        <div>
+                            <div style={{ fontSize: 12.5, fontWeight: 600, color: "var(--mw-text-1)" }}>
+                                Camadas técnicas complementares ({data?.symbol || symbol})
+                            </div>
+                            <div style={{ fontSize: 11.5, color: "var(--mw-text-3)" }}>
+                                Screener completo dos 10 ativos, diagnóstico de 12 indicadores, mapa de Open Interest e Playbook
+                            </div>
+                        </div>
+                        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                            <button
+                                type="button"
+                                className="mw-btn mw-btn-secondary"
+                                data-active={showFullScreener ? "true" : "false"}
+                                onClick={() => setShowFullScreener((v) => !v)}
+                            >
+                                {showFullScreener ? "Ocultar Screener Top 10" : "Screener Top 10"}
+                            </button>
+                            <button
+                                type="button"
+                                className="mw-btn mw-btn-secondary"
+                                data-active={showTechDetails ? "true" : "false"}
+                                onClick={() => setShowTechDetails((v) => !v)}
+                            >
+                                {showTechDetails ? "Ocultar Diagnóstico & OI" : "Diagnóstico, OI & Playbook"}
+                            </button>
+                        </div>
+                    </section>
 
             {/* Screener dos 10 ativos */}
             {effectiveFullScreener && (
@@ -4017,6 +2964,804 @@ export default function OptionsStrategyRadarPanel({
             </section>
                 </>
             )}
+
+                </>
+            )}
+
+            {/* ABA 2: Diário Zero-Repintura (Auto / Real / Paper) */}
+            {activeRadarTab === "JOURNAL" && (
+                <>
+            {/* Seção A: Banca & Teto Operacional (Compacta no modo Simples, completa no Pro ou quando expandida) */}
+            {!effectiveBankrollExpanded ? (
+                <section
+                    className="mw-card"
+                    style={{
+                        padding: "10px 14px",
+                        borderLeft: "2px solid #4cc38a",
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        flexWrap: "wrap",
+                        gap: 10,
+                    }}
+                >
+                    <div className="mw-mono" style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap", fontSize: 12 }}>
+                        <span style={{ color: "var(--mw-text-2)" }}>
+                            Patrimônio ({activeMode}): <strong style={{ fontWeight: 600, color: "var(--mw-text-1)" }}>R$ {fmtBrl(currentEquity)}</strong>
+                        </span>
+                        <span style={{ color: "var(--mw-text-2)" }}>
+                            Risco por operação: <strong style={{ fontWeight: 600, color: "var(--mw-accent-ink)" }}>R$ {fmtBrl(currentRiskBudget, 0)}</strong>
+                        </span>
+                        <span style={{ color: "var(--mw-text-2)" }}>
+                            Slots: <strong style={{ fontWeight: 600, color: openInActiveMode.length >= cockpitCfg.maxTotalSlots ? "var(--mw-neg)" : "var(--mw-pos)" }}>{openInActiveMode.length}/{cockpitCfg.maxTotalSlots}</strong>
+                        </span>
+                        <span style={{ color: "var(--mw-text-2)" }}>
+                            Realizado: <strong style={{ fontWeight: 600, color: realizedModePnl >= 0 ? "var(--mw-pos)" : "var(--mw-neg)" }}>{realizedModePnl >= 0 ? "+" : ""}R$ {fmtBrl(realizedModePnl)}</strong>
+                        </span>
+                    </div>
+
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                        <span
+                            className="mw-mono"
+                            style={{
+                                fontSize: 11,
+                                fontWeight: 500,
+                                color: "#38bdf8",
+                                background: "rgba(56, 189, 248, 0.12)",
+                                border: "1px solid rgba(56, 189, 248, 0.35)",
+                                padding: "3px 8px",
+                                borderRadius: 5,
+                            }}
+                        >
+                            Simulado PAPER + AUTO
+                        </span>
+                        <button type="button" className="mw-btn mw-btn-secondary" onClick={() => setShowBankrollCfg(true)}>
+                            Configurar banca
+                        </button>
+                    </div>
+                </section>
+            ) : (
+                <section className="mw-card" style={{ padding: "14px 16px", borderLeft: "2px solid #4cc38a", display: "flex", flexDirection: "column", gap: 12 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+                        <div>
+                            <h2 style={{ fontSize: 14, fontWeight: 600, color: "var(--mw-text-1)" }}>
+                                Cockpit de Banca &amp; Teto Operacional ({cockpitCfg.maxTotalSlots} posições · máx. {cockpitCfg.maxPerSymbol}/ativo)
+                            </h2>
+                            <span style={{ fontSize: 12, color: "var(--mw-text-3)" }}>
+                                Modelo 4A validado (sem BOVA11 na ATM 5du) · dimensionamento automático em múltiplos de 100 opções
+                            </span>
+                        </div>
+
+                        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                            <span
+                                className="mw-mono"
+                                style={{
+                                    fontSize: 11,
+                                    fontWeight: 500,
+                                    color: "#38bdf8",
+                                    background: "rgba(56, 189, 248, 0.12)",
+                                    border: "1px solid rgba(56, 189, 248, 0.35)",
+                                    padding: "4px 9px",
+                                    borderRadius: 6,
+                                }}
+                            >
+                                Simulado PAPER + AUTO
+                            </span>
+
+                            <button
+                                type="button"
+                                className="mw-btn mw-btn-secondary"
+                                data-active={cockpitCfg.includeStraddle ? "true" : "false"}
+                                onClick={() => setCockpitCfg((c) => ({ ...c, includeStraddle: !c.includeStraddle }))}
+                            >
+                                {cockpitCfg.includeStraddle ? "5 Setups (c/ Straddle)" : "4 Travas (sem Straddle)"}
+                            </button>
+
+                            {simpleMode && (
+                                <button type="button" className="mw-btn mw-btn-secondary" onClick={() => setShowBankrollCfg(false)}>
+                                    Recolher
+                                </button>
+                            )}
+                        </div>
+                    </div>
+
+                    {/* Controles de Banca e Risco + KPIs ao vivo */}
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                            <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--mw-text-2)" }}>
+                                <span>Banca inicial R$</span>
+                                <input
+                                    type="number"
+                                    min={1000}
+                                    step={1000}
+                                    value={cockpitCfg.initialBankroll}
+                                    onChange={(e) =>
+                                        setCockpitCfg((c) => ({
+                                            ...c,
+                                            initialBankroll: Math.max(1000, Number(e.target.value) || 20000),
+                                        }))
+                                    }
+                                    className="mw-mono"
+                                    style={{
+                                        width: 96,
+                                        height: 30,
+                                        padding: "0 8px",
+                                        borderRadius: 6,
+                                        border: "1px solid var(--mw-hairline)",
+                                        background: "var(--mw-chrome)",
+                                        color: "var(--mw-text-1)",
+                                        fontSize: 12,
+                                    }}
+                                />
+                            </label>
+
+                            <div className="mw-track">
+                                <button
+                                    type="button"
+                                    className="mw-btn"
+                                    data-active={cockpitCfg.riskMode === "compound_5pct" ? "true" : "false"}
+                                    onClick={() => setCockpitCfg((c) => ({ ...c, riskMode: "compound_5pct" }))}
+                                >
+                                    Compostos 5% (teto R$ {fmtInt(cockpitCfg.compoundMaxRisk)})
+                                </button>
+                                <button
+                                    type="button"
+                                    className="mw-btn"
+                                    data-active={cockpitCfg.riskMode === "fixed_brl" ? "true" : "false"}
+                                    onClick={() => setCockpitCfg((c) => ({ ...c, riskMode: "fixed_brl" }))}
+                                >
+                                    Risco Fixo (R$)
+                                </button>
+                            </div>
+
+                            {cockpitCfg.riskMode === "fixed_brl" && (
+                                <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--mw-text-2)" }}>
+                                    <span>Risco/op R$</span>
+                                    <input
+                                        type="number"
+                                        min={100}
+                                        step={100}
+                                        value={cockpitCfg.fixedRiskBrl}
+                                        onChange={(e) =>
+                                            setCockpitCfg((c) => ({
+                                                ...c,
+                                                fixedRiskBrl: Math.max(100, Number(e.target.value) || 1000),
+                                            }))
+                                        }
+                                        className="mw-mono"
+                                        style={{
+                                            width: 84,
+                                            height: 30,
+                                            padding: "0 8px",
+                                            borderRadius: 6,
+                                            border: "1px solid var(--mw-hairline)",
+                                            background: "var(--mw-chrome)",
+                                            color: "var(--mw-text-1)",
+                                            fontSize: 12,
+                                        }}
+                                    />
+                                </label>
+                            )}
+                        </div>
+
+                        <div style={{ display: "grid", gridTemplateColumns: "repeat(5, minmax(112px, auto))", gap: 8, flex: "1 1 auto", maxWidth: 680 }}>
+                            <div style={{ padding: "6px 10px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)" }}>
+                                <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>Patrimônio ({activeMode})</div>
+                                <div className="mw-mono" style={{ fontSize: 13, fontWeight: 600, color: "var(--mw-text-1)" }}>
+                                    R$ {fmtBrl(currentEquity)}
+                                </div>
+                            </div>
+                            <div style={{ padding: "6px 10px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)" }}>
+                                <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>Risco/Op Atual</div>
+                                <div className="mw-mono" style={{ fontSize: 13, fontWeight: 600, color: "var(--mw-accent-ink)" }}>
+                                    R$ {fmtBrl(currentRiskBudget, 0)}
+                                </div>
+                            </div>
+                            <div style={{ padding: "6px 10px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)" }}>
+                                <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>Slots Abertos</div>
+                                <div
+                                    className="mw-mono"
+                                    style={{
+                                        fontSize: 13,
+                                        fontWeight: 600,
+                                        color: openInActiveMode.length >= cockpitCfg.maxTotalSlots ? "var(--mw-neg)" : "var(--mw-pos)",
+                                    }}
+                                >
+                                    {openInActiveMode.length} / {cockpitCfg.maxTotalSlots}
+                                </div>
+                            </div>
+                            <div style={{ padding: "6px 10px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)" }}>
+                                <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>Risco Aberto</div>
+                                <div className="mw-mono" style={{ fontSize: 13, fontWeight: 600, color: "var(--mw-text-1)" }}>
+                                    R$ {fmtBrl(openRiskActiveMode, 0)} ({currentEquity > 0 ? Math.round((openRiskActiveMode / currentEquity) * 100) : 0}%)
+                                </div>
+                            </div>
+                            <div style={{ padding: "6px 10px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)" }}>
+                                <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>PnL Realizado</div>
+                                <div
+                                    className="mw-mono"
+                                    style={{
+                                        fontSize: 13,
+                                        fontWeight: 600,
+                                        color: realizedModePnl >= 0 ? "var(--mw-pos)" : "var(--mw-neg)",
+                                    }}
+                                >
+                                    {realizedModePnl >= 0 ? "+" : ""}R$ {fmtBrl(realizedModePnl)}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+            )}
+
+
+            {/* Seção E: Diário Persistente Zero-Repintura & Posições Abertas */}
+            <section ref={journalSectionRef} className="mw-card" style={{ padding: "14px 16px", display: "flex", flexDirection: "column", gap: 10 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+                    <div style={{ borderLeft: "2px solid #38bdf8", paddingLeft: 10 }}>
+                        <h2 style={{ fontSize: 14, fontWeight: 600, color: "var(--mw-text-1)" }}>
+                            Diário Zero-Repintura &amp; Posições Abertas ({mergedOpenTrades.length} abertas · {mergedClosedTrades.length} encerradas)
+                        </h2>
+                        <span style={{ fontSize: 12, color: "var(--mw-text-3)" }}>
+                            Entrada congelada pelo book no servidor · MTM conservador na liquidação (BUY zera no Bid, SELL zera no Ask){quotesTimestamp ? ` · ${quotesTimestamp}` : ""}
+                        </span>
+                    </div>
+
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                        <div className="mw-track">
+                            <button
+                                type="button"
+                                className="mw-btn"
+                                data-active={journalTab === "OPEN" ? "true" : "false"}
+                                onClick={() => setJournalTab("OPEN")}
+                            >
+                                Abertas ({mergedOpenTrades.length})
+                            </button>
+                            <button
+                                type="button"
+                                className="mw-btn"
+                                data-active={journalTab === "CLOSED" ? "true" : "false"}
+                                onClick={() => setJournalTab("CLOSED")}
+                            >
+                                Histórico ({mergedClosedTrades.length})
+                            </button>
+                        </div>
+
+                        <div className="mw-track">
+                            {["ALL", "AUTO_RADAR", "PAPER"].map((flt) => (
+                                <button
+                                    key={flt}
+                                    type="button"
+                                    className="mw-btn mw-mono"
+                                    data-active={journalFilter === flt ? "true" : "false"}
+                                    onClick={() => setJournalFilter(flt)}
+                                >
+                                    {flt === "ALL" ? "Todas" : flt === "AUTO_RADAR" ? "AUTO" : flt}
+                                </button>
+                            ))}
+                        </div>
+
+                        <button
+                            type="button"
+                            className="mw-btn mw-btn-secondary"
+                            onClick={() => {
+                                loadJournal(true);
+                                if (openTickersKey) loadOpenQuotes(openTickersKey);
+                            }}
+                            disabled={journalLoading}
+                        >
+                            {journalLoading ? "Atualizando MTM..." : "Atualizar MTM"}
+                        </button>
+
+                        {mergedClosedTrades.length > 0 && (
+                            <button type="button" className="mw-btn mw-btn-secondary" onClick={handleExportClosedCsv}>
+                                Exportar CSV
+                            </button>
+                        )}
+                    </div>
+                </div>
+
+                {journalNotice && (
+                    <div
+                        className="mw-mono"
+                        style={{
+                            padding: "7px 10px",
+                            borderRadius: 6,
+                            background: "var(--mw-chrome)",
+                            border: "1px solid var(--mw-hairline)",
+                            color: "var(--mw-accent-ink)",
+                            fontSize: 11.5,
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                            gap: 8,
+                        }}
+                    >
+                        <span>{journalNotice}</span>
+                        <button type="button" className="mw-btn mw-btn-secondary" onClick={() => setJournalNotice("")}>
+                            Fechar
+                        </button>
+                    </div>
+                )}
+
+                {(serverJournal?.summary?.[journalFilter] || visibleOpenSummary.count > 0) && (
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(120px, 1fr))", gap: 8 }}>
+                        {(() => {
+                            const sm = serverJournal?.summary?.[journalFilter] || {};
+                            const hasLive = visibleOpenSummary.withBook > 0;
+                            const hasEst = !hasLive && visibleOpenSummary.withMid > 0;
+                            const openVal = hasLive ? visibleOpenSummary.totalLiq : hasEst ? visibleOpenSummary.totalMid : 0;
+                            const openPct = visibleOpenSummary.entryBrl > 0 ? (openVal / visibleOpenSummary.entryBrl) * 100 : null;
+                            const pctStr = openPct !== null ? ` (${openPct >= 0 ? "+" : ""}${openPct.toFixed(1).replace(".", ",")}%)` : "";
+                            const openBoxTitle = hasLive
+                                ? "Resultado Aberto (Book Real)"
+                                : hasEst
+                                ? "Resultado Aberto (Estimado EOD)"
+                                : "Resultado Aberto";
+                            const openBoxVal =
+                                hasLive || hasEst
+                                    ? `${openVal >= 0 ? "+" : ""}R$ ${fmtBrl(openVal)}${pctStr}`
+                                    : "R$ 0,00";
+                            const openBoxCol =
+                                hasLive || hasEst
+                                    ? openVal >= 0
+                                        ? "var(--mw-pos)"
+                                        : "var(--mw-neg)"
+                                    : "var(--mw-text-2)";
+                            const openCountDesc =
+                                visibleOpenSummary.withBook > 0
+                                    ? `${visibleOpenSummary.withBook} c/ book ao vivo`
+                                    : visibleOpenSummary.count > 0
+                                    ? "pregão fechado / EOD"
+                                    : "nenhuma";
+                            return [
+                                ["Posições Abertas", `${visibleOpenSummary.count} (${openCountDesc})`, "var(--mw-text-1)"],
+                                [openBoxTitle, openBoxVal, openBoxCol],
+                                ["PnL Realizado", `${Number(sm.realized_pnl_brl || 0) >= 0 ? "+" : ""}R$ ${fmtBrl(sm.realized_pnl_brl || 0)}`, Number(sm.realized_pnl_brl || 0) >= 0 ? "var(--mw-pos)" : "var(--mw-neg)"],
+                                ["Win Rate", sm.win_rate_pct !== null && sm.win_rate_pct !== undefined ? `${sm.win_rate_pct}% (${sm.wins_count}/${sm.closed_count})` : "—", "var(--mw-accent-ink)"],
+                            ].map(([lbl, val, col]) => (
+                                <div key={lbl} style={{ padding: "6px 10px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)" }}>
+                                    <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>{lbl}</div>
+                                    <div className="mw-mono" style={{ fontSize: 12.5, fontWeight: 600, color: col, marginTop: 2 }}>
+                                        {val}
+                                    </div>
+                                </div>
+                            ));
+                        })()}
+                    </div>
+                )}
+
+                {journalTab === "OPEN" ? (
+                    visibleJournalOpen.length === 0 ? (
+                        <div style={{ padding: "12px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)", fontSize: 12, color: "var(--mw-text-3)" }}>
+                            Nenhuma posição aberta neste filtro. Sinais validados <strong style={{ color: "var(--mw-text-1)", fontWeight: 500 }}>ACTIVE com BOOK OK</strong> entram automaticamente em <strong style={{ color: "var(--mw-text-1)", fontWeight: 500 }}>AUTO</strong>, ou clique em <strong style={{ color: "var(--mw-text-1)", fontWeight: 500 }}>+ {activeMode}</strong> em qualquer card confirmando seu preço executado.
+                        </div>
+                    ) : (
+                        <>
+                            <OpenPositionChartPanel
+                                openTrades={visibleJournalOpen}
+                                selectedTradeId={selectedJournalChartId}
+                                onSelectTradeId={setSelectedJournalChartId}
+                                liveQuotes={liveQuotes}
+                                screenerRows={screener?.rows || []}
+                                currentAnalyzeData={data}
+                                priceLookup={priceLookup}
+                                computeConservativeMtm={computeConservativeMtm}
+                                onOpenInSimulator={handleOpenJournalTradeInSimulator}
+                                onStartClose={handleStartClose}
+                            />
+
+                            <div style={{ overflowX: "auto" }}>
+                            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
+                                <thead>
+                                    <tr style={{ borderBottom: "1px solid var(--mw-hairline)", color: "var(--mw-text-3)", textAlign: "left" }}>
+                                        <th style={{ padding: "6px 8px", fontWeight: 500 }}>Carteira / Entrada</th>
+                                        <th style={{ padding: "6px 8px", fontWeight: 500 }}>Ativo / Venc.</th>
+                                        <th style={{ padding: "6px 8px", fontWeight: 500 }}>Estratégia</th>
+                                        <th style={{ padding: "6px 8px", fontWeight: 500 }}>Pernas &amp; Book Atual</th>
+                                        <th style={{ padding: "6px 8px", fontWeight: 500 }}>Lote</th>
+                                        <th style={{ padding: "6px 8px", fontWeight: 500 }}>Entrada Congelada</th>
+                                        <th style={{ padding: "6px 8px", fontWeight: 500 }}>Resultado Aberto</th>
+                                        <th style={{ padding: "6px 8px", fontWeight: 500 }}>Status Saída</th>
+                                        <th style={{ padding: "6px 8px", fontWeight: 500, textAlign: "right" }}>Ações</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {visibleJournalOpen.map((pt) => {
+                                        const mtm = computeConservativeMtm(pt, liveQuotes, priceLookup, data);
+                                        const ptMode = pt.mode || "PAPER";
+                                        const bMeta = bookBadgeMeta(mtm.bookStatus);
+                                        const modeStyle =
+                                            ptMode === "AUTO_RADAR"
+                                                ? { label: "AUTO RADAR", color: "#d4a259", bg: "#211d17" }
+                                                : ptMode === "REAL"
+                                                ? { label: "REAL", color: "#4cc38a", bg: "#10231b" }
+                                                : { label: "PAPER", color: "#38bdf8", bg: "rgba(56, 189, 248, 0.12)" };
+
+                                        const refUnit = mtm.liqUnit ?? mtm.midUnit;
+                                        let tpPct = null;
+                                        if (refUnit !== null && pt.tpTargetDebit && pt.tpTargetDebit > pt.netEntry) {
+                                            tpPct = Math.round(((refUnit - pt.netEntry) / (pt.tpTargetDebit - pt.netEntry)) * 100);
+                                        }
+
+                                        let alertBadge = { label: "Em aberto", color: "var(--mw-text-2)", bg: "var(--mw-chrome)", border: "var(--mw-hairline)" };
+                                        if (mtm.liqUnit !== null && pt.tpTargetDebit && mtm.liqUnit >= pt.tpTargetDebit) {
+                                            alertBadge = { label: "BATEU TP", color: "#4cc38a", bg: "#10231b", border: "rgba(76, 195, 138, 0.45)" };
+                                        } else if (mtm.liqUnit !== null && pt.slTargetDebit && mtm.liqUnit <= pt.slTargetDebit) {
+                                            alertBadge = { label: "BATEU STOP -50%", color: "#e5484d", bg: "#261316", border: "rgba(229, 72, 77, 0.45)" };
+                                        } else if (pt.exitDeadlineDate && todayIso >= pt.exitDeadlineDate) {
+                                            alertBadge = { label: "SAIR HOJE (Prazo)", color: "#d4a259", bg: "#211d17", border: "rgba(212, 162, 89, 0.45)" };
+                                        }
+
+                                        const entryTotalBrl = Math.abs(Number(pt.netEntry || 0)) * Number(pt.lot || 0);
+                                        const hasLiveLiq = mtm.pnlLiqBrl !== null && mtm.pnlLiqBrl !== undefined;
+                                        const hasMidEst = mtm.pnlMidBrl !== null && mtm.pnlMidBrl !== undefined;
+                                        const displayPnl = hasLiveLiq ? mtm.pnlLiqBrl : hasMidEst ? mtm.pnlMidBrl : null;
+                                        const displayUnit = hasLiveLiq ? mtm.liqUnit : hasMidEst ? mtm.midUnit : null;
+                                        const displayPct = displayPnl !== null && entryTotalBrl > 0 ? (displayPnl / entryTotalBrl) * 100 : null;
+
+                                        const isChartSel = selectedJournalChartId === pt.id;
+                                        return (
+                                            <tr
+                                                key={pt.id}
+                                                style={{
+                                                    borderBottom: "1px solid var(--mw-hairline)",
+                                                    background: isChartSel ? "rgba(56, 189, 248, 0.07)" : undefined,
+                                                }}
+                                            >
+                                                <td style={{ padding: "6px 8px" }}>
+                                                    <span
+                                                        className="mw-mono"
+                                                        style={{
+                                                            fontSize: 10.5,
+                                                            fontWeight: 500,
+                                                            color: modeStyle.color,
+                                                            background: modeStyle.bg,
+                                                            padding: "2px 6px",
+                                                            borderRadius: 4,
+                                                            display: "inline-block",
+                                                        }}
+                                                    >
+                                                        {modeStyle.label}
+                                                    </span>
+                                                    <div className="mw-mono" style={{ fontSize: 10, color: "var(--mw-text-3)", marginTop: 2 }}>
+                                                        {pt.createdAt}
+                                                    </div>
+                                                </td>
+                                                <td className="mw-mono" style={{ padding: "6px 8px", color: "var(--mw-text-1)" }}>
+                                                    {pt.symbol} · {fmtDateBr(pt.expiry).slice(0, 5)}
+                                                    {pt.spotEntry && (
+                                                        <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>Spot R$ {fmtBrl(pt.spotEntry)}</div>
+                                                    )}
+                                                </td>
+                                                <td style={{ padding: "6px 8px", color: "var(--mw-text-1)", fontWeight: 500 }}>
+                                                    {pt.name}
+                                                    {pt.tpTargetDebit && (
+                                                        <div className="mw-mono" style={{ fontSize: 10.5, fontWeight: 400, color: "var(--mw-text-3)" }}>
+                                                            TP R$ {fmtBrl(pt.tpTargetDebit)} · Prazo {fmtDateBr(pt.exitDeadlineDate).slice(0, 5)}
+                                                        </div>
+                                                    )}
+                                                </td>
+                                                <td className="mw-mono" style={{ padding: "6px 8px", color: "var(--mw-text-2)", fontSize: 10.5 }}>
+                                                    {(mtm.mtmLegs || pt.legs || []).map((l, idx) => (
+                                                        <div key={`${l.ticker}_${idx}`} style={{ whiteSpace: "nowrap" }}>
+                                                            {l.action === "BUY" ? "+" : "-"}{l.ticker}:{" "}
+                                                            <span style={{ color: l.quote_status === "LIVE_BOOK" ? "var(--mw-text-1)" : "var(--mw-text-3)" }}>
+                                                                {l.bid > 0 || l.ask > 0
+                                                                    ? `${fmtBrl(l.bid)}×${fmtBrl(l.ask)}${l.bid_qty || l.ask_qty ? ` (${fmtInt(l.bid_qty)}×${fmtInt(l.ask_qty)})` : ""}`
+                                                                    : Number(l.last || l.mid || 0) > 0
+                                                                    ? `R$ ${fmtBrl(l.last || l.mid)} (${legStatusShort(l.quote_status)})`
+                                                                    : legStatusShort(l.quote_status)}
+                                                            </span>
+                                                        </div>
+                                                    ))}
+                                                    <span
+                                                        style={{
+                                                            display: "inline-block",
+                                                            marginTop: 2,
+                                                            fontSize: 9.5,
+                                                            color: bMeta.color,
+                                                            background: bMeta.bg,
+                                                            border: `1px solid ${bMeta.border}`,
+                                                            padding: "1px 5px",
+                                                            borderRadius: 4,
+                                                        }}
+                                                    >
+                                                        {bMeta.label}
+                                                    </span>
+                                                </td>
+                                                <td className="mw-mono" style={{ padding: "6px 8px", color: "var(--mw-text-2)" }}>
+                                                    {fmtInt(pt.lot)}
+                                                </td>
+                                                <td className="mw-mono" style={{ padding: "6px 8px", color: "var(--mw-text-2)" }}>
+                                                    {pt.unit === "CREDIT" ? "Créd." : "Déb."} R$ {fmtBrl(pt.netEntry * pt.lot)}
+                                                    <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>
+                                                        R$ {fmtBrl(pt.netEntry)}/op · {pt.bookStatusEntry}
+                                                    </div>
+                                                    {pt.entrySpreadCostUnit > 0 && (
+                                                        <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>
+                                                            Spread ent. R$ {fmtBrl(pt.entrySpreadCostUnit)}/op
+                                                        </div>
+                                                    )}
+                                                </td>
+                                                <td
+                                                    className="mw-mono"
+                                                    style={{
+                                                        padding: "6px 8px",
+                                                        color:
+                                                            displayPnl === null
+                                                                ? "var(--mw-text-3)"
+                                                                : displayPnl >= 0
+                                                                ? "var(--mw-pos)"
+                                                                : "var(--mw-neg)",
+                                                    }}
+                                                >
+                                                    <div style={{ fontSize: 13, fontWeight: 600 }}>
+                                                        {displayPnl === null
+                                                            ? "Sem cotação"
+                                                            : `${displayPnl >= 0 ? "+" : ""}R$ ${fmtBrl(displayPnl)}${
+                                                                  displayPct !== null
+                                                                      ? ` (${displayPct >= 0 ? "+" : ""}${displayPct.toFixed(1).replace(".", ",")}%)`
+                                                                      : ""
+                                                              }`}
+                                                    </div>
+                                                    {hasLiveLiq ? (
+                                                        <span
+                                                            style={{
+                                                                display: "inline-block",
+                                                                marginTop: 2,
+                                                                fontSize: 9.5,
+                                                                fontWeight: 500,
+                                                                color: "#4cc38a",
+                                                                background: "#10231b",
+                                                                border: "1px solid rgba(76, 195, 138, 0.4)",
+                                                                padding: "1px 5px",
+                                                                borderRadius: 4,
+                                                            }}
+                                                        >
+                                                            Book real (2 pontas)
+                                                        </span>
+                                                    ) : hasMidEst ? (
+                                                        <span
+                                                            style={{
+                                                                display: "inline-block",
+                                                                marginTop: 2,
+                                                                fontSize: 9.5,
+                                                                fontWeight: 500,
+                                                                color: "#d4a259",
+                                                                background: "#211d17",
+                                                                border: "1px solid rgba(212, 162, 89, 0.4)",
+                                                                padding: "1px 5px",
+                                                                borderRadius: 4,
+                                                            }}
+                                                        >
+                                                            {mtm.bookStatus === "EOD_REF" ? "Estimado · pregão fechado" : "Estimado · sem book 2p"}
+                                                        </span>
+                                                    ) : null}
+                                                    {displayUnit !== null && (
+                                                        <div style={{ fontSize: 10.5, fontWeight: 400, color: "var(--mw-text-2)", marginTop: 2 }}>
+                                                            R$ {fmtBrl(pt.netEntry)} → R$ {fmtBrl(displayUnit)}/op
+                                                            {tpPct !== null ? ` · ${tpPct}% do TP` : ""}
+                                                        </div>
+                                                    )}
+                                                    {hasLiveLiq && hasMidEst && (
+                                                        <div style={{ fontSize: 10, fontWeight: 400, color: "var(--mw-text-3)" }}>
+                                                            Ref. Mid {mtm.pnlMidBrl >= 0 ? "+" : ""}R$ {fmtBrl(mtm.pnlMidBrl)}
+                                                        </div>
+                                                    )}
+                                                    {(pt.mfe_liq_brl !== null && pt.mfe_liq_brl !== undefined) && (
+                                                        <div style={{ fontSize: 10, fontWeight: 400, color: "var(--mw-text-3)" }}>
+                                                            MFE {fmtBrl(pt.mfe_liq_brl, 0)} · MAE {fmtBrl(pt.mae_liq_brl, 0)}
+                                                        </div>
+                                                    )}
+                                                </td>
+                                                <td style={{ padding: "6px 8px" }}>
+                                                    <span
+                                                        style={{
+                                                            fontSize: 10.5,
+                                                            fontWeight: 500,
+                                                            color: alertBadge.color,
+                                                            background: alertBadge.bg,
+                                                            border: `1px solid ${alertBadge.border}`,
+                                                            padding: "2px 7px",
+                                                            borderRadius: 5,
+                                                            whiteSpace: "nowrap",
+                                                        }}
+                                                    >
+                                                        {alertBadge.label}
+                                                    </span>
+                                                </td>
+                                                <td style={{ padding: "6px 8px", textAlign: "right", whiteSpace: "nowrap" }}>
+                                                    {closingId === pt.id ? (
+                                                        <div style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                                                            <input
+                                                                type="text"
+                                                                value={closeForm.exitDebit}
+                                                                onChange={(e) => setCloseForm((f) => ({ ...f, exitDebit: e.target.value }))}
+                                                                className="mw-mono"
+                                                                title="Preço unitário de saída"
+                                                                style={{
+                                                                    width: 64,
+                                                                    height: 26,
+                                                                    padding: "0 6px",
+                                                                    borderRadius: 5,
+                                                                    border: "1px solid var(--mw-hairline)",
+                                                                    background: "var(--mw-chrome)",
+                                                                    color: "var(--mw-text-1)",
+                                                                    fontSize: 11,
+                                                                }}
+                                                            />
+                                                            <select
+                                                                className="mw-select"
+                                                                value={closeForm.reason}
+                                                                onChange={(e) => setCloseForm((f) => ({ ...f, reason: e.target.value }))}
+                                                                style={{ height: 26, fontSize: 11 }}
+                                                            >
+                                                                <option value="TP 50%">TP 50%</option>
+                                                                <option value="SL -50%">SL -50%</option>
+                                                                <option value="Prazo D-1 / 5du">Prazo</option>
+                                                                <option value="Manual">Manual</option>
+                                                            </select>
+                                                            <button type="button" className="mw-btn mw-btn-secondary" style={{ color: "#4cc38a" }} onClick={() => handleConfirmClose(pt)}>
+                                                                Salvar
+                                                            </button>
+                                                            <button type="button" className="mw-btn mw-btn-secondary" onClick={() => setClosingId(null)}>
+                                                                Cancelar
+                                                            </button>
+                                                        </div>
+                                                    ) : (
+                                                        <div style={{ display: "inline-flex", gap: 6 }}>
+                                                            <button
+                                                                type="button"
+                                                                className="mw-btn mw-btn-secondary"
+                                                                style={
+                                                                    isChartSel
+                                                                        ? { borderColor: "#38bdf8", color: "#7dd3fc", background: "rgba(56, 189, 248, 0.14)" }
+                                                                        : undefined
+                                                                }
+                                                                onClick={() => {
+                                                                    setSelectedJournalChartId(pt.id);
+                                                                    scrollToSection(journalSectionRef);
+                                                                }}
+                                                            >
+                                                                {isChartSel ? "No Gráfico" : "Gráfico"}
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                className="mw-btn mw-btn-secondary"
+                                                                onClick={() => handleStartClose(pt, mtm.liqUnit ?? mtm.midUnit ?? pt.netEntry)}
+                                                            >
+                                                                Encerrar
+                                                            </button>
+                                                            {ptMode !== "AUTO_RADAR" && (
+                                                                <button
+                                                                    type="button"
+                                                                    className="mw-btn mw-btn-secondary"
+                                                                    onClick={() => handleRemovePaper(pt)}
+                                                                >
+                                                                    Excluir
+                                                                </button>
+                                                            )}
+                                                        </div>
+                                                    )}
+                                                </td>
+                                            </tr>
+                                        );
+                                    })}
+                                </tbody>
+                            </table>
+                            </div>
+                        </>
+                    )
+                ) : visibleJournalClosed.length === 0 ? (
+                    <div style={{ padding: "12px", borderRadius: 6, background: "var(--mw-chrome)", border: "1px solid var(--mw-hairline)", fontSize: 12, color: "var(--mw-text-3)" }}>
+                        Nenhuma operação encerrada registrada ainda. Ao clicar em <strong style={{ color: "var(--mw-text-1)", fontWeight: 500 }}>Encerrar</strong> numa posição aberta (ou quando o <strong style={{ color: "var(--mw-text-1)", fontWeight: 500 }}>AUTO RADAR</strong> atinge TP/SL/Prazo), o resultado realizado fica congelado aqui.
+                    </div>
+                ) : (
+                    <div style={{ overflowX: "auto" }}>
+                        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
+                            <thead>
+                                <tr style={{ borderBottom: "1px solid var(--mw-hairline)", color: "var(--mw-text-3)", textAlign: "left" }}>
+                                    <th style={{ padding: "6px 8px", fontWeight: 500 }}>Carteira</th>
+                                    <th style={{ padding: "6px 8px", fontWeight: 500 }}>Entrada → Saída</th>
+                                    <th style={{ padding: "6px 8px", fontWeight: 500 }}>Ativo / Venc.</th>
+                                    <th style={{ padding: "6px 8px", fontWeight: 500 }}>Estratégia</th>
+                                    <th style={{ padding: "6px 8px", fontWeight: 500 }}>Lote</th>
+                                    <th style={{ padding: "6px 8px", fontWeight: 500 }}>Preço Ent. → Saída</th>
+                                    <th style={{ padding: "6px 8px", fontWeight: 500 }}>MFE / MAE</th>
+                                    <th style={{ padding: "6px 8px", fontWeight: 500 }}>PnL Realizado</th>
+                                    <th style={{ padding: "6px 8px", fontWeight: 500 }}>Motivo</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {visibleJournalClosed.map((ct) => {
+                                    const cMode = ct.mode || "PAPER";
+                                    const modeStyle =
+                                        cMode === "AUTO_RADAR"
+                                            ? { label: "AUTO RADAR", color: "#d4a259", bg: "#211d17" }
+                                            : cMode === "REAL"
+                                            ? { label: "REAL", color: "#4cc38a", bg: "#10231b" }
+                                            : { label: "PAPER", color: "#38bdf8", bg: "rgba(56, 189, 248, 0.12)" };
+                                    return (
+                                        <tr key={ct.id} style={{ borderBottom: "1px solid var(--mw-hairline)" }}>
+                                            <td style={{ padding: "6px 8px" }}>
+                                                <span
+                                                    className="mw-mono"
+                                                    style={{
+                                                        fontSize: 10.5,
+                                                        fontWeight: 500,
+                                                        color: modeStyle.color,
+                                                        background: modeStyle.bg,
+                                                        padding: "2px 6px",
+                                                        borderRadius: 4,
+                                                    }}
+                                                >
+                                                    {modeStyle.label}
+                                                </span>
+                                            </td>
+                                            <td className="mw-mono" style={{ padding: "6px 8px", color: "var(--mw-text-3)", fontSize: 10.5 }}>
+                                                <div>{ct.createdAt}</div>
+                                                <div>→ {ct.closedAt}</div>
+                                            </td>
+                                            <td className="mw-mono" style={{ padding: "6px 8px", color: "var(--mw-text-1)" }}>
+                                                {ct.symbol} · {fmtDateBr(ct.expiry).slice(0, 5)}
+                                            </td>
+                                            <td style={{ padding: "6px 8px", color: "var(--mw-text-2)" }}>{ct.name}</td>
+                                            <td className="mw-mono" style={{ padding: "6px 8px", color: "var(--mw-text-2)" }}>{fmtInt(ct.lot)}</td>
+                                            <td className="mw-mono" style={{ padding: "6px 8px", color: "var(--mw-text-2)" }}>
+                                                R$ {fmtBrl(ct.netEntry)} → R$ {fmtBrl(ct.exitDebit)}
+                                            </td>
+                                            <td className="mw-mono" style={{ padding: "6px 8px", color: "var(--mw-text-3)", fontSize: 11 }}>
+                                                {ct.mfe_liq_brl !== null && ct.mfe_liq_brl !== undefined
+                                                    ? `${fmtBrl(ct.mfe_liq_brl, 0)} / ${fmtBrl(ct.mae_liq_brl, 0)}`
+                                                    : "—"}
+                                            </td>
+                                            <td
+                                                className="mw-mono"
+                                                style={{
+                                                    padding: "6px 8px",
+                                                    fontWeight: 600,
+                                                    color: Number(ct.realizedPnl) >= 0 ? "var(--mw-pos)" : "var(--mw-neg)",
+                                                }}
+                                            >
+                                                {Number(ct.realizedPnl) >= 0 ? "+" : ""}R$ {fmtBrl(ct.realizedPnl)}
+                                            </td>
+                                            <td style={{ padding: "6px 8px", color: "var(--mw-text-3)" }}>{ct.exitReason}</td>
+                                        </tr>
+                                    );
+                                })}
+                            </tbody>
+                        </table>
+                    </div>
+                )}
+            </section>
+
+
+                </>
+            )}
+
+            {/* ABA 3: Setups Validados & Curvas de Capital */}
+            {activeRadarTab === "VALIDATED" && (
+                <OptionsValidatedPortfolioTab
+                    apiBase={apiBase}
+                    authFetch={authFetch}
+                    data={data}
+                    cockpitCfg={cockpitCfg}
+                    mergedOpenTrades={mergedOpenTrades}
+                    activeMode={activeMode}
+                    currentRiskBudget={currentRiskBudget}
+                    onSelectExpiry={handleSelectExpiry}
+                    onSimulateSetup={(simKey) => handleSimulateItem(simKey, false)}
+                    onRegisterSetup={handleRegisterPosition}
+                    onCopyOrder={handleCopyOrder}
+                    copiedKey={copiedKey}
+                    onOpenChain={() => setChainModalOpen(true)}
+                    calcSuggestedLot={calcSuggestedLot}
+                    checkCapGuardrail={checkCapGuardrail}
+                    formatOrderTicket={formatOrderTicket}
+                />
+            )}
+
             {/* Modal de Confirmação & Preço Real de Execução no Book */}
             {registerDraft && (
                 <div
@@ -4117,17 +3862,26 @@ export default function OptionsStrategyRadarPanel({
                         </div>
 
                         <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 10 }}>
-                            <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11.5, color: "var(--mw-text-2)" }}>
+                            <div style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11.5, color: "var(--mw-text-2)" }}>
                                 <span>Carteira</span>
-                                <select
-                                    className="mw-select"
-                                    value={registerDraft.mode}
-                                    onChange={(e) => setRegisterDraft((d) => ({ ...d, mode: e.target.value }))}
+                                <div
+                                    className="mw-mono"
+                                    style={{
+                                        height: 30,
+                                        padding: "0 10px",
+                                        borderRadius: 6,
+                                        border: "1px solid rgba(56, 189, 248, 0.35)",
+                                        background: "rgba(56, 189, 248, 0.1)",
+                                        color: "#7dd3fc",
+                                        fontSize: 12,
+                                        fontWeight: 600,
+                                        display: "flex",
+                                        alignItems: "center",
+                                    }}
                                 >
-                                    <option value="REAL">REAL</option>
-                                    <option value="PAPER">PAPER</option>
-                                </select>
-                            </label>
+                                    PAPER (Simulado)
+                                </div>
+                            </div>
                             <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11.5, color: "var(--mw-text-2)" }}>
                                 <span>Lote (opções)</span>
                                 <input
@@ -4201,7 +3955,7 @@ export default function OptionsStrategyRadarPanel({
                                     style={{ color: "#4cc38a", borderColor: "rgba(76, 195, 138, 0.45)" }}
                                     onClick={handleConfirmRegister}
                                 >
-                                    Congelar no Diário ({registerDraft.mode})
+                                    Congelar no Diário (PAPER)
                                 </button>
                             </div>
                         </div>
@@ -4209,26 +3963,47 @@ export default function OptionsStrategyRadarPanel({
                 </div>
             )}
 
-            {/* Pop-up Modal: Simulador de Montagem & Métricas (OpLab) */}
+
+            {/* Modal: Grade de Opções B3 */}
+            <OptionsChainModal
+                open={chainModalOpen}
+                onClose={() => setChainModalOpen(false)}
+                data={data}
+                symbol={data?.symbol || symbol}
+                expiry={data?.expiry || expiry}
+                loading={loading}
+                onSelectExpiry={handleSelectExpiry}
+                onSelectSymbol={handleSelectSymbol}
+                onSimulateCustom={handleSimulateFromChain}
+                onRegisterCustom={handleRegisterFromChain}
+                defaultLot={lot}
+            />
+
+            {/* Pop-up Modal Fullscreen: Simulador de Montagem & Métricas */}
             <OptionsMontageSimulator
-                open={simModalOpen && Boolean(simOverrideCtx?.item || selectedSimItem)}
-                onClose={() => {
+                open={simModalOpen && Boolean(inlineSimSpec?.item)}
+                embedded={false}
+                onClose={() => setSimModalOpen(false)}
+                onOpenChain={() => {
                     setSimModalOpen(false);
-                    setSimOverrideCtx(null);
+                    setChainModalOpen(true);
                 }}
                 optionsList={simOptionsList}
-                selectedItem={simOverrideCtx?.item || selectedSimItem}
-                selectedKey={simOverrideCtx?.item?.simKey || selectedSimItem?.simKey || ""}
-                onSelectKey={setSimSelectionKey}
-                spot={simOverrideCtx?.spot ?? data?.spot ?? 0}
-                bdays={simOverrideCtx?.bdays ?? data?.bdays ?? 15}
-                atmIv={simOverrideCtx?.atmIv ?? data?.atm_iv ?? 30}
-                selicRate={simOverrideCtx?.selicRate ?? data?.selic_rate ?? 0.1475}
-                symbol={simOverrideCtx?.symbol || data?.symbol || symbol}
-                expiry={simOverrideCtx?.expiry || data?.expiry || expiry}
-                expiryLabel={fmtDateBr(simOverrideCtx?.expiry || data?.expiry || "").slice(0, 5)}
-                isOverride={Boolean(simOverrideCtx)}
-                defaultLot={simOverrideCtx?.defaultLot ?? lot}
+                selectedItem={inlineSimSpec?.item || null}
+                selectedKey={inlineSimSpec?.item?.simKey || ""}
+                onSelectKey={(k) => {
+                    setSimOverrideCtx(null);
+                    setSimSelectionKey(k);
+                }}
+                spot={inlineSimSpec?.ctx?.spot ?? data?.spot ?? 0}
+                bdays={inlineSimSpec?.ctx?.bdays ?? data?.bdays ?? 15}
+                atmIv={inlineSimSpec?.ctx?.atmIv ?? data?.atm_iv ?? 30}
+                selicRate={inlineSimSpec?.ctx?.selicRate ?? data?.selic_rate ?? 0.1475}
+                symbol={inlineSimSpec?.ctx?.symbol || data?.symbol || symbol}
+                expiry={inlineSimSpec?.ctx?.expiry || data?.expiry || expiry}
+                expiryLabel={fmtDateBr(inlineSimSpec?.ctx?.expiry || data?.expiry || "").slice(0, 5)}
+                isOverride={Boolean(inlineSimSpec?.isOverride)}
+                defaultLot={inlineSimSpec?.ctx?.defaultLot ?? lot}
                 activeMode={activeMode}
                 simpleMode={simpleMode}
                 onRegisterSimulated={handleRegisterSimulated}

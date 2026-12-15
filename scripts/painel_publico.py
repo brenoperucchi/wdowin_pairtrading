@@ -42,6 +42,7 @@ GET_OK_5178 = {
     "/api/options-strategy-radar/quotes",
     "/api/options-strategy-radar/win-context",
     "/api/options-strategy-radar/journal",
+    "/api/options-strategy-radar/equity-curves",
 }
 GET_OK_5176 = GET_OK_5178 | {
     "/api/v2/regime",
@@ -61,12 +62,14 @@ TTL = {
     "/api/options-strategy-radar/quotes": 15.0,
     "/api/options-strategy-radar/win-context": 120.0,
     "/api/options-strategy-radar/journal": 15.0,
+    "/api/options-strategy-radar/equity-curves": 300.0,
 }   # demais: 3 s (etapa1 full no modo 5176: 15 s)
 MAX_STALE = {
     "/api/eod-walls-audit": 3600.0,
     "/api/options-strategy-radar/analyze": 3600.0,
     "/api/options-strategy-radar/screener": 3600.0,
     "/api/options-strategy-radar/win-context": 3600.0,
+    "/api/options-strategy-radar/equity-curves": 86400.0,
 }
 DEFAULT_MAX_STALE = 600.0
 _cache, _locks, _refreshing, _glock = {}, {}, set(), threading.Lock()
@@ -151,6 +154,7 @@ def _safe_query(path: str, query: str) -> str:
         "/api/options-strategy-radar/screener",
         "/api/options-strategy-radar/win-context",
         "/api/options-strategy-radar/journal",
+        "/api/options-strategy-radar/equity-curves",
     ):
         return ""
     if path == "/api/options-strategy-radar/quotes":

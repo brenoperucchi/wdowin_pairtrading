@@ -355,14 +355,13 @@ class B3OptionsJournal:
         return {"added": len(added_ids), "added_ids": added_ids, "skipped_no_book": skipped}
 
     def register_position(self, payload: dict, now_brt: Optional[datetime] = None) -> dict:
-        """Registra manualmente uma operação REAL ou PAPER com snapshot congelado de entrada."""
+        """Registra manualmente uma operação PAPER (simulada) com snapshot congelado de entrada."""
         dt_now = now_brt or datetime.now(BRT)
         today_iso = dt_now.date().isoformat()
         created_ts = dt_now.strftime("%d/%m/%Y %H:%M:%S BRT")
 
-        mode = str(payload.get("mode") or "PAPER").upper()
-        if mode not in ("REAL", "PAPER"):
-            mode = "PAPER"
+        # O Radar de Opções opera exclusivamente em PAPER (simulado) + AUTO_RADAR (automático).
+        mode = "PAPER"
 
         symbol = str(payload.get("symbol") or "").strip().upper()
         expiry = str(payload.get("expiry") or "").strip()

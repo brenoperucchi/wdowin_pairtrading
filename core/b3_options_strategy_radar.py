@@ -77,6 +77,7 @@ QUOTES_CACHE_PATH = os.path.join(DATA_DIR, "b3_options_quotes_cache.json")
 TRADE_INFO_CACHE_PATH = os.path.join(DATA_DIR, "b3_trade_info_cache.json")
 IV_HISTORY_PATH = os.path.join(DATA_DIR, "b3_iv_history_60d.json")
 BOVA_SKEW_HISTORY_PATH = os.path.join(DATA_DIR, "b3_bova_skew_history_60d.json")
+EQUITY_CURVES_PATH = os.path.join(DATA_DIR, "reports", "b3_options_validated_equity_curves.json")
 
 DEFAULT_SYMBOLS = [
     "PETR4",
@@ -463,6 +464,7 @@ class B3OptionsStrategyRadar:
         self._screener_cache: tuple[float, dict] | None = None
         self._quotes_cache: dict[str, tuple[float, dict]] = {}
         self._win_ctx_cache: tuple[float, dict] | None = None
+        self._equity_curves_cache: tuple[float, dict] | None = None
         self._disk_lock = threading.Lock()
 
     # ── Open Interest B3 (gex/data/Posi*.csv) ────────────────────────────────
@@ -2330,6 +2332,62 @@ class B3OptionsStrategyRadar:
         )
         validated_active_count = sum(1 for vs in validated_setups if vs["status"] == "ACTIVE")
 
+        def _chain_leg(side_dict: dict, strike_val: float, typ: str) -> dict | None:
+            tk = str((side_dict or {}).get("ticker") or "").strip().upper()
+            if not tk:
+                return None
+            iv = float(side_dict.get("impliedVolatility") or atm_iv or rv20 or 30.0)
+            g = bs_greeks(s, strike_val, t_years, iv, typ)
+            atm_band = max(step * 0.6, s * 0.012)
+            if abs(strike_val - s) <= atm_band:
+                moneyness = "ATM"
+            elif (typ == "CE" and strike_val < s) or (typ == "PE" and strike_val > s):
+                moneyness = "ITM"
+            else:
+                moneyness = "OTM"
+            bid_v = round(float(side_dict.get("buyPrice1") or 0.0), 2)
+            ask_v = round(float(side_dict.get("sellPrice1") or 0.0), 2)
+            last_v = round(float(side_dict.get("lastPrice") or 0.0), 2)
+            mid_v = _mid(side_dict)
+            return {
+                "ticker": tk,
+                "moneyness": moneyness,
+                "last": last_v,
+                "chg_pct": round(float(side_dict.get("PChange") or 0.0), 2),
+                "bid": bid_v,
+                "ask": ask_v,
+                "mid": mid_v,
+                "spread_pct": side_dict.get("spread_pct"),
+                "iv": round(iv, 2),
+                "theo": round(float(g["bs_price"]), 2),
+                "delta": round(float(g["delta"]), 3),
+                "gamma": round(float(g["gamma"]), 4),
+                "theta": round(float(g["theta"]), 4),
+                "vega": round(float(g["vega"]), 4),
+                "oi": int(round(float(side_dict.get("openInterest") or 0.0))),
+                "oi_chg": int(round(float(side_dict.get("changeinOpenInterest") or 0.0))),
+                "volume": int(side_dict.get("volume") or 0),
+                "quote_status": side_dict.get("quote_status") or "NONE",
+                "american": bool(side_dict.get("american", False)),
+            }
+
+        anchor_strikes = {k for k in (atm, sup, res, sup2, res2) if k is not None}
+        band_strikes = [k for k in strikes if abs(k - s) / max(s, 1e-6) <= 0.22]
+        if len(band_strikes) < 12:
+            band_strikes = sorted(strikes, key=lambda k: abs(k - s))[:26]
+        chain_strikes = sorted(set(band_strikes) | anchor_strikes)
+        option_chain = [
+            {
+                "strike": round(float(k), 2),
+                "is_atm": k == atm,
+                "is_put_wall": k == sup,
+                "is_call_wall": k == res,
+                "ce": _chain_leg(grid[k]["ce"], float(k), "CE"),
+                "pe": _chain_leg(grid[k]["pe"], float(k), "PE"),
+            }
+            for k in chain_strikes
+        ]
+
         return {
             "ok": True,
             "symbol": symbol,
@@ -2379,6 +2437,7 @@ class B3OptionsStrategyRadar:
             "step": round(step, 2),
             "strategies": strats,
             "oi_view": oi_view,
+            "option_chain": option_chain,
             "errors": errs,
             "all_prices": [[round(k, 2), _mid(grid[k]["ce"]), _mid(grid[k]["pe"])] for k in strikes],
         }
@@ -3263,6 +3322,25 @@ class B3OptionsStrategyRadar:
         if not force_fallback:
             with self._lock:
                 self._win_ctx_cache = (time.time(), payload)
+        return payload
+
+    def get_validated_equity_curves(self) -> dict:
+        """Retorna séries diárias de capital (2023–2026) dos 5 setups validados e do portfólio Cap-6."""
+        if not os.path.isfile(EQUITY_CURVES_PATH):
+            return {"ok": False, "error": "Arquivo de curvas de capital ainda não foi gerado."}
+        try:
+            mtime = os.path.getmtime(EQUITY_CURVES_PATH)
+        except OSError:
+            mtime = 0.0
+        with self._lock:
+            if self._equity_curves_cache and self._equity_curves_cache[0] == mtime:
+                return self._equity_curves_cache[1]
+        data = _read_json(EQUITY_CURVES_PATH)
+        if not isinstance(data, dict) or not data.get("strategies"):
+            return {"ok": False, "error": "Falha ao carregar curvas de capital validadas."}
+        payload = {"ok": True, **data}
+        with self._lock:
+            self._equity_curves_cache = (mtime, payload)
         return payload
 
 
