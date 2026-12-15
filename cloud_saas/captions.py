@@ -242,7 +242,7 @@ def call_gateway(cfg: GatewayConfig, key: str, original: str, asset: str, feedba
         if status in (401, 403):
             raise BridgeError(502, "GATEWAY_AUTH", f"gateway recusou a chave ({status})") from exc
         if status == 429:
-            raise BridgeError(429, "GATEWAY_BUSY", "o Strata está ocupado; tente em instantes") from exc
+            raise BridgeError(429, "GATEWAY_BUSY", "a IA está ocupada; tente em instantes") from exc
         raise BridgeError(502, "GATEWAY_ERROR", f"gateway respondeu {status}") from exc
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         raise BridgeError(502, "GATEWAY_DOWN", "gateway fora do ar ou sem resposta") from exc

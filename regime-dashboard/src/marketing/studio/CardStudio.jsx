@@ -59,10 +59,10 @@ const T = {
     creating: "Gerando o PNG…",
     generate: "Gerar versão",
     waiting: "Aguardando a outra versão terminar…",
-    waitHint: "O Strata atende um pedido por vez. Clique em Gerar quando a outra terminar.",
+    waitHint: "A IA atende um pedido por vez. Clique em Gerar quando a outra terminar.",
     loadingHint: "Em geral leva 1 a 3 segundos.",
     regenerate: "Gerar de novo",
-    suggesting: "Pedindo ao Strata…",
+    suggesting: "Pedindo à IA…",
     useThis: "Usar esta legenda",
     inUse: "Em uso no rascunho",
     tabsLabel: "Versões da legenda",
@@ -458,7 +458,7 @@ function CardPanel({ asset, etapa1, prefs, onSave, disabled, posts, appState, ru
     const setToneText = (tone, text) => setTones((prev) => ({ ...prev, [tone]: { ...prev[tone], text } }));
     const anyLoading = Object.values(tones).some((t) => t?.state === "loading");
 
-    // Abrir uma aba de tom gera a versão uma única vez (e só se o Strata estiver livre).
+    // Abrir uma aba de tom gera a versão uma única vez (e só se a IA estiver livre).
     const openTab = (id) => {
         setTab(id);
         if (id !== "original" && valid && !tones[id] && !anyLoading) generateTone(id);
