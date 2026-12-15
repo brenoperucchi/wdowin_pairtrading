@@ -23,5 +23,5 @@ export const ADMIN_SCREENS = {
     payments: AdminPayments,
     plans: AdminPlans,
     paymentsAsaas: AdminAsaas,
-    settingsInstagram: AdminInstagramSettings,
+    marketingSettings: AdminInstagramSettings,
 };

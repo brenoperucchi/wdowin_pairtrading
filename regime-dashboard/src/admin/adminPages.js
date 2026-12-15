@@ -15,14 +15,14 @@ export const ADMIN_PAGES = [
     { key: "charts", label: "Gráficos", route: "charts" },
     { key: "users", label: "Logins", route: "adminUsers" },
     { key: "performance", label: "Velocidade", route: "adminPerformance" },
+    { key: "marketingSettings", label: "Configuração", route: "adminMarketingSettings", group: "Marketing" },
+    { key: "marketingTexts", label: "Textos da legenda", route: "adminMarketingTexts", group: "Marketing" },
     { key: "marketing", label: "Publicações", route: "adminMarketing", group: "Marketing" },
     { key: "marketingPreview", label: "Visualização", route: "adminMarketingPreview", group: "Marketing" },
     { key: "marketingCreate", label: "Criar", route: "adminMarketingCreate", group: "Marketing" },
-    { key: "marketingTexts", label: "Textos da legenda", route: "adminMarketingTexts", group: "Marketing" },
     { key: "payments", label: "Visão geral", route: "adminPayments", group: "Pagamentos" },
     { key: "plans", label: "Planos", route: "adminPlans", group: "Pagamentos" },
     { key: "paymentsAsaas", label: "Asaas", route: "adminPaymentsAsaas", group: "Pagamentos" },
-    { key: "settingsInstagram", label: "Instagram", route: "adminSettingsInstagram", group: "Configurações" },
 ];
 
 /** Seções da área administrativa (tudo menos os gráficos): os itens do sidebar. */

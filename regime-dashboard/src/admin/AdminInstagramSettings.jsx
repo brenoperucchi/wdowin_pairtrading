@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { adminCall } from "./adminApi";
 
-// Configurações > Instagram (somente plano admin). Caminho /admin/settings/instagram.
+// Marketing > Configuração (somente plano admin). Caminho /admin/marketing/settings. Hoje guarda o Instagram.
 // O token e o ID da conta do Instagram ficam salvos no sistema (cifrados no banco) e valem na hora, sem reiniciar nada.
 // O token nunca volta para a tela: só aparece se existe, de onde vem e os 4 últimos caracteres. Sem valor salvo aqui,
 // vale o que estiver no ambiente do servidor.
 
 const TEXT = {
-    title: "Configurações · Instagram",
+    title: "Marketing · Configuração (Instagram)",
     subtitle: "O que for salvo aqui vale na hora, sem reiniciar o servidor, e manda sobre o que está no ambiente.",
     token: "Token de acesso",
     tokenHint: "Cole o token longo gerado na Meta (Explorador da Graph API). Ele é guardado cifrado e não aparece mais depois de salvo.",
