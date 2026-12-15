@@ -314,7 +314,7 @@ def _system_text(gw):
     return gw.requests[-1]["body"]["messages"][0]["content"]
 
 
-@pytest.mark.parametrize("tone, marker", [("sobrio", "sem emoji"), ("equilibrado", "com personalidade"), ("chamativo", "despertar curiosidade")])
+@pytest.mark.parametrize("tone, marker", [("sobrio", "manchete de jornal"), ("equilibrado", "analista que comenta"), ("chamativo", "vontade de abrir o painel")])
 def test_each_tone_sends_its_own_style_and_is_echoed(env, tone, marker):
     mod, gw, _ = env
     gw.responses = [gw.reply(HOOK)]
@@ -322,7 +322,7 @@ def test_each_tone_sends_its_own_style_and_is_echoed(env, tone, marker):
     assert out["ok"] and out["tone"] == tone
     system = _system_text(gw)
     assert marker in system
-    others = {"sobrio": "sem emoji", "equilibrado": "com personalidade", "chamativo": "despertar curiosidade"}
+    others = {"sobrio": "manchete de jornal", "equilibrado": "analista que comenta", "chamativo": "vontade de abrir o painel"}
     assert all(m not in system for t, m in others.items() if t != tone)
 
 
@@ -365,3 +365,13 @@ def test_http_accepts_tone_and_rejects_unknown(http_bridge):
     assert status == 200 and body["tone"] == "chamativo"
     status, _, body = _post(url, {"body": ORIGINAL, "asset": "WIN", "tone": "xyz"})
     assert status == 422 and body["code"] == "TONE"
+
+
+def test_each_tone_uses_its_own_temperature(env):
+    mod, gw, _ = env
+    temps = {}
+    for tone in ("sobrio", "equilibrado", "chamativo"):
+        gw.responses = [gw.reply(HOOK)]
+        mod.suggest(ORIGINAL, "WIN", tone)
+        temps[tone] = gw.requests[-1]["body"]["temperature"]
+    assert temps["sobrio"] < temps["equilibrado"] < temps["chamativo"]

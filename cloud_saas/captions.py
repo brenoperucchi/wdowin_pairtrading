@@ -32,20 +32,30 @@ DEFAULT_TONE = "equilibrado"
 # Instrução de estilo por nível. Só o estilo muda: as travas (números, termos proibidos, hashtags) valem para todos.
 TONES = {
     "sobrio": (
-        "tom sóbrio e direto, só informativo: relate fatos que estão na legenda, sem emoji, sem pergunta, sem "
-        "exclamação e sem avaliar o desempenho ('conforme o plano', 'resultado sólido' e similares estão proibidos)"
+        "tom sóbrio, de manchete de jornal: o gancho é uma frase seca com o fato principal do dia (quantos sinais e o "
+        "que aconteceu); o fechamento é uma linha neutra que manda para o resumo abaixo ou para o painel. Sem emoji, "
+        "sem pergunta, sem exclamação, sem adjetivo e sem avaliar o desempenho ('conforme o plano', 'resultado "
+        "sólido' e similares estão proibidos). Os exemplos mostram só a forma, não os copie nem repita as palavras: gancho 'Dois sinais no WIN, um com stop.' "
+        "fechamento 'O detalhe de cada sinal está no resumo e no painel.'"
     ),
     "equilibrado": (
-        "tom equilibrado, com personalidade: abra com um contraste ou uma observação curta sobre o dia e feche com uma "
-        "frase leve e específica sobre o que o card mostra; evite frases genéricas sobre risco ou resultado "
-        "('a gestão do risco define o resultado' é exemplo do que NÃO escrever); no máximo 1 emoji"
+        "tom equilibrado, de analista que comenta com naturalidade: o gancho abre com um contraste ou uma "
+        "observação sobre o dia, apoiada só no que a legenda diz; o fechamento é uma frase leve, de conversa, sobre "
+        "o que o card mostra, sem explicar motivo nem intenção de ninguém. Evite frases genéricas sobre risco ou "
+        "resultado. No máximo 1 emoji. Os exemplos mostram só a forma, não os copie: gancho 'Um stop no meio do pregão e ainda assim o saldo "
+        "ficou do lado positivo.' fechamento 'Vale olhar no gráfico onde cada sinal nasceu.'"
     ),
     "chamativo": (
-        "tom chamativo, para despertar curiosidade e levar a pessoa a olhar o painel: abra com contraste, pergunta ou "
-        "número em destaque; feche convidando a ver como cada sinal apareceu; no máximo 1 emoji. Chamativo NÃO é "
-        "promessa: nunca sugira ganho, resultado de conta ou que seguir os sinais dá retorno"
+        "tom chamativo, de abertura que dá vontade de abrir o painel: o gancho precisa ser uma PERGUNTA ou um "
+        "contraste forte com número em destaque; o fechamento é um convite direto para ver o gráfico, com "
+        "verbo no imperativo ('Veja', 'Abra', 'Confira'). Use 1 emoji. Chamativo NÃO é promessa: nunca sugira "
+        "ganho, resultado de conta ou que seguir os sinais dá retorno. Os exemplos mostram só a forma, não os copie; varie o convite a cada vez (veja, abra, confira, compare, siga): gancho 'Três sinais e só "
+        "um deles virou stop: onde o gráfico mostrou isso?' fechamento 'Abra o painel e veja sinal por sinal. 👀'"
     ),
 }
+
+# Temperatura por tom: sóbrio fica previsível, chamativo explora mais.
+TEMPERATURES = {"sobrio": 0.3, "equilibrado": 0.7, "chamativo": 0.95}
 
 SYSTEM_TEMPLATE = (
     "Você escreve frases de efeito para o Instagram da Magic Walls, um estudo quantitativo educacional sobre "
@@ -226,7 +236,7 @@ def call_gateway(cfg: GatewayConfig, key: str, original: str, asset: str, feedba
         "messages": [{"role": "system", "content": system_prompt(tone)}, {"role": "user", "content": user}],
         "response_format": {"type": "json_schema", "json_schema": {"name": "variante_legenda", "strict": True, "schema": SCHEMA}},
         "max_tokens": 1200,
-        "temperature": 0.6,
+        "temperature": TEMPERATURES.get(tone, 0.6),
     }
     req = urllib.request.Request(
         cfg.url.rstrip("/") + "/v1/structured/local",
