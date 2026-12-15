@@ -48,6 +48,20 @@ export function cycleLabel(cycle) {
     return cycle === "YEARLY" ? "/ano" : "/mês";
 }
 
+/** Itens da vitrine: primeiro os recursos marcados no plano (Cockpit, Raio-X...), depois os itens escritos à mão. Sem repetir. */
+export function mergeFeatures(accessLabels, features) {
+    const out = [];
+    const seen = new Set();
+    for (const raw of [...(Array.isArray(accessLabels) ? accessLabels : []), ...(Array.isArray(features) ? features : [])]) {
+        const text = String(raw || "").trim();
+        const key = text.toLowerCase();
+        if (!text || seen.has(key)) continue;
+        seen.add(key);
+        out.push(text);
+    }
+    return out;
+}
+
 /** Planos na ordem da página: preço e textos do servidor (tela Planos do admin); o texto fixo só entra onde o admin não preencheu. */
 export function buildPlanCards(apiPlans) {
     const byKey = Object.fromEntries((apiPlans || []).map((p) => [p.key, p]));
@@ -60,7 +74,11 @@ export function buildPlanCards(apiPlans) {
             key: k,
             name: named ? api.name : base.name,
             tagline: api.tagline || base.tagline,
-            features: Array.isArray(api.features) && api.features.length ? api.features : base.features,
+            // Servidor novo (manda `access`): lista só o que o admin marcou e escreveu; vazio fica vazio. O texto fixo só serve
+            // enquanto o servidor ainda é antigo e não manda `access`.
+            features: Array.isArray(api.access)
+                ? mergeFeatures(api.access, api.features)
+                : mergeFeatures([], Array.isArray(api.features) && api.features.length ? api.features : base.features),
             highlight: serverPicksHighlight ? api.highlight === true : Boolean(base.highlight),
             promoLabel: api.promo_label || "",
             price: formatPriceCents(api.price_cents),

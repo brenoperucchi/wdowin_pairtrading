@@ -1808,6 +1808,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                 {
                     "key": p.key, "name": p.name, "cycle": p.cycle, "price_cents": p.price_cents if p.sellable else None,
                     "available": p.sellable, "tagline": p.tagline, "features": list(p.features),
+                    "access": [label for k, label in ACCESS_FEATURES if k in p.access],   # nomes dos recursos marcados em Admin > Planos
                     "highlight": p.highlight, "promo_label": p.promo_label,
                 }
                 for p in plan_catalog.values()

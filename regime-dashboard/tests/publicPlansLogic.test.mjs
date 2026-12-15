@@ -80,3 +80,18 @@ test("o benefício do Fundador promete só o preço travado e diz o que acontece
     assert.match(t, /cancela e volta/);
     assert.doesNotMatch(t, /desconto|grátis|vitalício/i);
 });
+
+test("recursos marcados no plano aparecem primeiro na vitrine, sem repetir os itens escritos à mão", async () => {
+    const { mergeFeatures } = await import("../src/billing/publicPlansLogic.js");
+    assert.deepEqual(mergeFeatures(["Cockpit", "Raio-X"], ["Walls ao vivo", "cockpit", " "]), ["Cockpit", "Raio-X", "Walls ao vivo"]);
+    assert.deepEqual(mergeFeatures(undefined, ["a"]), ["a"]);
+    const [c] = buildPlanCards([{ key: "pro", name: "PRO", cycle: "MONTHLY", price_cents: 19999, available: true, features: ["Walls"], access: ["Radar Opções"] }]);
+    assert.deepEqual(c.features, ["Radar Opções", "Walls"]);
+});
+
+test("sem recurso marcado e sem item escrito, o plano não mostra lista (nada de texto fixo)", () => {
+    const [novo] = buildPlanCards([{ key: "core", name: "CORE", cycle: "MONTHLY", price_cents: 9900, available: true, features: [], access: [] }]);
+    assert.deepEqual(novo.features, []);
+    const [antigo] = buildPlanCards([{ key: "core", name: "CORE", cycle: "MONTHLY", price_cents: 9900, available: true, features: [] }]);
+    assert.deepEqual(antigo.features, PLAN_COPY.core.features);
+});

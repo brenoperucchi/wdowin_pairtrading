@@ -47,9 +47,11 @@ function PlanCard({ plan }) {
             <div style={{ fontSize: 28, fontWeight: 600 }} data-testid={`plan-${plan.key}-price`}>
                 {plan.available ? (<>{plan.price}<span style={{ fontSize: 14, fontWeight: 400, color: "var(--mw-text-3)" }}>{plan.cycle}</span></>) : <span style={{ fontSize: 18, color: "var(--mw-text-3)" }}>Em breve</span>}
             </div>
-            <ul style={{ margin: 0, paddingLeft: 18, display: "grid", gap: 6, fontSize: 14 }}>
-                {plan.features.map((f) => <li key={f}>{f}</li>)}
-            </ul>
+            {plan.features.length > 0 && (
+                <ul style={{ margin: 0, paddingLeft: 18, display: "grid", gap: 6, fontSize: 14 }}>
+                    {plan.features.map((f) => <li key={f}>{f}</li>)}
+                </ul>
+            )}
             {plan.available ? (
                 <a className="mw-btn mw-btn-primary" data-testid={`plan-${plan.key}-cta`} href={subscribeHref(plan.key, appBasePath(), typeof window !== "undefined" ? window.location.search : "")} style={{ textAlign: "center", textDecoration: "none" }}>Assinar {plan.name}</a>
             ) : (

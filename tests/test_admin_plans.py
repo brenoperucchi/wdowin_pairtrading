@@ -65,6 +65,11 @@ class AdminPlansTests(unittest.TestCase):
         self.assertEqual(self._login_access("pro@mw.com", "pro"), ["radar"])
         self.assertEqual(self._login_access("trial@mw.com", "trial"), ["radar"])
 
+    def test_vitrine_publica_lista_os_recursos_marcados_no_plano(self):
+        self.assertEqual(self._put("pro", {"access": ["xray", "matador"]}).status_code, 200)
+        pro = next(p for p in self.client.get("/api/v1/public/plans").json()["plans"] if p["key"] == "pro")
+        self.assertEqual(pro["access"], ["Raio-X", "Matador"])
+
     def test_cada_recurso_liga_e_desliga_por_plano_e_vale_na_hora(self):
         self.assertEqual(self._put("pro", {"access": ["raio_x_errado"]}).status_code, 422)
         self.assertEqual(self._put("pro", {"access": ["matador", "xray"]}).status_code, 200)
@@ -178,3 +183,4 @@ class AdminPlansTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
