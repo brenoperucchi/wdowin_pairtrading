@@ -1,15 +1,15 @@
 =================================================================
   RELATORIO DIARIO DE TENDENCIA E MAGIC WALLS WALLS - RUSSELL 2000 / US2000 (CBOE)
-  Vencimento de Referencia: 2026-12-15 (Multi-Exp: 15 vencs, Top OI: 2026-12-18) | Data Ref: 15/12/2026
+  Vencimento de Referencia: 2026-12-16 (Multi-Exp: 15 vencs, Top OI: 2026-12-18) | Data Ref: 16/12/2026
 =================================================================
 
 [+] STATUS DO MERCADO (REGIME GEX):
-    Russell 2000 Spot/CFD Atual: 2631.13  (RUT: 2620.58 | IWM: $260.91)
-    Gamma Flip Point:           2828.15
+    Russell 2000 Spot/CFD Atual: 2589.81  (RUT: 2585.55 | IWM: $257.38)
+    Gamma Flip Point:           2792.79
     Regime de Gamma:            NEGATIVE GAMMA (Zona de Alta Volatilidade / Hedge Vendido)
     Vies do Dia:                QUEDA / ALTA VOLATILIDADE (Choppy/Rapido)
 
 [+] NIVEIS CRITICOS DA CURVA GAMMA:
-    [-] MIN GAMMA (Piso de Queda Livre)   : US2000 2589.21
-    [o] GAMMA FLIP (Divisor/Pivot do Dia)  : US2000 2828.15
-    [+] MAX GAMMA (Teto de Exaustao)      : US2000 2828.15
+    [-] MIN GAMMA (Piso de Queda Livre)   : US2000 2565.15
+    [o] GAMMA FLIP (Divisor/Pivot do Dia)  : US2000 2792.79
+    [+] MAX GAMMA (Teto de Exaustao)      : US2000 2792.79
