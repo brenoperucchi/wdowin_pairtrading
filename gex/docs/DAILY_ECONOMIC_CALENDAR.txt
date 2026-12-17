@@ -1,8 +1,40 @@
 ============================================================
-  CALENDARIO ECONOMICO (BRASIL & EUA) - 16/12/2026
+  CALENDARIO ECONOMICO (BRASIL & EUA) - 17/12/2026
   Fuso Horario: Brasilia (GMT-3) | Fonte: Investing.com
 ============================================================
 
- [-] Nenhum evento economico (USD/BRL) agendado para hoje.
+ [!] ALTO IMPACTO (Volatilidade Maxima / Foco Operacional):
+   - [08:00] [BRL] Relatório Trimestral de Inflação
+   - [10:30] [USD] Pedidos Iniciais por Seguro-Desemprego [Prev: 193K | Proj: 195K]
+   - [10:30] [USD] Índice de Atividade Industrial Fed Filadélfia (Dec) [Prev: 6,3 | Proj: 12,3]
+   - [18:30] [USD] Balanço Patrimonial do Federal Reserve [Prev: 6.743B]
+
+ [*] MEDIO IMPACTO:
+   - [09:00] [BRL] Reunião do CMN
+   - [10:30] [USD] Construção de Novas Casas (Mensal) (Nov) [Prev: 9,9%]
+   - [10:30] [USD] Construção de Novas Casas (Nov) [Prev: 1,309M | Proj: 1,260M]
+   - [10:30] [USD] Licenças de Construção (Nov) [Prev: 1,297M | Proj: 1,310M]
+   - [10:30] [USD] Pedidos Contínuos por Seguro-Desemprego [Prev: 1.661K]
+   - [10:30] [USD] Preços de Bens Exportados (Mensal) (Nov) [Prev: 1,1% | Proj: -0,8%]
+   - [10:30] [USD] Preços de Bens Importados (Mensal) (Nov) [Prev: 1,1% | Proj: -0,4%]
+   - [10:30] [USD] Relatório de Empregos Fed Filadélfia (Dec) [Prev: 11,6]
+   - [12:00] [USD] GDPNow do Fed de Atlanta (Q4)
+   - [12:00] [USD] Vendas Pendentes de Moradias (Mensal) (Nov) [Prev: -4,7% | Proj: 0,2%]
+
+ [-] BAIXO IMPACTO / CFTC:
+   - [10:30] [USD] Licenças de Construção (Mensal) (Nov) [Prev: -7,2%]
+   - [10:30] [USD] Medida de Novos Pedidos Fed Filadélfia (Dec) [Prev: -0,4]
+   - [10:30] [USD] Média de Pedidos de Seguro-Desemprego (4 Semanas) [Prev: 191,75K]
+   - [10:30] [USD] Preços Pagos Fed Filadéfia (Dec) [Prev: 58,20]
+   - [10:30] [USD] Índice CAPEX Fed Filadélfia (Dec) [Prev: 18,90]
+   - [10:30] [USD] Índice de Condições Empresariais do Fed Filadélfia (Dec) [Prev: 33,6]
+   - [10:30] [USD] Índice de Preços de Importação (Anual) (Nov) [Prev: 8,1%]
+   - [12:00] [USD] Vendas Pendentes de Moradias (Nov) [Prev: 63,0]
+   - [12:30] [USD] Estoque de Gás Natural [Prev: -23B | Proj: -43B]
+   - [13:00] [USD] Índice Composto Fed Kansas (Dec) [Prev: 18]
+   - [13:00] [USD] Índice de Atividade Industrial Fed KC (Dec) [Prev: 23]
+   - [13:30] [USD] Leilão Americano Bill a 4 semanas [Prev: 4,105%]
+   - [13:30] [USD] Leilão Americano Bill a 8 semanas [Prev: 4,200%]
+   - [18:30] [USD] Saldos de reservas com bancos do Federal Reserve [Prev: 3,042T]
 
 ============================================================
