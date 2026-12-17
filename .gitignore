@@ -58,6 +58,7 @@ _tmp_*/
 regime-dashboard/_shot.cjs
 regime-dashboard/dist-publico/
 regime-dashboard/dist-saas/
+regime-dashboard/dist-firebase/
 research/**/*.pkl
 research/**/variations_log.csv
 

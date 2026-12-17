@@ -1,6 +1,8 @@
 // Gerenciamento de sessão SaaS, fingerprint de dispositivo e wrapper authFetch().
 // Quando VITE_SAAS_AUTH !== "1" e ?saas !== "1", o modo local permanece 100% intacto.
 
+import { isFirebaseMirrorEnabled, firebaseMirrorFetch } from "./firebaseMirror";
+
 const AUTH_STORAGE_KEY = "mw_saas_auth_v1";
 const FP_STORAGE_KEY = "mw_device_fp_v1";
 
@@ -75,6 +77,9 @@ export function canAccessMediaStudio(userOverride = null) {
 }
 
 export async function authFetch(url, options = {}) {
+    if (isFirebaseMirrorEnabled()) {
+        return firebaseMirrorFetch(url, options);
+    }
     if (!isSaasAuthEnabled()) {
         return fetch(url, options);
     }

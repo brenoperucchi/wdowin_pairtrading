@@ -1,6 +1,9 @@
 {
+  "database": {
+    "rules": "database.rules.json"
+  },
   "hosting": {
-    "public": "regime-dashboard/dist",
+    "public": "regime-dashboard/dist-firebase",
     "ignore": [
       "firebase.json",
       "**/.*",

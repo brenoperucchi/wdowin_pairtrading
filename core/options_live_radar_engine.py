@@ -327,10 +327,10 @@ class OptionsLiveRadarEngine:
 
             # Busca novos ticks desde last_tick_msc
             if st.last_tick_msc == 0:
-                ticks = mt5.copy_ticks_from(sym, base_dt, 100000, mt5.COPY_TICKS_ALL)
+                ticks = mt5.copy_ticks_from(sym, base_dt, 100000, mt5.COPY_TICKS_TRADE)
             else:
                 from_dt = datetime.fromtimestamp(st.last_tick_msc / 1000.0, tz=timezone.utc)
-                ticks = mt5.copy_ticks_from(sym, from_dt, 50000, mt5.COPY_TICKS_ALL)
+                ticks = mt5.copy_ticks_from(sym, from_dt, 50000, mt5.COPY_TICKS_TRADE)
 
             if ticks is None or len(ticks) == 0:
                 continue
@@ -561,7 +561,10 @@ class OptionsLiveRadarEngine:
             })
         return series[-60:]
 
-    def update(self, win_price: float = 0.0) -> dict:
+    def update(self, win_price: float = 0.0, force: bool = False, ttl_sec: float = 30.0) -> dict:
+        if not force and self._cached_payload is not None and (time.time() - self._last_update_ts) < ttl_sec:
+            return self._cached_payload
+
         from core.mt5_client import connect_mt5
         if not connect_mt5():
             pass

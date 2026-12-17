@@ -16,6 +16,7 @@ import OptionsStrategyRadarPanel from "./components/OptionsStrategyRadarPanel";
 import BovaOptionsContextBar from "./components/BovaOptionsContextBar";
 import { API_BASE, isManualChartMode, isWallsFlowMode } from "./apiBase";
 import { authFetch, canAccessMediaStudio, isSaasAuthEnabled } from "./utils/saasAuth";
+import { isFirebaseMirrorEnabled, subscribeFirebaseCompass } from "./utils/firebaseMirror";
 import { simulateDayStatArbTradesJs, normalizeStatArbTrade } from "./utils/statArbDayTrades";
 
 const STRAT_LABELS = {
@@ -32,7 +33,8 @@ const API_COMPASS_URL = `${API_BASE}/api/compass/etapa1`;
 const POLL_MS = 2500;
 // Quando compilado com VITE_API_BASE definido (ex: "" para túnel cloudflared + proxy somente-leitura),
 // usa a API relativa (/api/...) em vez do Firebase Hosting estático.
-const USE_FIREBASE = Boolean(db) && import.meta.env.PROD && import.meta.env.VITE_API_BASE === undefined && !isSaasAuthEnabled();
+const FIREBASE_MIRROR = isFirebaseMirrorEnabled();
+const USE_FIREBASE = Boolean(db) && import.meta.env.PROD && import.meta.env.VITE_API_BASE === undefined && !isSaasAuthEnabled() && !FIREBASE_MIRROR;
 
 function alignTimestampTo2025(epochSeconds) {
     if (!epochSeconds) return 0;
@@ -162,6 +164,7 @@ export default function App() {
     const [manualSection, setManualSection] = useState("WALLS"); // "WALLS" | "OPTIONS_RADAR"
     const [compassData, setCompassData] = useState(null);
     const [compassError, setCompassError] = useState(null);
+    const [firebaseDelaySec, setFirebaseDelaySec] = useState(30);
     const hasCompassDataRef = useRef(false);
     const btDaysRef = useRef(null);
     const btComparisonRef = useRef([]);
@@ -329,6 +332,29 @@ export default function App() {
     useEffect(() => {
         if (USE_FIREBASE) return;
         let active = true;
+        if (FIREBASE_MIRROR && !selectedDate) {
+            const unsub = subscribeFirebaseCompass(
+                (json, meta) => {
+                    if (!active) return;
+                    if (json && json.ok) {
+                        hasCompassDataRef.current = true;
+                        setCompassData(json);
+                        setCompassError(null);
+                        if (meta?.delaySec) setFirebaseDelaySec(meta.delaySec);
+                    } else {
+                        setCompassError("Dados do pregão indisponíveis no espelho Firebase.");
+                    }
+                },
+                (err) => {
+                    if (!active) return;
+                    setCompassError(err?.message || "Aguardando publicação no Firebase.");
+                }
+            );
+            return () => {
+                active = false;
+                unsub();
+            };
+        }
         let compassInFlight = false;
         async function pollCompass(force = false) {
             if (!force && typeof document !== "undefined" && document.hidden) return;
@@ -843,6 +869,8 @@ export default function App() {
         ? `Replay histórico de ${fmtDateFullBr(activeCompassDate)}`
         : isPreMarketCompass
         ? `Pré-mercado · Pregão de ${fmtDateFullBr(activeCompassDate)} (abertura 09:00)`
+        : FIREBASE_MIRROR && liveStatus === "live"
+        ? `Espelho Firebase (5199) · atualização ~${firebaseDelaySec}s`
         : liveStatus === "live"
         ? "Dados B3 ao vivo"
         : "Modo offline";
@@ -1188,7 +1216,10 @@ export default function App() {
                             ) : liveStatus === "live" ? (
                                 <>
                                     <span style={{ display: "inline-block", width: 6, height: 6, borderRadius: "50%", background: "var(--mw-pos)" }} />
-                                    <span className="mw-mono">Ao vivo{updatedAtClock ? ` · ${updatedAtClock}` : ""}</span>
+                                    <span className="mw-mono">
+                                        {FIREBASE_MIRROR ? `Firebase ${firebaseDelaySec}s` : "Ao vivo"}
+                                        {updatedAtClock ? ` · ${updatedAtClock}` : ""}
+                                    </span>
                                 </>
                             ) : (
                                 <>

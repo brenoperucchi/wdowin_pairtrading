@@ -54,6 +54,8 @@ from core.profit_statarb_engine import (
     align_profit_series_with_ffill,
     get_profit_day_flow_bundle,
     format_iaf_for_frontend,
+    get_b3_rollover_carry_events,
+    build_rollover_adjusted_closes,
 )
 from core.signals import (
     calc_beta_ols, calc_half_life, calc_zscore,
@@ -236,6 +238,36 @@ import concurrent.futures
 _single_mt5_executor = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="mt5_single")
 _firebase_executor = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="firebase_io")
 
+def _is_b3_session_now() -> bool:
+    dt = datetime.now()
+    if dt.weekday() >= 5:
+        return False
+    hm = dt.hour * 60 + dt.minute
+    return (8 * 60 + 50) <= hm <= (18 * 60 + 25)
+
+
+def _refresh_compass_live_sync() -> None:
+    from core.profit_mt5_flow_engine import flow_engine_singleton
+    with _compass_live_lock:
+        flow_engine_singleton.update()
+
+
+async def _compass_bg_refresh_loop() -> None:
+    """Atualiza o snapshot do Compass em background para servir HTTP direto da RAM."""
+    try:
+        await asyncio.sleep(0.5)
+        while True:
+            try:
+                await asyncio.to_thread(_refresh_compass_live_sync)
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:
+                print(f"[AVISO] Erro no background refresh do Compass: {e}")
+            await asyncio.sleep(3.0 if _is_b3_session_now() else 15.0)
+    except asyncio.CancelledError:
+        return
+
+
 @contextlib.asynccontextmanager
 async def lifespan(app: FastAPI):
     # Keep default asyncio/anyio threadpool open for non-MT5 endpoints; MT5 IPC runs serialized on _mt5_lock / _single_mt5_executor
@@ -246,23 +278,25 @@ async def lifespan(app: FastAPI):
         pass
 
     # Startup
-    if firebase_initialized:
+    if firebase_initialized and os.environ.get("MW_ENABLE_LEGACY_FIREBASE_LOOP", "0") == "1":
         asyncio.create_task(firebase_push_loop())
     
     # _seed_flow_history()  # Pre-populate flow chart with full-day simulated data
     asyncio.create_task(flow_snapshot_loop())
     health_task = asyncio.create_task(_health_mt5_refresh_loop())
+    compass_task = asyncio.create_task(_compass_bg_refresh_loop())
     
     # Run backfill on the single MT5 worker thread
     asyncio.create_task(asyncio.to_thread(do_backfill_if_empty))
     
     yield
     # Shutdown
-    health_task.cancel()
-    try:
-        await health_task
-    except asyncio.CancelledError:
-        pass
+    for task in (health_task, compass_task):
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
 
 app = FastAPI(title="WIN×WDO Regime Monitor", lifespan=lifespan)
 app.add_middleware(
@@ -1107,12 +1141,14 @@ def _regime_v1_impl():
         return {"error": "Sem dados para 'WINFUT'/'WDOFUT' no Profit.", "current_z": 0, "signal": get_signal(0, hmm_state=_HMM_REGIME_PLACEHOLDER), "history": []}
 
     closes_a, closes_b, times_a = align_profit_series_with_ffill(closes_a, times_a, closes_b, times_b)
+    closes_a_stat = build_rollover_adjusted_closes(closes_a, times_a, "WINFUT", anchor_to_latest=False)
+    closes_b_stat = build_rollover_adjusted_closes(closes_b, times_a, "WDOFUT", anchor_to_latest=False)
 
     # Beta state machine
-    beta_ols, beta_ref_20d, beta_delta_pct, beta_change_pct, beta_unstable = _update_beta_state(closes_a, closes_b)
+    beta_ols, beta_ref_20d, beta_delta_pct, beta_change_pct, beta_unstable = _update_beta_state(closes_a_stat, closes_b_stat)
 
     # Z-score + regime health
-    spread_arr, z_arr, rho_arr = calc_zscore(closes_a, closes_b, beta=beta_ols)
+    spread_arr, z_arr, rho_arr = calc_zscore(closes_a_stat, closes_b_stat, beta=beta_ols)
     half_life = calc_half_life(spread_arr)
     current_spread_sd = np.std(spread_arr[-WINDOW:]) if len(spread_arr) >= WINDOW else 1.0
     current_z = float(z_arr[-1])
@@ -1172,6 +1208,9 @@ def _regime_v2_impl():
         bc_full = bc_full[idx_anchor:]
         tc_full = tc_full[idx_anchor:]
 
+    ac_stat = build_rollover_adjusted_closes(ac_full, tc_full, "WINFUT", anchor_to_latest=False)
+    bc_stat = build_rollover_adjusted_closes(bc_full, tc_full, "WDOFUT", anchor_to_latest=False)
+
     # Always keep _di_cache synchronized to the current poll cycle
     try:
         di_regime()
@@ -1180,30 +1219,30 @@ def _regime_v2_impl():
 
     # Kalman filter anchored to 2026-01-02 (first 500 bars of 2026) — zero sliding-window drift (with prefix cache)
     import copy as _copy
-    prefix_key = (len(tc_full) - 1, int(tc_full[-2]) if len(tc_full) >= 2 else 0, float(ac_full[-2]) if len(ac_full) >= 2 else 0.0)
-    if getattr(_regime_v2_impl, "_kf_prefix_key", None) == prefix_key and len(ac_full) >= 2:
+    prefix_key = (len(tc_full) - 1, int(tc_full[-2]) if len(tc_full) >= 2 else 0, float(ac_stat[-2]) if len(ac_stat) >= 2 else 0.0)
+    if getattr(_regime_v2_impl, "_kf_prefix_key", None) == prefix_key and len(ac_stat) >= 2:
         kf = _copy.deepcopy(_regime_v2_impl._kf_prefix_obj)
         spreads = list(_regime_v2_impl._kf_prefix_spreads)
         kf_betas = list(_regime_v2_impl._kf_prefix_betas)
-        beta_current, spread_last, _ = kf.update(float(ac_full[-1]), float(bc_full[-1]))
+        beta_current, spread_last, _ = kf.update(float(ac_stat[-1]), float(bc_stat[-1]))
         spreads.append(spread_last)
         kf_betas.append(beta_current)
     else:
-        init_win_len = min(500, len(ac_full))
-        if init_win_len > 50 and np.std(bc_full[:init_win_len]) > 1e-6:
-            init_b_wdo, init_a_wdo = np.polyfit(bc_full[:init_win_len], ac_full[:init_win_len], 1)
+        init_win_len = min(500, len(ac_stat))
+        if init_win_len > 50 and np.std(bc_stat[:init_win_len]) > 1e-6:
+            init_b_wdo, init_a_wdo = np.polyfit(bc_stat[:init_win_len], ac_stat[:init_win_len], 1)
             if init_b_wdo >= 0:
                 init_b_wdo = BETA_INITIAL
-                init_a_wdo = float(ac_full[0] - init_b_wdo * bc_full[0])
+                init_a_wdo = float(ac_stat[0] - init_b_wdo * bc_stat[0])
         else:
             init_b_wdo = BETA_INITIAL
-            init_a_wdo = float(ac_full[0] - init_b_wdo * bc_full[0]) if len(ac_full) > 0 else 0.0
+            init_a_wdo = float(ac_stat[0] - init_b_wdo * bc_stat[0]) if len(ac_stat) > 0 else 0.0
 
         kf = KalmanBetaFilter(initial_beta=float(init_b_wdo), initial_alpha=float(init_a_wdo), trans_cov=WDO_KALMAN_Q, obs_cov=WDO_KALMAN_R)
         spreads, kf_betas = [], []
         beta_current = float(init_b_wdo)
-        for idx_k, (y, x) in enumerate(zip(ac_full, bc_full)):
-            if idx_k == len(ac_full) - 1 and len(ac_full) >= 2:
+        for idx_k, (y, x) in enumerate(zip(ac_stat, bc_stat)):
+            if idx_k == len(ac_stat) - 1 and len(ac_stat) >= 2:
                 _regime_v2_impl._kf_prefix_key = prefix_key
                 _regime_v2_impl._kf_prefix_obj = _copy.deepcopy(kf)
                 _regime_v2_impl._kf_prefix_spreads = list(spreads)
@@ -1221,12 +1260,14 @@ def _regime_v2_impl():
 
     # Johansen gate evaluated on full aligned series with bar timestamp tracking
     joh_open, joh_ratio, joh_conv, joh_beta = _compute_johansen_gate(
-        ac_full, bc_full, _joh_wdo_state, len(ac_full), last_bar_ts=int(tc_full[-1])
+        ac_stat, bc_stat, _joh_wdo_state, len(ac_stat), last_bar_ts=int(tc_full[-1])
     )
     
-    # ── NWE computation BEFORE slicing ───────────────────────────────────
+    # ── NWE computation BEFORE slicing (ancorada no contrato vigente para D-1 sem salto) ──
     nwe_lookback_bars = min(len(ac_full), BARS + 200)
-    ac_nwe = ac_full[-nwe_lookback_bars:]
+    ac_nwe = build_rollover_adjusted_closes(
+        ac_full[-nwe_lookback_bars:], tc_full[-nwe_lookback_bars:], "WINFUT", anchor_to_latest=True
+    )
     nwe_line_full, nwe_upper_full, nwe_lower_full, nwe_is_up_full = calc_nwe_with_bands(
         ac_nwe, bandwidth=NWE_BANDWIDTH, lookback=NWE_LOOKBACK, mult_mae=NWE_MULT_MAE
     )
@@ -1234,6 +1275,7 @@ def _regime_v2_impl():
     # ── Slice after burn-in to keep payload and NWE/OLS fast ────────────
     if len(ac_full) > BARS:
         ac, bc, tc = ac_full[-BARS:], bc_full[-BARS:], tc_full[-BARS:]
+        ac_tail_stat, bc_tail_stat = ac_stat[-BARS:], bc_stat[-BARS:]
         spreads = spreads[-BARS:]
         kf_betas = kf_betas[-BARS:]
         z_scores = z_scores_full[-BARS:]
@@ -1243,6 +1285,7 @@ def _regime_v2_impl():
         nwe_is_up_arr = nwe_is_up_full[-BARS:]
     else:
         ac, bc, tc = ac_full, bc_full, tc_full
+        ac_tail_stat, bc_tail_stat = ac_stat, bc_stat
         z_scores = z_scores_full
         nwe_line = nwe_line_full
         nwe_upper = nwe_upper_full
@@ -1254,7 +1297,7 @@ def _regime_v2_impl():
 
     # V1 OLS z-scores + rho (keep for trade engine, not for display)
     beta_ols_real = beta_state["current_beta"]
-    spread_v1, z_v1_arr, rho_arr = calc_zscore(ac, bc, beta=beta_ols_real)
+    spread_v1, z_v1_arr, rho_arr = calc_zscore(ac_tail_stat, bc_tail_stat, beta=beta_ols_real)
     current_rho = float(rho_arr[-1])
     rho_status = get_rho_status(current_rho)
 
@@ -1489,41 +1532,42 @@ def _di_regime_impl():
         closes_di = closes_di[idx_anchor:]
         times_win = times_win[idx_anchor:]
 
+    closes_win_stat = build_rollover_adjusted_closes(closes_win, times_win, "WINFUT", anchor_to_latest=False)
     today = datetime.now().date()
 
     # ── Johansen gate + beta ──────────────────────────────────────────
     joh_open, joh_ratio, joh_conv, joh_beta = _compute_johansen_gate(
-        closes_win, closes_di, _joh_di_state, len(closes_win), last_bar_ts=int(times_win[-1])
+        closes_win_stat, closes_di, _joh_di_state, len(closes_win_stat), last_bar_ts=int(times_win[-1])
     )
 
     # ── DI Kalman z-score anchored to 2026-01-02 (first 500 bars of 2026, with prefix cache) ──
     import copy as _copy
-    di_prefix_key = (len(times_win) - 1, int(times_win[-2]) if len(times_win) >= 2 else 0, float(closes_win[-2]) if len(closes_win) >= 2 else 0.0)
-    if getattr(_di_regime_impl, "_kf_prefix_key", None) == di_prefix_key and len(closes_win) >= 2:
+    di_prefix_key = (len(times_win) - 1, int(times_win[-2]) if len(times_win) >= 2 else 0, float(closes_win_stat[-2]) if len(closes_win_stat) >= 2 else 0.0)
+    if getattr(_di_regime_impl, "_kf_prefix_key", None) == di_prefix_key and len(closes_win_stat) >= 2:
         kf_di = _copy.deepcopy(_di_regime_impl._kf_prefix_obj)
         spreads = list(_di_regime_impl._kf_prefix_spreads)
         kf_betas = list(_di_regime_impl._kf_prefix_betas)
-        beta_last, spread_last, _ = kf_di.update(float(closes_win[-1]), float(closes_di[-1]))
+        beta_last, spread_last, _ = kf_di.update(float(closes_win_stat[-1]), float(closes_di[-1]))
         spreads.append(spread_last)
         kf_betas.append(beta_last)
     else:
-        init_win_len = min(500, len(closes_win))
+        init_win_len = min(500, len(closes_win_stat))
         if init_win_len > 50 and np.std(closes_di[:init_win_len]) > 1e-6:
-            b, a = np.polyfit(closes_di[:init_win_len], closes_win[:init_win_len], 1)
+            b, a = np.polyfit(closes_di[:init_win_len], closes_win_stat[:init_win_len], 1)
             if b >= 0:
                 init_beta = DI_BETA_INITIAL
-                init_alpha = float(closes_win[0] - init_beta * closes_di[0])
+                init_alpha = float(closes_win_stat[0] - init_beta * closes_di[0])
             else:
                 init_beta, init_alpha = b, a
         else:
             init_beta = DI_BETA_INITIAL
-            init_alpha = float(closes_win[0] - init_beta * closes_di[0]) if len(closes_win) > 0 else 260000.0
+            init_alpha = float(closes_win_stat[0] - init_beta * closes_di[0]) if len(closes_win_stat) > 0 else 260000.0
 
         kf_di = KalmanBetaFilter(initial_beta=init_beta, initial_alpha=init_alpha, trans_cov=DI_KALMAN_Q, obs_cov=DI_KALMAN_R)
         spreads = []
         kf_betas = []
-        for idx_k, (y, x) in enumerate(zip(closes_win, closes_di)):
-            if idx_k == len(closes_win) - 1 and len(closes_win) >= 2:
+        for idx_k, (y, x) in enumerate(zip(closes_win_stat, closes_di)):
+            if idx_k == len(closes_win_stat) - 1 and len(closes_win_stat) >= 2:
                 _di_regime_impl._kf_prefix_key = di_prefix_key
                 _di_regime_impl._kf_prefix_obj = _copy.deepcopy(kf_di)
                 _di_regime_impl._kf_prefix_spreads = list(spreads)
@@ -1552,15 +1596,15 @@ def _di_regime_impl():
     method_label = "kalman"
 
     # Rho (correlation) — use Kalman beta on tail
-    _, _, rho_arr = calc_zscore(closes_win[-tail_di_len:], closes_di[-tail_di_len:], beta=beta_current)
+    _, _, rho_arr = calc_zscore(closes_win_stat[-tail_di_len:], closes_di[-tail_di_len:], beta=beta_current)
     current_rho = float(rho_arr[-1]) if len(rho_arr) > 0 and not math.isnan(float(rho_arr[-1])) else 0.0
 
     half_life = calc_half_life(spread_arr)
     strength = min(100.0, abs(current_z) / 4.0 * 100.0)
 
     # ── Beta tracking ─────────────────────────────────────────────────
-    ref_window = min(DI_BETA_REF_BARS, len(closes_win))
-    beta_ref_20d = calc_beta_ols(closes_win[-ref_window:], closes_di[-ref_window:], window=ref_window)
+    ref_window = min(DI_BETA_REF_BARS, len(closes_win_stat))
+    beta_ref_20d = calc_beta_ols(closes_win_stat[-ref_window:], closes_di[-ref_window:], window=ref_window)
 
     prev_beta = _di_beta_state["current_beta"]
     if prev_beta == DI_BETA_INITIAL:
@@ -1574,9 +1618,9 @@ def _di_regime_impl():
     _di_beta_state["unstable"] = bool(abs(beta_change_pct) > 15.0)
 
     # ── Cointegration test Engle-Granger (legacy, once per day) ───────
-    if _di_coint_cache["date"] != today and len(closes_win) >= DI_BETA_REF_BARS:
+    if _di_coint_cache["date"] != today and len(closes_win_stat) >= DI_BETA_REF_BARS:
         try:
-            _, pval, _ = coint(closes_win[-DI_BETA_REF_BARS:], closes_di[-DI_BETA_REF_BARS:])
+            _, pval, _ = coint(closes_win_stat[-DI_BETA_REF_BARS:], closes_di[-DI_BETA_REF_BARS:])
             _di_coint_cache["date"] = today
             _di_coint_cache["is_coint"] = bool(pval < 0.05)
             _di_coint_cache["pvalue"] = pval
@@ -2045,29 +2089,32 @@ def _history_endpoint_impl(days: int = 30):
             bc = bc[idx_anchor:]
             tc = tc[idx_anchor:]
 
+        ac_stat = build_rollover_adjusted_closes(ac, tc, "WINFUT", anchor_to_latest=False)
+        bc_stat = build_rollover_adjusted_closes(bc, tc, "WDOFUT", anchor_to_latest=False)
+
         min_len = len(ac)
         slice_len = min(min_len, tail_bars)
 
         # --- Kalman z-scores anchored to 2026-01-02 ---
-        init_win_len = min(500, len(ac))
-        if init_win_len > 50 and np.std(bc[:init_win_len]) > 1e-6:
-            init_b_wdo, init_a_wdo = np.polyfit(bc[:init_win_len], ac[:init_win_len], 1)
+        init_win_len = min(500, len(ac_stat))
+        if init_win_len > 50 and np.std(bc_stat[:init_win_len]) > 1e-6:
+            init_b_wdo, init_a_wdo = np.polyfit(bc_stat[:init_win_len], ac_stat[:init_win_len], 1)
             if init_b_wdo >= 0:
                 init_b_wdo = BETA_INITIAL
-                init_a_wdo = float(ac[0] - init_b_wdo * bc[0])
+                init_a_wdo = float(ac_stat[0] - init_b_wdo * bc_stat[0])
         else:
             init_b_wdo = BETA_INITIAL
-            init_a_wdo = float(ac[0] - init_b_wdo * bc[0]) if len(ac) > 0 else 0.0
+            init_a_wdo = float(ac_stat[0] - init_b_wdo * bc_stat[0]) if len(ac_stat) > 0 else 0.0
         kf = KalmanBetaFilter(initial_beta=float(init_b_wdo), initial_alpha=float(init_a_wdo), trans_cov=WDO_KALMAN_Q, obs_cov=WDO_KALMAN_R)
         kf_spreads = []
-        for y, x in zip(ac, bc):
+        for y, x in zip(ac_stat, bc_stat):
             _, spread_t, _ = kf.update(float(y), float(x))
             kf_spreads.append(spread_t)
         z_kalman = KalmanBetaFilter.rolling_zscore(kf_spreads, window=WDO_KALMAN_W)[-slice_len:]
 
         # --- OLS z-scores ---
         beta_ols_val = beta_state["current_beta"]
-        _, z_ols, _ = calc_zscore(ac, bc, beta=beta_ols_val, max_bars=slice_len)
+        _, z_ols, _ = calc_zscore(ac_stat, bc_stat, beta=beta_ols_val, max_bars=slice_len)
 
         # --- DI z-scores (Kalman anchored to 2026-01-02 + Profit/DB exact) ---
         z_di_map = {}
@@ -2079,15 +2126,16 @@ def _history_endpoint_impl(days: int = 30):
                 di_c = di_c[idx_di_anchor:]
                 di_t = di_t[idx_di_anchor:]
 
-            init_di_len = min(500, len(win_for_di))
+            win_for_di_stat = build_rollover_adjusted_closes(win_for_di, di_t, "WINFUT", anchor_to_latest=False)
+            init_di_len = min(500, len(win_for_di_stat))
             if init_di_len > 50 and np.std(di_c[:init_di_len]) > 1e-6:
-                init_b_di, init_a_di = np.polyfit(di_c[:init_di_len], win_for_di[:init_di_len], 1)
+                init_b_di, init_a_di = np.polyfit(di_c[:init_di_len], win_for_di_stat[:init_di_len], 1)
                 if init_b_di >= 0:
                     init_b_di = DI_BETA_INITIAL
-                    init_a_di = float(win_for_di[0] - init_b_di * di_c[0])
+                    init_a_di = float(win_for_di_stat[0] - init_b_di * di_c[0])
             else:
                 init_b_di = DI_BETA_INITIAL
-                init_a_di = float(win_for_di[0] - init_b_di * di_c[0]) if len(win_for_di) > 0 else 260000.0
+                init_a_di = float(win_for_di_stat[0] - init_b_di * di_c[0]) if len(win_for_di_stat) > 0 else 260000.0
 
             # DI Kalman filter
             kf_di = KalmanBetaFilter(
@@ -2097,7 +2145,7 @@ def _history_endpoint_impl(days: int = 30):
                 obs_cov=DI_KALMAN_R,
             )
             di_spreads = []
-            for y, x in zip(win_for_di, di_c):
+            for y, x in zip(win_for_di_stat, di_c):
                 _, spread_t, _ = kf_di.update(float(y), float(x))
                 di_spreads.append(spread_t)
             z_di_arr = KalmanBetaFilter.rolling_zscore(di_spreads, window=DI_KALMAN_W)
@@ -2116,17 +2164,39 @@ def _history_endpoint_impl(days: int = 30):
         # Slice ac and tc to slice_len (with 100-bar warmup for NWE)
         nwe_slice = min(len(ac), slice_len + 100)
         ac_nwe = ac[-nwe_slice:]
+        tc_nwe = tc[-nwe_slice:]
         ac = ac[-slice_len:]
         tc = tc[-slice_len:]
 
-        # --- NWE for history ---
+        # --- NWE for history (preserva nominal pré-rolagem e ajusta pós-rolagem sem salto) ---
         nwe_line, nwe_u, nwe_l, nwe_is_up = calc_nwe_with_bands(
             ac_nwe, bandwidth=NWE_BANDWIDTH, lookback=NWE_LOOKBACK, mult_mae=NWE_MULT_MAE
         )
-        nwe_line = nwe_line[-slice_len:]
-        nwe_u = nwe_u[-slice_len:]
-        nwe_l = nwe_l[-slice_len:]
-        nwe_is_up = nwe_is_up[-slice_len:]
+        nwe_line = np.array(nwe_line[-slice_len:], dtype=float)
+        nwe_u = np.array(nwe_u[-slice_len:], dtype=float)
+        nwe_l = np.array(nwe_l[-slice_len:], dtype=float)
+        nwe_is_up = np.array(nwe_is_up[-slice_len:], dtype=bool)
+        events_win = get_b3_rollover_carry_events("WINFUT")
+        if events_win and len(tc_nwe) > 0:
+            last_nwe_ts = int(tc_nwe[-1])
+            applicable = [(rts, gp) for rts, gp in events_win if last_nwe_ts >= int(rts)]
+            for idx_ev, (rts, _) in enumerate(applicable):
+                next_rts = int(applicable[idx_ev + 1][0]) if idx_ev + 1 < len(applicable) else (last_nwe_ts + 1)
+                seg_mask_nwe = tc_nwe < next_rts
+                if not np.any(seg_mask_nwe):
+                    continue
+                ac_seg = build_rollover_adjusted_closes(
+                    ac_nwe[seg_mask_nwe], tc_nwe[seg_mask_nwe], "WINFUT", anchor_to_latest=True, events=applicable[: idx_ev + 1]
+                )
+                nl_p, nu_p, nlo_p, nis_p = calc_nwe_with_bands(
+                    ac_seg, bandwidth=NWE_BANDWIDTH, lookback=NWE_LOOKBACK, mult_mae=NWE_MULT_MAE
+                )
+                seg_tail_nwe = tc_nwe[seg_mask_nwe]
+                nl_map = {int(t_v): (nl_p[j], nu_p[j], nlo_p[j], bool(nis_p[j])) for j, t_v in enumerate(seg_tail_nwe)}
+                for j_t, t_v in enumerate(tc):
+                    t_int = int(t_v)
+                    if int(rts) <= t_int < next_rts and t_int in nl_map:
+                        nwe_line[j_t], nwe_u[j_t], nwe_l[j_t], nwe_is_up[j_t] = nl_map[t_int]
 
         # --- Build history with session filter ---
         n = len(z_kalman)
@@ -2612,8 +2682,17 @@ def get_compass_etapa1(date_str: str = None, lite: bool = False):
     """Retorna o snapshot completo unificado das Etapas 1, 2 (Caminho A) e 3 (Caminho B) e sincroniza _broker_flow."""
     try:
         from core.profit_mt5_flow_engine import flow_engine_singleton
-        with _compass_lock_for(date_str):
-            snap = flow_engine_singleton.update(date_str=date_str)
+        today_str = datetime.now().strftime("%Y-%m-%d")
+        is_live_req = not (isinstance(date_str, str) and bool(date_str.strip()) and date_str.strip() != today_str)
+        snap = None
+        if is_live_req:
+            cached_snap = getattr(flow_engine_singleton, "_cached_payload", None)
+            cache_age = time.time() - float(getattr(flow_engine_singleton, "_last_update_ts", 0.0) or 0.0)
+            if isinstance(cached_snap, dict) and cached_snap.get("ok") and cache_age < 45.0:
+                snap = cached_snap
+        if snap is None:
+            with _compass_lock_for(date_str):
+                snap = flow_engine_singleton.update(date_str=date_str)
         win_b = snap.get("WIN", {}).get("brokers", {})
         if win_b and not snap.get("is_historical"):
             any_vol = False
@@ -2690,7 +2769,14 @@ async def post_divergencias_motor(request: Request):
         from core.div_engines_view import detect
         asset = str(body.get("asset", "WIN")).upper()
         engine = str(body.get("engine", "v2.1"))
-        divs = detect(asset, body.get("bars") or [], body.get("walls") or [], engine, trades=body.get("trades") or [])
+        divs = await asyncio.to_thread(
+            detect,
+            asset,
+            body.get("bars") or [],
+            body.get("walls") or [],
+            engine,
+            trades=body.get("trades") or [],
+        )
         return {"ok": True, "asset": asset, "engine": engine, "divergences": divs}
     except Exception as e:
         return {"ok": False, "error": str(e)}

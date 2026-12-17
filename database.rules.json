@@ -2,13 +2,7 @@
   "rules": {
     ".read": false,
     ".write": false,
-    "dashboard": {
-      ".read": true
-    },
-    "history_30d": {
-      ".read": true
-    },
-    "daily_levels": {
+    "public_5199": {
       ".read": true
     }
   }
