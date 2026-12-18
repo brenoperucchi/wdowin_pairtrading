@@ -1,6 +1,6 @@
 import React, { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { opsCapital } from "../utils/opsLedger.js";
+import { EXIT_REASON_TXT, opsCapitalDay, opsExitsFor } from "../utils/opsLedger.js";
 import { anchorMiddle } from "../utils/anchorMiddle.js";
 
 /** Liga a medição ao elemento: refaz no scroll (inclusive de contêineres), no resize e quando o elemento muda de tamanho. */
@@ -42,20 +42,29 @@ function useAnchorMiddle(anchorRef) {
 const fmt = (v, dec = 0) => Number(v || 0).toLocaleString("pt-BR", { minimumFractionDigits: dec, maximumFractionDigits: dec });
 const brlTxt = (v) => `${v >= 0 ? "+" : "−"}R$ ${fmt(Math.abs(v), 0)}`;
 const ptsTxt = (v, dec) => `${v >= 0 ? "+" : "−"}${fmt(Math.abs(v), dec)}p`;
+const shortName = (label) => `E${String(label || "").replace(/\D+/g, "") || "?"}`;
+const DRAWER_W = 356;
 
 /**
  * Capital do dia em gaveta presa na borda direita do navegador (a aba fica na margem da página, fora do gráfico, na
  * altura do meio do gráfico: `anchorRef`).
  * Renderizada em portal (`container`, padrão document.body): o cartão do gráfico tem transform da animação de entrada,
  * que prenderia um position: fixed dentro dele. Em tela cheia o container é o próprio elemento da tela cheia.
- * Tudo vem das operações do motor único (core/div_ops_ledger.py) na saída escolhida, as mesmas desenhadas no gráfico.
+ * Tudo vem do registro do motor único (core/div_ops_ledger.py), as mesmas operações desenhadas no gráfico. Começa com
+ * todas as estratégias juntas e deixa escolher uma só (pedido do Breno, 18/12/2026); cada operação traz MFE e MAE.
  */
-export default function OpsCapitalDrawer({ open, onToggle, asset, ops, bars, exitLabel, container, anchorRef }) {
+export default function OpsCapitalDrawer({ open, onToggle, asset, ledger, bars, container, anchorRef }) {
     const [contracts, setContracts] = useState(1);
+    const [choice, setChoice] = useState("todas");
+    const [order, setOrder] = useState("desc");
     const tabTop = useAnchorMiddle(anchorRef);
     const dec = asset === "WDO" ? 1 : 0;
-    const c = opsCapital(ops || [], bars || [], asset, contracts);
+    const exits = opsExitsFor(asset);
+    const pick = exits.some((x) => x.id === choice) ? choice : "todas";
+    const c = opsCapitalDay(ledger, bars || [], asset, contracts, pick, order);
     const col = c.totalBrl >= 0 ? "var(--mw-pos)" : "var(--mw-neg)";
+    const pickLabel = pick === "todas" ? (exits.length > 1 ? "Todas as estratégias" : exits[0].label)
+        : (exits.find((x) => x.id === pick) || {}).label;
 
     // curva de capital
     const w = 300;
@@ -71,6 +80,7 @@ export default function OpsCapitalDrawer({ open, onToggle, asset, ops, bars, exi
     const X = (i) => padL + (c.points.length > 1 ? (i / (c.points.length - 1)) * (w - padL - padR) : 0);
     const Y = (v) => padT + (1 - (v - lo) / span) * (h - padT - padB);
     const line = c.points.map((p, i) => `${X(i)},${Y(p.brl)}`).join(" ");
+    const cardStyle = { background: "var(--mw-bg)", border: "1px solid var(--mw-hairline)", borderRadius: 6, padding: "6px 8px" };
 
     const target = container || (typeof document !== "undefined" ? document.body : null);
     if (!target) return null;
@@ -86,7 +96,7 @@ export default function OpsCapitalDrawer({ open, onToggle, asset, ops, bars, exi
                 style={{
                     position: "fixed",
                     top: tabTop ?? "50%",
-                    right: open ? 332 : 0,
+                    right: open ? DRAWER_W : 0,
                     transform: "translateY(-50%)",
                     zIndex: 1101,
                     width: 22,
@@ -120,7 +130,7 @@ export default function OpsCapitalDrawer({ open, onToggle, asset, ops, bars, exi
                     top: 0,
                     right: 0,
                     bottom: 0,
-                    width: 332,
+                    width: DRAWER_W,
                     zIndex: 1100,
                     transform: open ? "translateX(0)" : "translateX(100%)",
                     transition: "transform 180ms ease",
@@ -138,7 +148,7 @@ export default function OpsCapitalDrawer({ open, onToggle, asset, ops, bars, exi
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
                     <div>
                         <div style={{ fontSize: 13, fontWeight: 600, color: "var(--mw-text-1)" }}>Capital do dia · {asset}</div>
-                        <div className="mw-mono" style={{ fontSize: 10, color: "var(--mw-text-3)" }}>{exitLabel} · antes de custos</div>
+                        <div className="mw-mono" style={{ fontSize: 10, color: "var(--mw-text-3)" }}>{pickLabel} · antes de custos</div>
                     </div>
                     <div style={{ display: "flex", gap: 4 }}>
                         {[1, 5, 10].map((n) => (
@@ -150,22 +160,51 @@ export default function OpsCapitalDrawer({ open, onToggle, asset, ops, bars, exi
                     </div>
                 </div>
 
-                <div style={{ display: "grid", gridTemplateColumns: "1.35fr 1fr 0.95fr", gap: 6 }}>
+                {exits.length > 1 && (
+                    <div className="mw-track" role="group" aria-label="Estratégia do capital do dia" data-testid="ops-capital-choice"
+                        style={{ alignSelf: "flex-start" }}>
+                        {[{ id: "todas", label: "Todas" }, ...exits].map((x) => (
+                            <button key={x.id} type="button" className="mw-btn" data-active={pick === x.id ? "true" : "false"}
+                                onClick={() => setChoice(x.id)} title={x.rule || "Estratégia 1 e Estratégia 2 juntas"}
+                                style={{ height: 26, fontSize: 11.5 }}>
+                                {pick === x.id && <span className="mw-dot-accent" />}
+                                <span>{x.label}</span>
+                            </button>
+                        ))}
+                    </div>
+                )}
+
+                <div style={{ display: "grid", gridTemplateColumns: "1.3fr 1fr 1fr", gap: 6 }}>
                     {[
                         ["Saldo", brlTxt(c.totalBrl), col, ptsTxt(c.totalPts, dec)],
                         ["Ganho/perda", c.profitFactor === null ? "—" : `${fmt(c.profitFactor, 2)}x`,
                             c.profitFactor === null || c.profitFactor >= 1 ? "var(--mw-pos)" : "var(--mw-neg)", `${c.count} op`],
-                        ["DD máx", `−R$ ${fmt(c.maxDdBrl, 0)}`, "var(--mw-neg)", ""],
+                        ["DD máx", `−R$ ${fmt(c.maxDdBrl, 0)}`, "var(--mw-neg)", c.winRate === null ? "" : `acerto ${fmt(c.winRate * 100, 0)}%`],
                     ].map(([lbl, val, color, sub]) => (
-                        <div key={lbl} style={{ background: "var(--mw-bg)", border: "1px solid var(--mw-hairline)", borderRadius: 6, padding: "6px 8px" }}>
+                        <div key={lbl} style={cardStyle}>
                             <div style={{ fontSize: 10, color: "var(--mw-text-3)" }}>{lbl}</div>
-                            <div className="mw-mono" style={{ fontSize: 13, fontWeight: 600, color, whiteSpace: "nowrap" }}>
-                                {val}
-                                {sub && <span style={{ fontSize: 10, color: "var(--mw-text-3)", fontWeight: 400, marginLeft: 4 }}>({sub})</span>}
-                            </div>
+                            <div className="mw-mono" style={{ fontSize: 13, fontWeight: 600, color, whiteSpace: "nowrap" }}>{val}</div>
+                            {sub && <div className="mw-mono" style={{ fontSize: 9.5, color: "var(--mw-text-3)", whiteSpace: "nowrap" }}>{sub}</div>}
                         </div>
                     ))}
                 </div>
+
+                {pick === "todas" && exits.length > 1 && (
+                    <div className="mw-mono" data-testid="ops-capital-by-strategy"
+                        style={{ display: "flex", gap: 6, fontSize: 10.5, color: "var(--mw-text-2)" }}>
+                        {exits.map((x) => {
+                            const st = c.byStrategy[x.id] || { brl: 0, pts: 0, count: 0 };
+                            return (
+                                <div key={x.id} style={{ ...cardStyle, flex: 1, padding: "4px 8px", display: "flex", justifyContent: "space-between", gap: 6 }}>
+                                    <span>{x.label}</span>
+                                    <span style={{ color: st.brl >= 0 ? "var(--mw-pos)" : "var(--mw-neg)", fontWeight: 600, whiteSpace: "nowrap" }}>
+                                        {brlTxt(st.brl)}
+                                    </span>
+                                </div>
+                            );
+                        })}
+                    </div>
+                )}
 
                 <svg viewBox={`0 0 ${w} ${h}`} style={{ width: "100%", height: "auto", display: "block", background: "var(--mw-bg)", borderRadius: 8, border: "1px solid var(--mw-hairline)" }}>
                     <line x1={padL} y1={Y(0)} x2={w - padR} y2={Y(0)} stroke="var(--mw-text-3)" strokeOpacity="0.35" strokeDasharray="3,3" />
@@ -184,25 +223,56 @@ export default function OpsCapitalDrawer({ open, onToggle, asset, ops, bars, exi
                     )}
                 </svg>
 
-                <div style={{ display: "flex", flexDirection: "column", gap: 5, overflowY: "auto", borderTop: "1px solid var(--mw-hairline)", paddingTop: 8, minHeight: 0 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderTop: "1px solid var(--mw-hairline)", paddingTop: 8 }}>
+                    <span style={{ fontSize: 11.5, fontWeight: 600, color: "var(--mw-text-2)" }}>Operações · {c.count}</span>
+                    <button type="button" className="mw-btn mw-mono" data-testid="ops-capital-order"
+                        onClick={() => setOrder(order === "desc" ? "asc" : "desc")}
+                        title="Ordem pelo horário de entrada" style={{ height: 22, padding: "0 8px", fontSize: 10.5 }}>
+                        {order === "desc" ? "Mais novas primeiro ↓" : "Mais antigas primeiro ↑"}
+                    </button>
+                </div>
+
+                <div style={{ display: "flex", flexDirection: "column", gap: 5, overflowY: "auto", minHeight: 0, flex: "1 1 auto" }}>
                     {c.rows.length === 0 ? (
                         <div className="mw-mono" style={{ fontSize: 11, color: "var(--mw-text-3)", textAlign: "center", padding: "12px 0" }}>
                             Nenhuma operação neste pregão.
                         </div>
-                    ) : [...c.rows].reverse().map((r) => (
-                        <div key={`${r.label}-${r.entryTime}`} className="mw-mono" data-testid="ops-capital-row"
-                            style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 10.5, padding: "5px 8px", borderRadius: 6, background: "var(--mw-bg)", border: "1px solid var(--mw-hairline)", gap: 8 }}>
-                            <div style={{ display: "flex", alignItems: "center", gap: 6, whiteSpace: "nowrap" }}>
-                                <span style={{ color: "var(--mw-text-2)", fontWeight: 500 }}>{r.entryTime}</span>
-                                <span style={{ color: r.side > 0 ? "var(--mw-pos)" : "var(--mw-neg)", fontWeight: 600 }}>{r.side > 0 ? "▲" : "▼"} {r.label}</span>
-                                <span style={{ color: "var(--mw-text-3)" }}>@{fmt(r.entryPrice, dec)}</span>
+                    ) : c.rows.map((r) => (
+                        <div key={r.key} className="mw-mono" data-testid="ops-capital-row"
+                            style={{ display: "flex", flexDirection: "column", gap: 3, fontSize: 10.5, padding: "5px 8px", borderRadius: 6, background: "var(--mw-bg)", border: "1px solid var(--mw-hairline)" }}>
+                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                                <div style={{ display: "flex", alignItems: "center", gap: 6, whiteSpace: "nowrap" }}>
+                                    <span style={{ color: "var(--mw-text-2)", fontWeight: 500 }}>{r.entryTime}→{r.open ? "…" : r.exitTime}</span>
+                                    <span style={{ color: r.side > 0 ? "var(--mw-pos)" : "var(--mw-neg)", fontWeight: 600 }}>{r.side > 0 ? "▲" : "▼"} {r.label}</span>
+                                    {pick === "todas" && exits.length > 1 && (
+                                        <span title={r.strategy} style={{ fontSize: 9.5, color: "var(--mw-accent-ink)", border: "1px solid var(--mw-accent-border)", borderRadius: 4, padding: "0 4px" }}>
+                                            {shortName(r.strategy)}
+                                        </span>
+                                    )}
+                                    <span style={{ color: "var(--mw-text-3)" }}>@{fmt(r.entryPrice, dec)}</span>
+                                </div>
+                                <span style={{ fontWeight: 600, whiteSpace: "nowrap", color: r.open ? "var(--mw-flip)" : (r.pts >= 0 ? "var(--mw-pos)" : "var(--mw-neg)") }}>
+                                    {brlTxt(r.brl)} ({ptsTxt(r.pts, dec)})
+                                </span>
                             </div>
-                            <span style={{ fontWeight: 600, whiteSpace: "nowrap", color: r.open ? "var(--mw-flip)" : (r.pts >= 0 ? "var(--mw-pos)" : "var(--mw-neg)") }}>
-                                {brlTxt(r.brl)} ({ptsTxt(r.pts, dec)}){r.open ? " · aberta" : ""}
-                            </span>
+                            <div style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 9.5, color: "var(--mw-text-3)", whiteSpace: "nowrap" }}>
+                                <span title="MFE: o máximo que a operação chegou a favor · MAE: o máximo contra (barras de 5 min)">
+                                    MFE <span style={{ color: "var(--mw-pos)" }}>{r.mfe === null ? "—" : ptsTxt(r.mfe, dec)}</span>
+                                    {" · "}MAE <span style={{ color: "var(--mw-neg)" }}>{r.mae === null ? "—" : ptsTxt(r.mae, dec)}</span>
+                                </span>
+                                <span>{r.open ? "em operação" : (EXIT_REASON_TXT[r.exitReason] || r.exitReason || "")}</span>
+                            </div>
                         </div>
                     ))}
                 </div>
+
+                {c.rows.length > 0 && (
+                    <div className="mw-mono" data-testid="ops-capital-total"
+                        style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 11.5, fontWeight: 600, padding: "6px 8px", borderRadius: 6, border: "1px solid var(--mw-hairline-strong)", background: "var(--mw-bg)" }}>
+                        <span style={{ color: "var(--mw-text-2)" }}>Total · {c.count} op</span>
+                        <span style={{ color: col, whiteSpace: "nowrap" }}>{brlTxt(c.totalBrl)} ({ptsTxt(c.totalPts, dec)})</span>
+                    </div>
+                )}
             </aside>
         </>
     ), target);

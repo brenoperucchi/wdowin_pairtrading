@@ -271,3 +271,109 @@ export function opsCapital(ops, bars, asset, contracts = 1) {
         profitFactor: loss > 0 ? gain / loss : (gain > 0 ? null : 0), maxDdBrl: maxDd * k, count: rows.length,
     };
 }
+
+const hhmm = (t) => String(t || "").slice(0, 5);
+
+/**
+ * MFE e MAE de uma operação em pontos (máximo a favor e máximo contra, desde a entrada até a saída), medidos nas barras
+ * M5. Na barra da saída por stop ou alvo o preço pode ter passado do nível depois que a operação fechou: ali o lado que
+ * fechou fica limitado ao próprio stop ou alvo. Sem barras no intervalo, devolve null.
+ */
+export function opsExcursion(op, bars, lastTime = "") {
+    const e = Number(op.entry_price);
+    const side = op.side > 0 ? 1 : -1;
+    const open = op.status !== "ENCERRADA";
+    const t0 = hhmm(op.entry_time);
+    const t1 = open ? hhmm(lastTime) : hhmm(op.exit_time);
+    if (!(e > 0) || !t0 || !t1) return { mfe: null, mae: null };
+    let mfe = 0;
+    let mae = 0;
+    let seen = false;
+    for (const b of bars || []) {
+        const t = hhmm(b?.time);
+        const hi = Number(b?.high);
+        const lo = Number(b?.low);
+        if (!t || t < t0 || t > t1 || !(hi > 0) || !(lo > 0)) continue;
+        seen = true;
+        let fav = side > 0 ? hi - e : e - lo;
+        let adv = side > 0 ? lo - e : e - hi;
+        if (!open && t === t1) {
+            if (op.exit_reason === "stop") adv = Math.max(adv, Number(op.pts));
+            if (op.exit_reason === "alvo") fav = Math.min(fav, Number(op.pts));
+        }
+        mfe = Math.max(mfe, fav);
+        mae = Math.min(mae, adv);
+    }
+    if (!seen) return { mfe: null, mae: null };
+    if (!open) {
+        mfe = Math.max(mfe, Number(op.pts) || 0);
+        mae = Math.min(mae, Number(op.pts) || 0);
+    }
+    return { mfe, mae };
+}
+
+/**
+ * Capital do dia com uma ou todas as estratégias do registro (pedido do Breno, 18/12/2026).
+ * `choice`: "todas" ou o id da saída ("card_op", "fixo"). A curva soma na ordem em que as operações fecharam (a aberta
+ * entra por último, no último fechamento); a lista vem pela ordem de horário pedida em `order` ("desc" = mais novas
+ * primeiro). Cada linha traz a estratégia, o MFE e o MAE.
+ */
+export function opsCapitalDay(ledger, bars, asset, contracts = 1, choice = "todas", order = "desc") {
+    const k = (BRL_PER_PT[asset] ?? BRL_PER_PT.WIN) * contracts;
+    const list = (bars || []).filter((b) => b && b.time);
+    const last = list.slice(-1)[0];
+    const lastTime = last ? hhmm(last.time) : "";
+    const exits = opsExitsFor(asset).filter((x) => choice === "todas" || x.id === choice);
+    const rows = [];
+    for (const ex of exits) {
+        for (const op of ledger?.exits?.[ex.id]?.ops || []) {
+            const open = op.status !== "ENCERRADA";
+            const pts = open
+                ? (last ? (Number(last.close) - Number(op.entry_price)) * (op.side > 0 ? 1 : -1) : 0)
+                : Number(op.pts || 0);
+            const { mfe, mae } = opsExcursion(op, list, lastTime);
+            rows.push({
+                key: `${ex.id}-${op.label}-${op.entry_time}`, exitId: ex.id, strategy: ex.label,
+                label: op.label, side: op.side > 0 ? 1 : -1, entryTime: hhmm(op.entry_time), entryPrice: Number(op.entry_price),
+                exitTime: open ? (lastTime || hhmm(op.entry_time)) : hhmm(op.exit_time), exitReason: open ? null : op.exit_reason,
+                open, pts, brl: pts * k, mfe, mae,
+            });
+        }
+    }
+    // curva: na ordem de fechamento; aberta por último
+    const byClose = [...rows].sort((a, b) => (a.open - b.open) || a.exitTime.localeCompare(b.exitTime)
+        || a.entryTime.localeCompare(b.entryTime));
+    const points = [{ time: "09:00", brl: 0, pts: 0, win: null }];
+    let cum = 0;
+    let peak = 0;
+    let maxDd = 0;
+    let gain = 0;
+    let loss = 0;
+    let wins = 0;
+    let closed = 0;
+    const byStrategy = {};
+    for (const r of byClose) {
+        cum += r.pts;
+        if (!r.open) {
+            closed += 1;
+            if (r.pts > 0) wins += 1;
+            if (r.pts >= 0) gain += r.pts;
+            else loss += -r.pts;
+        }
+        peak = Math.max(peak, cum);
+        maxDd = Math.max(maxDd, peak - cum);
+        points.push({ time: r.exitTime, brl: cum * k, pts: cum, win: r.open ? null : r.pts >= 0 });
+        const s = (byStrategy[r.exitId] ||= { label: r.strategy, pts: 0, brl: 0, count: 0 });
+        s.pts += r.pts;
+        s.brl += r.brl;
+        s.count += 1;
+    }
+    const dir = order === "asc" ? 1 : -1;
+    rows.sort((a, b) => dir * (a.entryTime.localeCompare(b.entryTime) || a.exitTime.localeCompare(b.exitTime)
+        || a.exitId.localeCompare(b.exitId)));
+    return {
+        rows, points, totalPts: cum, totalBrl: cum * k,
+        profitFactor: loss > 0 ? gain / loss : (gain > 0 ? null : 0), maxDdBrl: maxDd * k, count: rows.length,
+        winRate: closed ? wins / closed : null, byStrategy,
+    };
+}

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { opsCapital } from "../src/utils/opsLedger.js";
+import { opsCapital, opsCapitalDay, opsExcursion } from "../src/utils/opsLedger.js";
 
 const FIX = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures");
 const { ledger, bars } = JSON.parse(fs.readFileSync(path.join(FIX, "ops_ledger_WIN_2026-12-16.json"), "utf8"));
@@ -30,4 +30,41 @@ test("operação aberta é marcada no último fechamento", () => {
     assert.equal(c.rows[0].open, true);
     assert.equal(c.totalPts, 10);
     assert.equal(c.rows[0].exitTime, "10:05");
+});
+
+// Capital do dia com escolha de estratégia, ordem de horário e MFE/MAE (pedido do Breno, 18/12/2026)
+test("todas as estratégias: soma as duas saídas, curva na ordem de fechamento, lista das mais novas para as mais antigas", () => {
+    const c = opsCapitalDay(ledger, bars, "WIN", 1, "todas", "desc");
+    assert.equal(c.count, 7);
+    assert.equal(c.totalPts, 800);
+    assert.equal(c.totalBrl, 160);
+    assert.equal(c.byStrategy.card_op.pts, 360);
+    assert.equal(c.byStrategy.fixo.pts, 440);
+    assert.deepEqual(c.rows.map((r) => `${r.strategy}:${r.label}@${r.entryTime}`), [
+        "Estratégia 1:V3@16:05", "Estratégia 2:V4@16:05", "Estratégia 1:C2@15:10", "Estratégia 2:C3@15:10",
+        "Estratégia 2:C2@14:45", "Estratégia 1:V1@10:15", "Estratégia 2:V1@10:15",
+    ]);
+    const times = c.points.map((p) => p.time);
+    assert.deepEqual(times, [...times].sort());
+    assert.equal(c.points.at(-1).pts, 800);
+});
+
+test("uma estratégia só e ordem das mais antigas primeiro", () => {
+    const c = opsCapitalDay(ledger, bars, "WIN", 1, "card_op", "asc");
+    assert.deepEqual(c.rows.map((r) => r.label), ["V1", "C2", "V3"]);
+    assert.equal(c.totalPts, 360);
+    assert.equal(Number(c.winRate.toFixed(2)), 0.67);
+    assert.deepEqual([...new Set(opsCapitalDay(ledger, bars, "WDO", 1, "todas").rows.map((r) => r.exitId))], ["card_op"]);
+    assert.deepEqual(opsCapitalDay(null, bars, "WIN").rows, []);
+});
+
+test("MFE e MAE: alvo e stop limitam o lado que fechou na barra da saída", () => {
+    const fixo = Object.fromEntries(ledger.exits.fixo.ops.map((o) => [o.label, o]));
+    const alvo = opsExcursion(fixo.V1, bars);
+    assert.equal(alvo.mfe, 240);
+    assert.ok(alvo.mae <= 0);
+    assert.equal(opsExcursion(fixo.C2, bars).mae, -280);
+    const aberta = opsExcursion({ side: 1, status: "EM_OPERACAO", entry_price: 1000, entry_time: "10:00" },
+        [{ time: "10:00", high: 1030, low: 990 }, { time: "10:05", high: 1050, low: 1010 }], "10:05");
+    assert.deepEqual(aberta, { mfe: 50, mae: -10 });
 });
