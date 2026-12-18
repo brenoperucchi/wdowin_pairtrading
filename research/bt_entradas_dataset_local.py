@@ -12,6 +12,10 @@ Limites conhecidos (ver memória dataset-mt5-div-wall): fluxo sintético (não �
 novembro com dias repetidos, rolagem do WIN$N não tratada. Serve para comparar regras de saída entre si.
 
 Uso: python research/bt_entradas_dataset_local.py 2026-05-11 2026-11-30 ~/.cache/mw-dataset/motor_unico
+     python research/bt_entradas_dataset_local.py 2026-01-02 2026-11-30 ~/.cache/mw-dataset/motor_unico_b3 \
+         ~/.cache/mw-dataset/walls/walls_b3_backfill.json
+O 4º argumento (opcional) troca as Walls pelas recalculadas com o motor atual (research/walls_backfill_b3_local.py)
+nos dias que ele tiver; os outros dias ficam com as Walls de antes (ks4 a partir de 26/10).
 """
 import json
 import os
@@ -49,6 +53,8 @@ def main() -> int:
     os.makedirs(os.path.join(out, "entradas"), exist_ok=True)
     os.makedirs(os.path.join(out, "walls_largura"), exist_ok=True)
     ww = load_walls()
+    if len(sys.argv) > 4:
+        ww.update(json.load(open(os.path.expanduser(sys.argv[4]), encoding="utf-8")))
     B = pd.read_csv(f"{D}/v1/WIN_bars.csv.gz")
     prev_closes: list = []
     n = 0
