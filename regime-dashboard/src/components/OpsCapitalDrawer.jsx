@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { createPortal } from "react-dom";
 import { opsCapital } from "../utils/opsLedger.js";
 
 const fmt = (v, dec = 0) => Number(v || 0).toLocaleString("pt-BR", { minimumFractionDigits: dec, maximumFractionDigits: dec });
@@ -6,10 +7,12 @@ const brlTxt = (v) => `${v >= 0 ? "+" : "−"}R$ ${fmt(Math.abs(v), 0)}`;
 const ptsTxt = (v, dec) => `${v >= 0 ? "+" : "−"}${fmt(Math.abs(v), dec)}p`;
 
 /**
- * Capital do dia em gaveta sobre o gráfico (a aba fica na borda direita; o gráfico continua com 100% da largura).
+ * Capital do dia em gaveta presa na borda direita do navegador (a aba fica na margem da página, fora do gráfico).
+ * Renderizada em portal (`container`, padrão document.body): o cartão do gráfico tem transform da animação de entrada,
+ * que prenderia um position: fixed dentro dele. Em tela cheia o container é o próprio elemento da tela cheia.
  * Tudo vem das operações do motor único (core/div_ops_ledger.py) na saída escolhida, as mesmas desenhadas no gráfico.
  */
-export default function OpsCapitalDrawer({ open, onToggle, asset, ops, bars, exitLabel }) {
+export default function OpsCapitalDrawer({ open, onToggle, asset, ops, bars, exitLabel, container }) {
     const [contracts, setContracts] = useState(1);
     const dec = asset === "WDO" ? 1 : 0;
     const c = opsCapital(ops || [], bars || [], asset, contracts);
@@ -30,7 +33,9 @@ export default function OpsCapitalDrawer({ open, onToggle, asset, ops, bars, exi
     const Y = (v) => padT + (1 - (v - lo) / span) * (h - padT - padB);
     const line = c.points.map((p, i) => `${X(i)},${Y(p.brl)}`).join(" ");
 
-    return (
+    const target = container || (typeof document !== "undefined" ? document.body : null);
+    if (!target) return null;
+    return createPortal((
         <>
             <button
                 type="button"
@@ -40,12 +45,12 @@ export default function OpsCapitalDrawer({ open, onToggle, asset, ops, bars, exi
                 title={open ? "Fechar o capital do dia" : "Abrir o capital do dia (operações do motor)"}
                 className="mw-mono"
                 style={{
-                    position: "absolute",
+                    position: "fixed",
                     top: "50%",
                     right: open ? 332 : 0,
                     transform: "translateY(-50%)",
-                    zIndex: 31,
-                    width: 26,
+                    zIndex: 1101,
+                    width: 22,
                     padding: "10px 0",
                     border: "1px solid var(--mw-hairline)",
                     borderRight: open ? "1px solid var(--mw-hairline)" : "none",
@@ -71,12 +76,12 @@ export default function OpsCapitalDrawer({ open, onToggle, asset, ops, bars, exi
                 data-testid="ops-capital-drawer"
                 aria-hidden={!open}
                 style={{
-                    position: "absolute",
+                    position: "fixed",
                     top: 0,
                     right: 0,
                     bottom: 0,
                     width: 332,
-                    zIndex: 30,
+                    zIndex: 1100,
                     transform: open ? "translateX(0)" : "translateX(100%)",
                     transition: "transform 180ms ease",
                     background: "var(--mw-card)",
@@ -160,5 +165,5 @@ export default function OpsCapitalDrawer({ open, onToggle, asset, ops, bars, exi
                 </div>
             </aside>
         </>
-    );
+    ), target);
 }

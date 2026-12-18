@@ -1783,7 +1783,7 @@ function FluxoRealAsgChart({
         >
             {embeddedHeader}
 
-            {/* Capital do dia em gaveta sobre o gráfico, só com as operações do motor único (aba na borda direita) */}
+            {/* Capital do dia em gaveta presa na borda direita do navegador, só com as operações do motor único */}
             {isDivSignalsHost() && divEngine !== "NENHUMA" && (
                 <OpsCapitalDrawer
                     open={capitalParam === "1"}
@@ -1792,6 +1792,7 @@ function FluxoRealAsgChart({
                     ops={ledgerExit?.ops || []}
                     bars={m5RawSeries.filter((pt) => pt && !pt.is_prev_day)}
                     exitLabel={(opsExitsFor(symKey).find((e) => e.id === opsExitKey) || {}).label || ""}
+                    container={isFull && !fullFallback ? chartBoxRef.current : undefined}
                 />
             )}
 
