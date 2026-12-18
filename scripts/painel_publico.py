@@ -77,6 +77,16 @@ def _sanitize_etapa1_5176(raw_bytes: bytes) -> bytes:
     return json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
 
 
+# Campos por barra M5 que o front não lê (conferido por busca no código). O plano core não precisa recebê-los.
+_M5_UNUSED_FIELDS = frozenset((
+    "is_bar_closed", "hft_vol_bar", "rlp_vol_bar", "rlp_deals_bar", "cvd_total", "cvd_rlp",
+    "dealer_hedge_bar", "dealer_hedge_open", "dealer_score_bar", "gex_magnet_wall", "gex_regime_bar",
+    "gex_norm_gamma", "price_upper_trava", "price_lower_trava", "price_mid_trava", "nwe_mae", "nwe_slope",
+    "nwe_pos_band", "sup_w", "res_w", "min_2bar", "max_2bar", "lower_wick", "upper_wick",
+    "flow_upper_trava", "flow_lower_trava", "window_entry_price", "is_window_start", "swing_divergence",
+))
+
+
 def _sanitize_etapa1(raw_bytes: bytes) -> bytes:
     """Remove dados internos (estratégias, corretoras, sinais/trades, logs RTD) antes de expor ao público."""
     try:
@@ -96,6 +106,12 @@ def _sanitize_etapa1(raw_bytes: bytes) -> bytes:
         ca = asset.get("caminho_a")
         if isinstance(ca, dict):
             ca.pop("signals_scorecard", None)
+            series = ca.get("m5_dealer_vs_flow_series")
+            if isinstance(series, list):
+                ca["m5_dealer_vs_flow_series"] = [
+                    {k: v for k, v in bar.items() if k not in _M5_UNUSED_FIELDS} if isinstance(bar, dict) else bar
+                    for bar in series
+                ]
             raw_sigs = ca.get("signals_log")
             if isinstance(raw_sigs, list):
                 ca["signals_log"] = [
