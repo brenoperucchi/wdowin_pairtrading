@@ -52,8 +52,16 @@ VARIANTS = {
     "S2": {"opp": "estrategia2"},
     "B + Z-borda": {"opp": "gatilho", "zone": "borda"},
     "S2 + Z-borda": {"opp": "estrategia2", "zone": "borda"},
+    # ideias de 18/12 depois do diagnóstico das perdas (stops = -94.865 em 212 operações no dataset local)
+    "BE 150": {"be": 150},
+    "BE 250": {"be": 250},
+    "BE 400": {"be": 400},
+    "sem 10h": {"skip": ("10:00", "11:00")},
+    "Z-max encerra dia": {"zone": "max", "zone_stop_day": True},
+    "Z-borda encerra dia": {"zone": "borda", "zone_stop_day": True},
 }
 _orig_open_op = L._open_op
+_orig_check_levels = L._check_levels
 _orig_process_entries = L._process_entries
 CTX: dict = {}
 
@@ -85,7 +93,24 @@ def patched_open_op(st, mode, ev, entry_bar, entry_idx, at, catchup):
     if mode == "card_op" and v.get("zone"):
         tp = zone_target(op["entry_price"], op["side"], v["zone"])
         op["target_price"] = float(tp) if tp is not None else None
+    if mode == "card_op":
+        op["_e1"] = True
     return op
+
+
+def patched_check_levels(op, bar, at):
+    """BE: depois de andar X pts a favor (medido em barra fechada), o stop vai para a entrada + 10 (custo)."""
+    hit = _orig_check_levels(op, bar, at)
+    be = CTX["variant"].get("be")
+    if hit and op.get("_e1") and op.get("exit_reason") == "alvo" and CTX["variant"].get("zone_stop_day"):
+        CTX["day_blocked"] = True
+    if hit or not be or not op.get("_e1") or not bar.get("closed"):
+        return hit
+    e, side = op["entry_price"], op["side"]
+    fav = (bar["high"] - e) if side > 0 else (e - bar["low"])
+    if fav >= be:
+        op["stop_price"] = max(op["stop_price"], e + 10) if side > 0 else min(op["stop_price"], e - 10)
+    return False
 
 
 def patched_opp_bars(st, side):
@@ -99,6 +124,13 @@ def patched_opp_bars(st, side):
 
 
 def patched_process_entries(st, mode, allbars, n_closed, at, catchup):
+    v = CTX["variant"]
+    if mode == "card_op" and (v.get("skip") or CTX.get("day_blocked")):
+        used = st["modes"][mode].setdefault("used_events", [])
+        for ev_i, ev in enumerate(st["events"]):
+            if ev["kind"] == "gatilho" and ev_i not in used and (
+                    CTX.get("day_blocked") or (v.get("skip") and v["skip"][0] <= ev["bar_time"] < v["skip"][1])):
+                used.append(ev_i)
     if mode == "card_op" and CTX["variant"].get("virada"):
         ms = st["modes"][mode]
         used = ms.setdefault("used_events", [])
@@ -120,10 +152,12 @@ def patched_process_entries(st, mode, allbars, n_closed, at, catchup):
 L._open_op = patched_open_op
 L._opp_bars = patched_opp_bars
 L._process_entries = patched_process_entries
+L._check_levels = patched_check_levels
 
 
 def replay_live(d: str, bars: list[dict], walls: list[dict], asset: str) -> dict:
     st = L.new_state(d, asset)
+    CTX["day_blocked"] = False
     n_all = len(bars)
     for n in range(1, n_all + 1):
         bs = [dict(b, closed=True) for b in bars[:n]]
@@ -179,7 +213,8 @@ def main() -> int:
     for asset in [x.strip() for x in a.assets.split(",")]:
         cost = COST[asset]
         print(f"== {asset} · Estratégia 1 (1 contrato; 'líquido' desconta {cost:g} pts por operação)")
-        print(f"  {'variante':16s} {'op':>4s} {'pos':>4s} {'bruto':>8s} {'líquido':>8s} {'drawdown':>9s} {'meses+':>7s}  saídas")
+        half = days[len(days) // 2][0]
+        print(f"  {'variante':18s} {'op':>4s} {'pos':>4s} {'bruto':>8s} {'líquido':>8s} {'1ª met.':>8s} {'2ª met.':>8s} {'drawdown':>9s} {'meses+':>7s}  saídas  (2ª metade a partir de {half})")
         monthly: dict = {}
         jobs = [(nm, k, asset) for nm in names for k, (d, inp, _) in enumerate(days) if asset in inp]
         import multiprocessing
@@ -212,7 +247,9 @@ def main() -> int:
                 peak = max(peak, eq)
                 dd = min(dd, eq - peak)
             mpos = sum(1 for mm in monthly.values() if mm.get(name, 0) > 0)
-            print(f"  {name:16s} {n:4d} {pos:4d} {pts:+8.0f} {pts - n * cost:+8.0f} {dd:+9.0f} {mpos:>3d}/{len(monthly):<3d}  {why}")
+            h1 = sum(dp for d, dp in by_day if d < half)
+            h2 = sum(dp for d, dp in by_day if d >= half)
+            print(f"  {name:18s} {n:4d} {pos:4d} {pts:+8.0f} {pts - n * cost:+8.0f} {h1:+8.0f} {h2:+8.0f} {dd:+9.0f} {mpos:>3d}/{len(monthly):<3d}  {why}")
         print(f"\n  por mês (líquido, pts):")
         print("  " + f"{'mês':8s}" + "".join(f"{nm[:16]:>18s}" for nm in names))
         for mo in sorted(monthly):
