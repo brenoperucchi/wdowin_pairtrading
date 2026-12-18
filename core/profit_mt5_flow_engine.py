@@ -109,6 +109,8 @@ def list_available_gex_dates(limit: int = 260) -> list:
         os.path.join(PROJECT_ROOT, "mt5", "Files", "magicwalls_gex_win_history.csv"),
         os.path.join(COMMON_FILES_DIR, "magicwalls_gex_win_history.csv"),
     ]
+    is_day = lambda d: len(d) == 10 and d[4] == "-" and d[7] == "-"  # noqa: E731
+    # Junta todos os históricos (antes parava no primeiro que existisse, mesmo velho)
     for path in hist_candidates:
         if os.path.exists(path):
             try:
@@ -116,11 +118,19 @@ def list_available_gex_dates(limit: int = 260) -> list:
                     for line in f:
                         if ";" in line and "session_date" not in line:
                             d_str = line.split(";")[0].strip()
-                            if len(d_str) == 10 and d_str[4] == "-" and d_str[7] == "-":
+                            if is_day(d_str):
                                 dates_set.add(d_str)
-                break
             except Exception:
                 pass
+    # Pregões já salvos no cache de sessões também contam. Sem isto, com o histórico de Walls parado (ex.: local em
+    # 10/11/2026), depois da meia-noite o "último pregão fechado" virava o 10/11 em vez de ontem (18/12/2026).
+    cache_dir = os.path.join(PROJECT_ROOT, "data", "processed", "gex_historical_sessions_v1")
+    try:
+        for name in os.listdir(cache_dir):
+            if name.endswith(".json") and is_day(name[:-5]):
+                dates_set.add(name[:-5])
+    except OSError:
+        pass
     return sorted(dates_set, reverse=True)[:limit]
 
 
