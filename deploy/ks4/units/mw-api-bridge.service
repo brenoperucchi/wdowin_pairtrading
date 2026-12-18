@@ -1,0 +1,11 @@
+[Unit]
+Description=Ponte so-leitura da API do motor (mt5-a:8080) para socket Unix
+After=magicwalls-server.service
+
+[Service]
+ExecStart=/home/app/magicwalls-ops/api-bridge.sh
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

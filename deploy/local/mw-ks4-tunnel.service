@@ -1,0 +1,12 @@
+[Unit]
+Description=Tunel para a API do motor do ks4 (mt5-a:8080) em 127.0.0.1:8081 (local = producao)
+After=network-online.target
+Conflicts=pairtrading-servidor.service
+
+[Service]
+ExecStart=/usr/bin/ssh -N -o BatchMode=yes -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o StreamLocalBindUnlink=yes -L 127.0.0.1:8081:/home/app/run/mw-api8080.sock app@ks4
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

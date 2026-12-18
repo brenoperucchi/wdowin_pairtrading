@@ -32,6 +32,7 @@ deploy/ks4/deploy.sh rollback server|front
 | Dados da API | `/home/app/magicwalls-cloud/data` (volume `/data` do container) | sqlite; o **store de sessões e dias guardados é em memória** |
 | Segredos da API | `/home/app/magicwalls-cloud/.env` | **não está no repositório e nunca deve ser impresso**; é lido pelo serviço (`--env-file`) |
 | Coleta de mercado (Profit/MT5 sob Wine) | ks4, units `magicwalls-server`, `-publisher`, `-gex`, `-sync-native`, `-signals-recorder` | **fora do escopo do deploy**; não são tocados pelo script |
+| Ponte da API do motor para o ambiente local | ks4, unit `mw-api-bridge` (`units/mw-api-bridge.service`, script `host/api-bridge.sh`) | só leitura: expõe a 8080 do `mt5-a` (rede `pasta`, sem porta no host) no socket `/home/app/run/mw-api8080.sock`, modo 600. Na máquina local, `deploy/local/mw-ks4-tunnel.service` liga esse socket em `127.0.0.1:8081`, e o publicador local e a demo leem o mesmo dado e o mesmo motor da produção (18/12/2026) |
 
 Domínios: `www.magicwalls.com.br` (oficial), `app.magicwalls.com.br` (ainda responde, mesmo app),
 `api.magicwalls.com.br`, todos pela Cloudflare até o ks4. O build do front usa base `/` (rotas por
