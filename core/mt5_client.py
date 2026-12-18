@@ -5,7 +5,9 @@ MT5 connection management, data fetching, and beta state machine.
 Extracted from server.py — all MetaTrader 5 I/O lives here.
 """
 import os
+import re
 import json
+import time
 import threading
 import numpy as np
 import MetaTrader5 as mt5
@@ -108,6 +110,83 @@ def _is_mt5_visible_running(target_path: str) -> bool:
         return True
 
 
+_B3_MONTH_CODES = {
+    "F": 1, "G": 2, "H": 3, "J": 4, "K": 5, "M": 6,
+    "N": 7, "Q": 8, "U": 9, "V": 10, "X": 11, "Z": 12,
+}
+_B3_CONTRACT_RE = re.compile(r"^(WIN|WDO)([FGHJKMNQUVXZ])(\d{2})$")
+_CONTINUOUS_UNDERLYING_RE = re.compile(r"\b((?:WIN|WDO)[FGHJKMNQUVXZ]\d{2})\b")
+
+
+def is_mt5_symbol_expired(symbol: str, ref_date=None) -> bool:
+    """
+    Retorna True se um contrato individual B3 (ex: WINZ26, WDOZ26) já expirou
+    antes de `ref_date` (ou no expiration_time do MT5 quando ao vivo).
+    """
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return False
+
+    check_date = ref_date
+    if check_date is None:
+        check_date = datetime.now().date()
+    elif isinstance(check_date, datetime):
+        check_date = check_date.date()
+
+    m = _B3_CONTRACT_RE.match(sym)
+    if m:
+        prefix, month_code, yy = m.groups()
+        month = _B3_MONTH_CODES[month_code]
+        year = 2000 + int(yy)
+        try:
+            from gex.engine.mt5_prices import get_b3_win_expiry_date, get_b3_wdo_expiry_date
+
+            if prefix == "WIN":
+                exp_date = get_b3_win_expiry_date(year, month)
+            else:
+                exp_date = get_b3_wdo_expiry_date(year, month)
+            if exp_date < check_date:
+                return True
+        except Exception:
+            pass
+
+    if ref_date is None and mt5.terminal_info() is not None:
+        try:
+            info = mt5.symbol_info(sym)
+            exp_ts = int(getattr(info, "expiration_time", 0) or 0) if info is not None else 0
+            if exp_ts > 0 and exp_ts < time.time() - 3600:
+                return True
+        except Exception:
+            pass
+
+    return False
+
+
+def is_continuous_pointing_to_expired(cont_symbol: str, ref_date=None) -> bool:
+    """
+    Verifica se um símbolo contínuo do MT5 (WIN$N, WDO$N) ainda aponta na descrição
+    para um contrato já expirado (ex: 'IBOVESPA MINI - Por Liquidez (WINZ26)').
+    """
+    sym = (cont_symbol or "").strip().upper()
+    if not sym or ("$" not in sym and "@" not in sym):
+        return False
+    if mt5.terminal_info() is None:
+        return False
+    try:
+        info = mt5.symbol_info(sym)
+        if info is None:
+            return False
+        for field in (getattr(info, "description", ""), getattr(info, "basis", "")):
+            if not field:
+                continue
+            m = _CONTINUOUS_UNDERLYING_RE.search(str(field).upper())
+            if m and is_mt5_symbol_expired(m.group(1), ref_date=ref_date):
+                return True
+    except Exception:
+        pass
+    return False
+
+
 def connect_mt5() -> bool:
     """Inicializa conexão com o MT5 especificado em MT5_PATH (apenas se já estiver aberto)."""
     with mt5_lock:
@@ -130,8 +209,18 @@ def connect_mt5() -> bool:
                 info = mt5.terminal_info()
                 print(f"[MT5] Conectado — {info.name} | path: {info.path}")
                 from core.config import SYMBOL_A, SYMBOL_B, DI_SYMBOL
-                for sym in [SYMBOL_A, SYMBOL_B, DI_SYMBOL, "WINZ26", "WDOZ26", "DI1F29", "DI1F28"]:
+                active_win, active_wdo = "WING27", "WDOF27"
+                try:
+                    from gex.engine.mt5_prices import get_b3_expected_win_contract, get_b3_expected_wdo_contract
+                    active_win = get_b3_expected_win_contract()[0] or active_win
+                    active_wdo = get_b3_expected_wdo_contract()[0] or active_wdo
+                except Exception:
+                    pass
+                for sym in [active_win, active_wdo, DI_SYMBOL, "DI1F29", "DI1F28"]:
                     mt5.symbol_select(sym, True)
+                for sym in [SYMBOL_A, SYMBOL_B]:
+                    if not is_continuous_pointing_to_expired(sym):
+                        mt5.symbol_select(sym, True)
                 return True
         return False
 
