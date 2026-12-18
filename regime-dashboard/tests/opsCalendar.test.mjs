@@ -54,3 +54,19 @@ test("sem calendário publicado: nada (a tela mostra o aviso)", () => {
     assert.deepEqual(opsCalendarTrades(null), { closed: [], open: [], liveStart: "" });
     assert.deepEqual(opsCalendarTrades({ ok: false }), { closed: [], open: [], liveStart: "" });
 });
+
+// Operação aberta entra no calendário marcada no último preço que o publicador viu (18/12/2026: o dia mostrava R$ 19
+// porque a C2 aberta valia zero, além de somar o WDO e descontar custo).
+test("aberta é marcada no último preço do pregão", () => {
+    const cal = { ok: true, days: [{ date: "2026-12-18", WIN: { source: "ao_vivo", last_close: 168000, last_time: "17:45",
+        exits: { card_op: [{ label: "V1", side: -1, status: "ENCERRADA", entry_price: 166965, pts: 155, entry_time: "11:40", exit_time: "11:50" },
+            { label: "C2", side: 1, status: "EM_OPERACAO", entry_price: 166830, entry_time: "12:05" }], fixo: [] } } }] };
+    const r = opsCalendarTrades(cal, { exits: "both", winCtr: 1, wdoCtr: 1 });
+    assert.equal(r.closed.length, 1);
+    assert.equal(r.open.length, 1);
+    assert.equal(r.open[0].pts, 1170);
+    assert.equal(r.open[0].pnl, 234);
+    assert.equal(r.open[0].t_out, "17:45");
+    const sem = opsCalendarTrades({ ok: true, days: [{ date: "2026-12-18", WIN: { exits: { card_op: [{ label: "C2", side: 1, status: "EM_OPERACAO", entry_price: 166830 }] } } }] });
+    assert.equal(sem.open[0].pnl, 0);
+});

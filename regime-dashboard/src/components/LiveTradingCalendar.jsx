@@ -148,14 +148,16 @@ function Toggle({ options, value, onChange }) {
 
 function LiveTradingCalendar({ portfolioData, onSelectDate }) {
     const [month, setMonth] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
-    const [asset, setAsset] = useState("ALL");
+    // WIN por padrão: é o ativo do gráfico e da aba Negociações (o WDO vale R$ 10 por ponto e distorce a soma)
+    const [asset, setAsset] = useState("WIN");
     const [scope, setScope] = useState("ALL");
-    const [pnlKey, setPnlKey] = useState("pnl_est_cost");
+    // Bruto por padrão: mesmo número do gráfico e da aba Negociações (antes de custos)
+    const [pnlKey, setPnlKey] = useState("pnl");
     const [winCtr, setWinCtr] = useState(1);
     const [wdoCtr, setWdoCtr] = useState(1);
     const [selDay, setSelDay] = useState(ymd(new Date()));
     const [opsCal, setOpsCal] = useState(null);
-    const [opsExit, setOpsExit] = useState("card_op");
+    const [opsExit, setOpsExit] = useState("both");
 
     // Calendário do motor único: recarrega a cada minuto (o pregão do dia muda a cada barra fechada)
     useEffect(() => {
@@ -262,6 +264,9 @@ function LiveTradingCalendar({ portfolioData, onSelectDate }) {
     const winNet = stats(monthTrades.filter((t) => t.asset === "WIN"), pnlKey).net;
     const wdoNet = stats(monthTrades.filter((t) => t.asset === "WDO"), pnlKey).net;
     const openPos = openTrades.filter((p) => asset === "ALL" || p.asset === asset);
+    // Operação aberta entra no dia marcada no último preço (como no gráfico); fica separada na contagem de W/L
+    const openNetOn = (pred) => openPos.filter((p) => pred(p.date)).reduce((acc, p) => acc + Number(p[pnlKey] || 0), 0);
+    const openMonth = openNetOn((d) => d.startsWith(monthKey));
 
     const effectiveSelDay = useMemo(() => {
         if (byDay[selDay]?.length) return selDay;
@@ -340,9 +345,9 @@ function LiveTradingCalendar({ portfolioData, onSelectDate }) {
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(195px, 1fr))", gap: 10 }}>
                 <Kpi
                     label="Resultado do mês"
-                    value={brl(ms.net)}
-                    color={pnlColor(ms.net)}
-                    sub={`WIN ${brl(winNet)} · WDO ${brl(wdoNet)}`}
+                    value={brl(ms.net + openMonth)}
+                    color={pnlColor(ms.net + openMonth)}
+                    sub={`WIN ${brl(winNet)} · WDO ${brl(wdoNet)}${openMonth ? ` · inclui ${brl(openMonth)} em aberto` : ""}`}
                 />
                 <Kpi
                     label="Trades / contratos"
@@ -380,7 +385,7 @@ function LiveTradingCalendar({ portfolioData, onSelectDate }) {
                     label="Em aberto agora"
                     value={openPos.length ? `${openPos.length} ${openPos.length > 1 ? "posições" : "posição"}` : "—"}
                     color={openPos.length ? C.flip : C.txt2}
-                    sub={openPos.length ? openPos.map((p) => `${p.robot} ${p.side > 0 ? "C" : "V"} ${p.px_in}`).join(" · ") : "Sem posições"}
+                    sub={openPos.length ? openPos.map((p) => `${p.robot} ${p.side > 0 ? "C" : "V"} ${p.px_in} (${brl(p[pnlKey])})`).join(" · ") : "Sem posições"}
                 />
             </div>
 
@@ -414,13 +419,20 @@ function LiveTradingCalendar({ portfolioData, onSelectDate }) {
                 {weeks.map((wk, wi) => {
                     const wkTrades = wk.flatMap((d) => (d.getMonth() === month.getMonth() ? byDay[ymd(d)] || [] : []));
                     const ws = stats(wkTrades, pnlKey);
+                    const wkKeys = new Set(wk.filter((d) => d.getMonth() === month.getMonth()).map((d) => ymd(d)));
+                    const wkOpen = openNetOn((dd) => wkKeys.has(dd));
+                    const wkNet = ws.net + wkOpen;
                     return [
                         ...wk.map((d) => {
                             const k = ymd(d);
                             const inMonth = d.getMonth() === month.getMonth();
                             const ts = byDay[k] || [];
-                            const s = stats(ts, pnlKey);
-                            const robots = new Set(ts.map((t) => t.robot));
+                            const s0 = stats(ts, pnlKey);
+                            const dayOpen = openPos.filter((p) => p.date === k);
+                            const openNet = dayOpen.reduce((acc, p) => acc + Number(p[pnlKey] || 0), 0);
+                            // valor do dia = encerradas + aberta marcada no último preço
+                            const s = { ...s0, net: s0.net + openNet, n: s0.n + dayOpen.length };
+                            const robots = new Set([...ts, ...dayOpen].map((t) => t.robot));
                             const isSel = k === effectiveSelDay, isToday = k === todayStr;
                             const isLiveDay = opsMode ? ts.some((t) => t.is_live) : (liveStart && k >= liveStart);
                             const tint = !inMonth || !s.n
@@ -473,7 +485,12 @@ function LiveTradingCalendar({ portfolioData, onSelectDate }) {
                                         {s.n ? brl(s.net) : "—"}
                                     </div>
                                     <div className="mw-mono" style={{ fontSize: 10, color: C.txt3, textAlign: "center", whiteSpace: "nowrap" }}>
-                                        {s.n ? `${s.n} tr · ${s.w}W/${s.l}L` : inMonth ? "Sem trades" : ""}
+                                        {s.n ? `${s0.n} tr · ${s.w}W/${s.l}L` : inMonth ? "Sem trades" : ""}
+                                        {dayOpen.length > 0 && (
+                                            <span style={{ color: C.flip }} title="Operação ainda aberta, marcada no último preço">
+                                                {` · ${dayOpen.length} aberta (${brl(openNet)})`}
+                                            </span>
+                                        )}
                                     </div>
                                 </div>
                             );
@@ -488,8 +505,8 @@ function LiveTradingCalendar({ portfolioData, onSelectDate }) {
                             justifyContent: "space-between",
                         }}>
                             <div style={{ fontSize: 11, color: C.txt3, fontWeight: 500 }}>Semana {wi + 1}</div>
-                            <div className="mw-mono" style={{ fontSize: 15, fontWeight: 600, color: ws.n ? pnlColor(ws.net) : C.txt3, whiteSpace: "nowrap" }}>
-                                {ws.n ? brl(ws.net) : "R$ 0"}
+                            <div className="mw-mono" style={{ fontSize: 15, fontWeight: 600, color: ws.n || wkOpen ? pnlColor(wkNet) : C.txt3, whiteSpace: "nowrap" }}>
+                                {ws.n || wkOpen ? brl(wkNet) : "R$ 0"}
                             </div>
                             <div className="mw-mono" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 10, color: C.txt3, gap: 4 }}>
                                 <span>{ws.n} tr</span>
@@ -507,9 +524,16 @@ function LiveTradingCalendar({ portfolioData, onSelectDate }) {
                         <span style={{ fontSize: 13, fontWeight: 500, color: C.txt1 }}>
                             Robôs que operaram · <span className="mw-mono">{effectiveSelDay.split("-").reverse().join("/")}</span>
                         </span>
-                        <span className="mw-mono" style={{ fontSize: 13, fontWeight: 600, color: pnlColor(stats(selTrades, pnlKey).net), whiteSpace: "nowrap" }}>
-                            {brl(stats(selTrades, pnlKey).net, 2)}
-                        </span>
+                        {(() => {
+                            const selOpen = openNetOn((dd) => dd === effectiveSelDay);
+                            const v = stats(selTrades, pnlKey).net + selOpen;
+                            return (
+                                <span className="mw-mono" style={{ fontSize: 13, fontWeight: 600, color: pnlColor(v), whiteSpace: "nowrap" }}
+                                    title={selOpen ? `inclui ${brl(selOpen, 2)} em aberto` : undefined}>
+                                    {brl(v, 2)}{selOpen ? <span style={{ fontSize: 10.5, color: C.flip }}> (inclui {brl(selOpen)} em aberto)</span> : null}
+                                </span>
+                            );
+                        })()}
                     </div>
                     {selRobots.length === 0 ? (
                         <div style={{ fontSize: 12, color: C.txt3, padding: "12px 0" }}>Nenhum trade fechado neste dia.</div>

@@ -111,3 +111,20 @@ class OpsCalendarRouteTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_calendar_marks_open_op_with_last_price():
+    """18/12/2026: a C2 aberta entrava no calendário valendo zero; agora leva o último preço visto do pregão."""
+    from scripts.cloud_publisher import ops_calendar_with_last
+
+    cal = {"ok": True, "start": "2026-12-01", "days": [
+        {"date": "2026-12-17", "WIN": {"exits": {"card_op": [{"label": "V1", "status": "ENCERRADA", "pts": 10}]}}},
+        {"date": "2026-12-18", "WIN": {"exits": {"card_op": [{"label": "C2", "status": "EM_OPERACAO", "entry_price": 166830}]}}},
+    ]}
+    last = {("WIN", "2026-12-18"): {"close": 168000.0, "time": "17:45"}, ("WIN", "2026-12-17"): {"close": 1.0, "time": "17:55"}}
+    out = ops_calendar_with_last(cal, last)
+    assert out["days"][1]["WIN"]["last_close"] == 168000.0
+    assert out["days"][1]["WIN"]["last_time"] == "17:45"
+    assert "last_close" not in out["days"][0]["WIN"]  # dia sem aberta fica igual
+    assert "last_close" not in cal["days"][1]["WIN"]  # não mexe no cache
+    assert ops_calendar_with_last(None, last) is None

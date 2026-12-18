@@ -1794,9 +1794,8 @@ function FluxoRealAsgChart({
                     open={capitalParam === "1"}
                     onToggle={() => setCapitalParam(capitalParam === "1" ? "" : "1")}
                     asset={symKey === "WDO" ? "WDO" : "WIN"}
-                    ops={ledgerExit?.ops || []}
+                    ledger={ledgerForDay}
                     bars={m5RawSeries.filter((pt) => pt && !pt.is_prev_day)}
-                    exitLabel={(opsExitsFor(symKey).find((e) => e.id === opsExitKey) || {}).label || ""}
                     container={isFull && !fullFallback ? chartBoxRef.current : undefined}
                     anchorRef={svgRef}
                 />
@@ -4390,6 +4389,9 @@ function FluxoRealAsgChart({
                     const divIdByLabel = {};
                     swingDivergences.forEach((dv) => { if (dv.label) divIdByLabel[dv.label] = dv.divId; });
                     const divLines = showDivLines ? swingDivergences : (focusedDiv ? [focusedDiv] : []);
+                    // Bolinhas C1/V2... numa camada própria por cima de tudo (pedido do Breno, 18/12/2026): com outra
+                    // operação em foco ficam menores, mas nunca somem atrás do candle.
+                    const badgeEls = [];
                     return (
                         <g data-testid="ops-ledger-layer">
                             {divLines.map((dv, dIdx) => {
@@ -4436,7 +4438,7 @@ function FluxoRealAsgChart({
                                 const isOpFocused = focusLabel === op.label;
                                 const isOpDimmed = Boolean(focusLabel) && !isOpFocused;
                                 const opDivId = divIdByLabel[op.label];
-                                return (
+                                const opEl = (
                                     <g key={`ops-${op.label}`} data-op-label={op.label} data-op-status={op.status} data-op-focused={isOpFocused ? "true" : "false"}
                                         style={{ opacity: isOpDimmed ? 0.28 : 1, transition: "opacity 120ms ease" }}>
                                         <title>{tip}</title>
@@ -4465,9 +4467,15 @@ function FluxoRealAsgChart({
                                             <rect x={tx} y={ty} width={tw} height="17" rx="4" fill="#0e1118" stroke={resCol} strokeWidth="1.1" opacity="0.92" />
                                             <text x={tx + tw / 2} y={ty + 12} textAnchor="middle" fill={resCol} fontSize="10" fontWeight="600" fontFamily="var(--mono)">{tag}</text>
                                         </g>
+                                    </g>
+                                );
+                                const rb = isOpDimmed ? r * 0.78 : r;
+                                badgeEls.push(
                                         <g
+                                            key={`op-badge-${op.label}`}
                                             data-testid={`op-badge-${op.label}`}
-                                            style={{ cursor: opDivId ? "pointer" : "default" }}
+                                            data-dimmed={isOpDimmed ? "true" : "false"}
+                                            style={{ cursor: opDivId ? "pointer" : "default", opacity: isOpDimmed ? 0.9 : 1 }}
                                             onMouseEnter={() => opDivId && setHoveredDivId(opDivId)}
                                             onMouseLeave={() => setHoveredDivId((cur) => (cur === opDivId ? null : cur))}
                                             onClick={(e) => {
@@ -4477,12 +4485,14 @@ function FluxoRealAsgChart({
                                             }}
                                         >
                                             {isOpFocused && <circle cx={xE} cy={yBadge} r={r + 3.5} fill="none" stroke={col} strokeWidth="1.2" strokeOpacity="0.6" />}
-                                            <circle cx={xE} cy={yBadge} r={r} fill={op.side > 0 ? "#10231b" : "#261316"} stroke={col} strokeWidth="1.6" />
-                                            <text x={xE} y={yBadge + 3.5} textAnchor="middle" fill={col} fontSize={isNarrow ? 8.5 : 9.5} fontWeight="700" fontFamily="var(--mono)">{op.label}</text>
-                                        </g>
-                                    </g>
+                                            <circle cx={xE} cy={yBadge} r={rb} fill={op.side > 0 ? "#10231b" : "#261316"} stroke={col} strokeWidth={isOpDimmed ? 1.2 : 1.6} />
+                                            <text x={xE} y={yBadge + (isOpDimmed ? 2.8 : 3.5)} textAnchor="middle" fill={col}
+                                                fontSize={isOpDimmed ? (isNarrow ? 7 : 7.5) : (isNarrow ? 8.5 : 9.5)} fontWeight="700" fontFamily="var(--mono)">{op.label}</text>
+                                        </g>,
                                 );
+                                return opEl;
                             })}
+                            {badgeEls}
                         </g>
                     );
                 })()}
@@ -5054,7 +5064,7 @@ function FluxoRealAsgChart({
                                             <g
                                                 key={`p2-div-pin-${dv.divId}`}
                                                 data-div-id={dv.divId}
-                                                style={{ cursor: "pointer", opacity: isDimmed ? 0.4 : 1 }}
+                                                style={{ cursor: "pointer", opacity: isDimmed ? 0.85 : 1 }}
                                                 onMouseEnter={() => setHoveredDivId(dv.divId)}
                                                 onMouseLeave={() => setHoveredDivId((cur) => (cur === dv.divId ? null : cur))}
                                                 onClick={(e) => {

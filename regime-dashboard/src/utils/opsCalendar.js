@@ -49,8 +49,19 @@ export function opsCalendarTrades(cal, { exits = "card_op", winCtr = 1, wdoCtr =
                         pnl: gross,
                         pnl_est_cost: gross - OPS_CAL_COST_BRL[asset] * mult,
                     };
-                    if (op.status === "ENCERRADA") closed.push(t);
-                    else open.push({ ...t, pts: 0, pnl: 0, pnl_est_cost: 0, reason: "em operação" });
+                    if (op.status === "ENCERRADA") {
+                        closed.push(t);
+                        return;
+                    }
+                    // aberta: marcada no último preço que o publicador viu (mesma conta do gráfico e da aba Negociações)
+                    const last = Number(rec.last_close);
+                    const entry = Number(op.entry_price);
+                    const fpts = last > 0 && entry > 0 ? (last - entry) * (Number(op.side) > 0 ? 1 : -1) : 0;
+                    const fGross = fpts * BRL_PER_PT[asset] * mult;
+                    open.push({
+                        ...t, pts: fpts, pnl: fGross, pnl_est_cost: fGross - OPS_CAL_COST_BRL[asset] * mult,
+                        t_out: rec.last_time || "", px_out: last > 0 ? last : null, reason: "em operação",
+                    });
                 });
             }
         }

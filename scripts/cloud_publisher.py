@@ -64,6 +64,10 @@ def _options_radar_snapshots(bundle: Any) -> dict[str, Any]:
     return out
 
 
+# Último preço visto de cada ativo e pregão: o calendário marca a operação aberta a mercado (mesma conta do gráfico).
+_OPS_LAST_PX: dict[tuple[str, str], dict[str, Any]] = {}
+
+
 def _ops_ledger_views(ledger: Any, raw_obj: Any) -> dict[str, dict[str, Any]]:
     """Registro de WIN e WDO do dia (o mesmo motor para os dois)."""
     out = {}
@@ -90,6 +94,9 @@ def _ops_ledger_view(ledger: Any, raw_obj: Any, asset: str = "WIN") -> Optional[
         for w in (win.get("all_walls") or [])
         if isinstance(w, dict) and w.get("price") is not None
     ]
+    last = bars[-1]
+    if last.get("close") is not None:
+        _OPS_LAST_PX[(asset, date)] = {"close": float(last["close"]), "time": str(last.get("time") or "")[:5]}
     try:
         return ledger.update(date, bars, walls, asset=asset)
     except Exception as exc:  # o registro nunca derruba o envio dos snapshots
@@ -137,6 +144,28 @@ def ops_calendar_from_dir(directory: str, start: str = OPS_CALENDAR_START) -> di
             },
         }
     return {"ok": True, "start": start, "days": [days[d] for d in sorted(days)]}
+
+
+def ops_calendar_with_last(cal: Optional[dict[str, Any]], last_px: dict[tuple[str, str], dict[str, Any]]) -> Optional[dict[str, Any]]:
+    """Cópia do calendário com o último preço nos pregões que têm operação aberta (sem mexer no cache)."""
+    if not cal or not last_px:
+        return cal
+    out_days = []
+    for day in cal.get("days") or []:
+        new_day = day
+        for asset in ("WIN", "WDO"):
+            rec = day.get(asset)
+            px = last_px.get((asset, day.get("date")))
+            if not isinstance(rec, dict) or not px:
+                continue
+            has_open = any(op.get("status") != "ENCERRADA" for ops in (rec.get("exits") or {}).values() for op in ops)
+            if not has_open:
+                continue
+            if new_day is day:
+                new_day = dict(day)
+            new_day[asset] = dict(rec, last_close=px["close"], last_time=px["time"])
+        out_days.append(new_day)
+    return dict(cal, days=out_days)
 
 
 def _attach_ops_ledger(objs: list[Any], views: dict[str, dict[str, Any]]) -> None:
@@ -465,7 +494,7 @@ class CloudPublisher:
                 pushed_this_cycle += 1
 
         # depois das atualizações do registro deste ciclo (ao vivo e dias), para o calendário já sair com elas
-        ops_cal = self._ops_calendar()
+        ops_cal = ops_calendar_with_last(self._ops_calendar(), _OPS_LAST_PX)
         if ops_cal is not None:
             core_map["ops_calendar"] = ops_cal
             pro_map["ops_calendar"] = ops_cal
