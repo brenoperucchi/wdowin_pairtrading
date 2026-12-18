@@ -1,34 +1,33 @@
 =================================================================
   RELATORIO DIARIO DE TENDENCIA E MAGIC WALLS WALLS - EUR/USD (CBOE)
-  Vencimento de Referencia: 2026-12-18 (Multi-Exp: 3 vencs, Top OI: 2026-12-18) | Data Ref: 27/11/2026
+  Vencimento de Referencia: 2026-12-18 (Multi-Exp YF: 3 vencs, Top OI: 2027-03-19) | Data Ref: 18/12/2026
 =================================================================
 
 [+] STATUS DO MERCADO (REGIME GEX):
-    EURUSD Spot Atual: 1.09608  (FXE: $101.21)
-    Gamma Flip Point:  1.03110
-    Regime de Gamma:   POSITIVE GAMMA (Zona de Baixa Volatilidade / Hedge Comprado)
-    Vies do Dia:       ALTA / LATERALIZACAO
-    Dinamica de MM:    Os Market Makers estao comprados em Gamma. Eles amortecem os movimentos de preco comprando nas quedas e vendendo nas altas.
+    EURUSD Spot Atual: 1.07204  (FXE: $99.00)
+    Gamma Flip Point:  1.10332
+    Regime de Gamma:   NEGATIVE GAMMA (Zona de Alta Volatilidade / Hedge Vendido)
+    Vies do Dia:       QUEDA / ALTA VOLATILIDADE (Choppy/Rapido)
+    Dinamica de MM:    Os Market Makers estao vendidos em Gamma. Eles aceleram a tendencia vendendo nas quedas e comprando nas altas para zerar o delta.
 
 [+] NIVEIS CRITICOS DA CURVA GAMMA:
-    [-] MIN GAMMA (Piso de Queda Livre)   : EURUSD 1.15481
-    [o] GAMMA FLIP (Divisor/Pivot do Dia)  : EURUSD 1.03110
-    [+] MAX GAMMA (Teto Gravitacional)    : EURUSD 1.03110
+    [-] MIN GAMMA (Piso de Queda Livre)   : EURUSD 1.07308
+    [o] GAMMA FLIP (Divisor/Pivot do Dia)  : EURUSD 1.10332
+    [+] MAX GAMMA (Teto Gravitacional)    : EURUSD 1.13719
 
 [+] MAGIC WALLS WALLS DETECTADAS (Strikes Proximos):
 -----------------------------------------------------------------
   TIPO       | STRIKE FXE   | EQUIVALENTE EURUSD | GEX NET ($ Milhoes)    | LARGURA
 -----------------------------------------------------------------
-  Wall       | $106.0        | 1.1488             | $             -0.06M | Width 1
-  Wall       | $105.0        | 1.1380             | $              0.07M | Width 1
-  Wall       | $104.0        | 1.1272             | $             -0.16M | Width 1
-  Wall       | $103.0        | 1.1163             | $             -0.25M | Width 2
-  Wall       | $102.0        | 1.1055             | $             -0.22M | Width 2
-  Wall       | $101.0        | 1.0946             | $             -0.05M | Width 1
-  Wall       | $100.0        | 1.0838             | $             -0.97M | Width 3
-  Wall       | $99.0         | 1.0730             | $             -0.07M | Width 1
-  Wall       | $98.0         | 1.0621             | $             -0.04M | Width 1
-  Wall       | $97.0         | 1.0513             | $             -0.00M | Width 1
+  Wall       | $103.0        | 1.1162             | $             -0.04M | Width 2
+  Wall       | $102.0        | 1.1053             | $             -0.01M | Width 1
+  Wall       | $101.0        | 1.0945             | $             -0.03M | Width 1
+  Wall       | $100.0        | 1.0837             | $             -1.04M | Width 3
+  Wall       | $99.0         | 1.0728             | $             -0.72M | Width 2
+  Wall       | $98.0         | 1.0620             | $             -0.01M | Width 1
+  Wall       | $97.0         | 1.0512             | $             -0.00M | Width 1
+  Wall       | $96.0         | 1.0403             | $              0.00M | Width 1
+  Wall       | $95.0         | 1.0295             | $              0.02M | Width 1
 -----------------------------------------------------------------
 Nota: As Magic Walls Walls acima mapeiam o Open Interest consolidado da CBOE no ETF FXE.
 Zonas com largura 3 (***) sao os maiores imas gravitacionais e fortes suportes/resistencias.
