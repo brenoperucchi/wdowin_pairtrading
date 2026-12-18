@@ -8,6 +8,9 @@ data/
 !/data/research/setup_flow_min_v1/
 /data/research/setup_flow_min_v1/*
 !/data/research/setup_flow_min_v1/flow_masks.pkl
+!/data/reports/
+/data/reports/*
+!/data/reports/b3_options_validated_equity_curves.json
 
 # Python
 __pycache__/
@@ -54,8 +57,8 @@ config/cloudflared_tunnel_token.txt
 _tmp_*/
 regime-dashboard/_shot.cjs
 regime-dashboard/dist-publico/
-regime-dashboard/dist-publico-5176/
 regime-dashboard/dist-saas/
+regime-dashboard/dist-firebase/
 research/**/*.pkl
 research/**/variations_log.csv
 

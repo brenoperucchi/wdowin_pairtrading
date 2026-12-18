@@ -29,7 +29,32 @@ import os
 import re
 import threading
 import time
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
+
+
+@contextmanager
+def _acquire_lock_timeout(lock, timeout: float = 2.0):
+    """Adquire `lock` com timeout para nunca travar endpoints HTTP se o MT5 estiver anexando."""
+    if lock is None:
+        yield True
+        return
+    acquire_fn = getattr(lock, "acquire", None)
+    release_fn = getattr(lock, "release", None)
+    if callable(acquire_fn) and callable(release_fn):
+        try:
+            acquired = bool(acquire_fn(timeout=timeout))
+        except TypeError:
+            acquired = bool(acquire_fn())
+        if not acquired:
+            yield False
+            return
+        try:
+            yield True
+        finally:
+            release_fn()
+    else:
+        with lock:
+            yield True
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -52,6 +77,7 @@ QUOTES_CACHE_PATH = os.path.join(DATA_DIR, "b3_options_quotes_cache.json")
 TRADE_INFO_CACHE_PATH = os.path.join(DATA_DIR, "b3_trade_info_cache.json")
 IV_HISTORY_PATH = os.path.join(DATA_DIR, "b3_iv_history_60d.json")
 BOVA_SKEW_HISTORY_PATH = os.path.join(DATA_DIR, "b3_bova_skew_history_60d.json")
+EQUITY_CURVES_PATH = os.path.join(DATA_DIR, "reports", "b3_options_validated_equity_curves.json")
 
 DEFAULT_SYMBOLS = [
     "PETR4",
@@ -70,6 +96,7 @@ VALIDATED_SETUP_PRIORITY = {
     "BT_LONG_STRADDLE_35DU": 2,
     "BT_BEAR_PUT_ITM_5DU": 3,
     "BT_BULL_CALL_ATM_5DU": 4,
+    "BT_BULL_CALL_OTM_15_35DU": 5,
 }
 SYMBOL_LIQUIDITY_PRIORITY = {
     "PETR4": 1,
@@ -288,6 +315,93 @@ def is_b3_live_hours(now_brt: datetime | None = None) -> bool:
     return (9 * 60 + 55) <= hm <= (18 * 60 + 5)
 
 
+def _decode_mt5_tick_brt(tick_ts: int | float | None) -> datetime | None:
+    """
+    No servidor XP MT5 B3, `tick.time` armazena o horário local de Brasília
+    em formato epoch-UTC (wall-clock BRT lido como UTC).
+    Retorna datetime naive em horário BRT para comparação segura com `datetime.now(BRT)`.
+    """
+    try:
+        ts = int(tick_ts or 0)
+    except (TypeError, ValueError):
+        return None
+    if ts <= 0:
+        return None
+    return datetime.fromtimestamp(ts, tz=timezone.utc).replace(tzinfo=None)
+
+
+def _compute_book_audit(
+    legs: list[dict],
+    data_source: str,
+    unit: str = "DEBIT",
+    max_spread_pct: float = 15.0,
+) -> dict:
+    """Avalia liquidez real de book nas 2 pontas e custo efetivo de spread de uma estrutura."""
+    if not legs:
+        return {
+            "book_status": "SEM_BOOK",
+            "book_executable": False,
+            "book_reason": "Estrutura sem pernas montadas",
+            "net_exec": 0.0,
+            "net_mid": 0.0,
+            "spread_cost_unit": 0.0,
+            "max_leg_spread_pct": None,
+            "slippage_vs_mid_pct": None,
+        }
+
+    raw_exec = sum(float(l.get("price") or 0.0) * (1.0 if l.get("action") == "SELL" else -1.0) for l in legs)
+    raw_mid = sum(float(l.get("mid") or l.get("price") or 0.0) * (1.0 if l.get("action") == "SELL" else -1.0) for l in legs)
+    net_exec = round(max(raw_exec, 0.01) if unit == "CREDIT" else max(-raw_exec, 0.01), 2)
+    net_mid = round(max(raw_mid, 0.01) if unit == "CREDIT" else max(-raw_mid, 0.01), 2)
+
+    spread_cost = 0.0
+    valid_spreads: list[float] = []
+    non_live_tickers: list[str] = []
+    for l in legs:
+        qs = l.get("quote_status")
+        b = float(l.get("bid") or 0.0)
+        a = float(l.get("ask") or 0.0)
+        if b > 0.0 and a >= b:
+            spread_cost += max(0.0, a - b)
+        sp = l.get("spread_pct")
+        if sp is not None:
+            valid_spreads.append(float(sp))
+        if qs != "LIVE_BOOK":
+            non_live_tickers.append(str(l.get("ticker") or "?"))
+
+    max_leg_spread = round(max(valid_spreads), 1) if valid_spreads else None
+    slippage_pct = round((abs(net_exec - net_mid) / max(net_mid, 0.01)) * 100.0, 2) if net_mid > 0 else None
+
+    if data_source != "MT5_LIVE":
+        book_status = "EOD_REF"
+        book_executable = False
+        book_reason = "Mercado fechado / referência EOD B3 (confirmar book na abertura)"
+    elif non_live_tickers:
+        book_status = "SEM_BOOK"
+        book_executable = False
+        book_reason = f"Sem book 2 pontas vivo em {', '.join(non_live_tickers[:3])}"
+    elif max_leg_spread is not None and max_leg_spread > max_spread_pct:
+        book_status = "SPREAD_LARGO"
+        book_executable = False
+        book_reason = f"Spread máximo {max_leg_spread:.1f}% > {max_spread_pct:.0f}%"
+    else:
+        book_status = "BOOK_OK"
+        book_executable = True
+        sp_txt = f"{max_leg_spread:.1f}%" if max_leg_spread is not None else "0.0%"
+        book_reason = f"Book 2 pontas ativo (spread máx {sp_txt})"
+
+    return {
+        "book_status": book_status,
+        "book_executable": book_executable,
+        "book_reason": book_reason,
+        "net_exec": net_exec,
+        "net_mid": net_mid,
+        "spread_cost_unit": round(spread_cost, 4),
+        "max_leg_spread_pct": max_leg_spread,
+        "slippage_vs_mid_pct": slippage_pct,
+    }
+
+
 def build_label(oi: float, chg: float, pct: float) -> str:
     if abs(chg) < max(0.02 * oi, 100.0):
         return "—"
@@ -350,6 +464,7 @@ class B3OptionsStrategyRadar:
         self._screener_cache: tuple[float, dict] | None = None
         self._quotes_cache: dict[str, tuple[float, dict]] = {}
         self._win_ctx_cache: tuple[float, dict] | None = None
+        self._equity_curves_cache: tuple[float, dict] | None = None
         self._disk_lock = threading.Lock()
 
     # ── Open Interest B3 (gex/data/Posi*.csv) ────────────────────────────────
@@ -458,11 +573,13 @@ class B3OptionsStrategyRadar:
 
     # ── MT5 Helpers ──────────────────────────────────────────────────────────
     @staticmethod
-    def _ensure_mt5() -> bool:
+    def _ensure_mt5(allow_init: bool = True) -> bool:
         if mt5 is None:
             return False
         if mt5.terminal_info() is not None:
             return True
+        if not allow_init:
+            return False
         if MT5_PATH and os.path.exists(MT5_PATH):
             if mt5.initialize(MT5_PATH):
                 return True
@@ -484,8 +601,8 @@ class B3OptionsStrategyRadar:
         spot = d1_close
 
         if live_hours and tick is not None and float(getattr(tick, "last", 0.0) or 0.0) > 0:
-            tick_dt = datetime.fromtimestamp(int(tick.time), tz=BRT).date()
-            if tick_dt == now_brt.date():
+            tick_dt = _decode_mt5_tick_brt(getattr(tick, "time", 0))
+            if tick_dt is not None and tick_dt.date() == now_brt.date():
                 spot = float(tick.last)
                 is_live_spot = True
 
@@ -501,6 +618,69 @@ class B3OptionsStrategyRadar:
             closes_live = closes if closes else [spot]
 
         return spot, closes_live, is_live_spot
+
+    @staticmethod
+    def _fetch_mt5_book_top(tickers: list[str]) -> dict[str, dict]:
+        """Lê topo do book (bid/ask e lotes) no MT5 apenas para os tickers selecionados."""
+        if mt5 is None or not tickers:
+            return {}
+        unique_tks: list[str] = []
+        seen: set[str] = set()
+        for t in tickers:
+            tk = str(t or "").strip().upper()
+            if tk and tk not in seen:
+                seen.add(tk)
+                unique_tks.append(tk)
+            if len(unique_tks) >= 24:
+                break
+        if not unique_tks:
+            return {}
+
+        added: list[str] = []
+        out: dict[str, dict] = {}
+        buy_tp = getattr(mt5, "BOOK_TYPE_BUY", 2)
+        sell_tp = getattr(mt5, "BOOK_TYPE_SELL", 1)
+        try:
+            for tk in unique_tks:
+                try:
+                    mt5.symbol_select(tk, True)
+                    if mt5.market_book_add(tk):
+                        added.append(tk)
+                except Exception:
+                    continue
+            if not added:
+                return {}
+            time.sleep(0.12)
+            for tk in added:
+                try:
+                    entries = mt5.market_book_get(tk) or []
+                    bids = [
+                        e for e in entries
+                        if int(getattr(e, "type", -1)) == buy_tp and float(getattr(e, "price", 0.0) or 0.0) > 0
+                    ]
+                    asks = [
+                        e for e in entries
+                        if int(getattr(e, "type", -1)) == sell_tp and float(getattr(e, "price", 0.0) or 0.0) > 0
+                    ]
+                    best_bid = max(bids, key=lambda x: float(x.price)) if bids else None
+                    best_ask = min(asks, key=lambda x: float(x.price)) if asks else None
+                    out[tk] = {
+                        "bid": round(float(best_bid.price), 4) if best_bid else 0.0,
+                        "ask": round(float(best_ask.price), 4) if best_ask else 0.0,
+                        "bid_qty": int(getattr(best_bid, "volume", 0) or 0) if best_bid else 0,
+                        "ask_qty": int(getattr(best_ask, "volume", 0) or 0) if best_ask else 0,
+                        "bid_levels": len(bids),
+                        "ask_levels": len(asks),
+                    }
+                except Exception:
+                    continue
+        finally:
+            for tk in added:
+                try:
+                    mt5.market_book_release(tk)
+                except Exception:
+                    pass
+        return out
 
     def _update_catalog_cache(self, symbol: str, catalog_rows: list[dict]) -> None:
         if not catalog_rows:
@@ -532,9 +712,10 @@ class B3OptionsStrategyRadar:
         oi_data: dict,
         mt5_lock=None,
     ) -> dict:
-        ctx = mt5_lock if mt5_lock is not None else nullcontext()
-        with ctx:
-            if not self._ensure_mt5():
+        with _acquire_lock_timeout(mt5_lock, timeout=2.0) as ok_lock:
+            if not ok_lock:
+                raise RuntimeError("MT5 ocupado")
+            if not self._ensure_mt5(allow_init=(mt5_lock is None)):
                 raise RuntimeError("MT5 indisponível")
 
             spot, closes, is_live_spot = self._mt5_spot_and_history(symbol)
@@ -546,6 +727,7 @@ class B3OptionsStrategyRadar:
             )
 
             contracts: list[dict] = []
+            sym_meta_map: dict[str, dict] = {}
             for s in raw_syms:
                 if str(getattr(s, "basis", "")).upper() != symbol:
                     continue
@@ -558,15 +740,27 @@ class B3OptionsStrategyRadar:
                     continue
                 typ = "CE" if int(getattr(s, "option_right", 0)) == 0 else "PE"
                 american = int(getattr(s, "option_mode", 0)) == 1
+                tk_name = str(s.name).upper()
                 contracts.append(
                     {
-                        "ticker": str(s.name).upper(),
+                        "ticker": tk_name,
                         "strike": round(strike, 4),
                         "type": typ,
                         "american": american,
                         "expiry": exp_dt.isoformat(),
                     }
                 )
+                sym_meta_map[tk_name] = {
+                    "selected": bool(getattr(s, "select", False)),
+                    "last": float(getattr(s, "last", 0.0) or 0.0),
+                    "session_close": float(getattr(s, "session_close", 0.0) or 0.0),
+                    "volume": int(
+                        getattr(s, "session_volume", 0)
+                        or getattr(s, "volume_real", 0)
+                        or getattr(s, "session_deals", 0)
+                        or 0
+                    ),
+                }
 
             if not contracts:
                 raise RuntimeError(f"Nenhuma opção ativa encontrada no MT5 para {symbol}")
@@ -582,7 +776,7 @@ class B3OptionsStrategyRadar:
 
             oi_prefix_map = oi_data.get("by_prefix", {}).get(prefix, {})
 
-            def select_contracts_for_exp(exp_iso: str, max_count: int = 110) -> list[dict]:
+            def select_contracts_for_exp(exp_iso: str, max_count: int = (80 if lite else 110)) -> list[dict]:
                 cands = [c for c in contracts if c["expiry"] == exp_iso]
                 if len(cands) <= max_count:
                     return cands
@@ -596,8 +790,14 @@ class B3OptionsStrategyRadar:
                 scored.sort(key=lambda x: (x[0], x[1], x[2]))
                 return [x[3] for x in scored[:max_count]]
 
-            live_hours = is_b3_live_hours()
+            now_brt_dt = datetime.now(BRT)
+            now_brt_naive = now_brt_dt.replace(tzinfo=None)
+            live_hours = is_b3_live_hours(now_brt_dt)
             quote_cache_batch: dict[str, dict] = {}
+            qcache_raw = _read_json(QUOTES_CACHE_PATH)
+            qcache_sym = qcache_raw.get(symbol, {}) if isinstance(qcache_raw, dict) else {}
+            if not isinstance(qcache_sym, dict):
+                qcache_sym = {}
             live_book_hits = 0
             priced_hits = 0
 
@@ -609,52 +809,107 @@ class B3OptionsStrategyRadar:
 
                 for c in selected:
                     tk = c["ticker"]
-                    mt5.symbol_select(tk, True)
+                    smeta = sym_meta_map.get(tk, {})
+                    if live_hours and not smeta.get("selected"):
+                        mt5.symbol_select(tk, True)
+                        smeta["selected"] = True
                     tick = mt5.symbol_info_tick(tk)
-                    d1 = mt5.copy_rates_from_pos(tk, mt5.TIMEFRAME_D1, 0, 2)
-                    d1_close = float(d1[-1]["close"]) if d1 is not None and len(d1) >= 1 else 0.0
-                    prev_close = float(d1[-2]["close"]) if d1 is not None and len(d1) >= 2 else d1_close
+                    if tick is None and not smeta.get("selected"):
+                        mt5.symbol_select(tk, True)
+                        smeta["selected"] = True
+                        tick = mt5.symbol_info_tick(tk)
 
-                    bid = ask = last = 0.0
+                    s_last = float(smeta.get("last") or 0.0)
+                    s_close = float(smeta.get("session_close") or 0.0)
+                    if s_last <= 0.0 and s_close <= 0.0:
+                        info_now = mt5.symbol_info(tk)
+                        if info_now is not None:
+                            s_last = float(getattr(info_now, "last", 0.0) or 0.0)
+                            s_close = float(getattr(info_now, "session_close", 0.0) or 0.0)
+                            if int(smeta.get("volume") or 0) <= 0:
+                                smeta["volume"] = int(
+                                    getattr(info_now, "session_volume", 0)
+                                    or getattr(info_now, "volume_real", 0)
+                                    or getattr(info_now, "session_deals", 0)
+                                    or 0
+                                )
+
+                    q_entry = qcache_sym.get(tk)
+                    cached_last = float(q_entry.get("last") or 0.0) if isinstance(q_entry, dict) else 0.0
+                    d1_close = s_last if s_last > 0.0 else (s_close if s_close > 0.0 else cached_last)
+                    prev_close = s_close if s_close > 0.0 else d1_close
+
+                    tick_dt = _decode_mt5_tick_brt(getattr(tick, "time", 0)) if tick is not None else None
+                    is_today = bool(tick_dt is not None and tick_dt.date() == today_brt)
+                    tick_age_sec = max(0, int((now_brt_naive - tick_dt).total_seconds())) if is_today else None
+                    tick_time_str = (
+                        tick_dt.strftime("%H:%M:%S")
+                        if is_today
+                        else (tick_dt.strftime("%Y-%m-%d %H:%M") if tick_dt is not None else None)
+                    )
+
+                    bid = ask = last = mid_px = 0.0
+                    quote_status = "NONE"
                     is_live_q = False
-                    if live_hours and tick is not None:
+                    spread_pct: float | None = None
+
+                    if live_hours and tick is not None and is_today:
                         tb = float(getattr(tick, "bid", 0.0) or 0.0)
                         ta = float(getattr(tick, "ask", 0.0) or 0.0)
                         tl = float(getattr(tick, "last", 0.0) or 0.0)
                         if tb > 0.0 and ta > 0.0 and ta >= tb:
                             bid, ask = tb, ta
-                            last = tl if tl > 0.0 else round((tb + ta) / 2.0, 4)
+                            mid_px = round((tb + ta) / 2.0, 4)
+                            last = tl if tl > 0.0 else mid_px
+                            quote_status = "LIVE_BOOK"
                             is_live_q = True
+                            spread_pct = round(((ta - tb) / mid_px) * 100.0, 1) if mid_px > 0 else None
                         elif tl > 0.0:
-                            bid = ask = last = tl
-                            is_live_q = True
+                            bid = tb if tb > 0.0 else 0.0
+                            ask = ta if ta > 0.0 else 0.0
+                            last = tl
+                            mid_px = tl
+                            quote_status = "LAST_ONLY"
+                        elif d1_close > 0.0:
+                            last = mid_px = d1_close
+                            quote_status = "EOD_STALE"
+                    else:
+                        hist_tl = float(getattr(tick, "last", 0.0) or 0.0) if tick is not None else 0.0
+                        ref_px = d1_close if d1_close > 0.0 else hist_tl
+                        if ref_px > 0.0:
+                            last = mid_px = ref_px
+                            quote_status = "EOD_STALE"
 
-                    if not is_live_q and d1_close > 0.0:
-                        bid = ask = last = d1_close
-
-                    if is_live_q and prev_close > 0.0:
+                    if is_today and last > 0.0 and prev_close > 0.0:
                         pct_chg = ((last / prev_close) - 1.0) * 100.0
                     elif prev_close > 0.0 and d1_close > 0.0:
                         pct_chg = ((d1_close / prev_close) - 1.0) * 100.0
                     else:
                         pct_chg = 0.0
 
-                    mid_px = round((bid + ask) / 2.0, 4) if (bid > 0 and ask > 0) else last
                     iv = implied_vol_bs(mid_px, spot, c["strike"], t_yr, c["type"] == "CE") if mid_px > 0 else 0.0
 
                     oi_rec = oi_prefix_map.get(tk, {})
                     oi_val = float(oi_rec.get("oi", 0.0))
-                    vol_d1 = int(d1[-1]["real_volume"]) if d1 is not None and len(d1) >= 1 else 0
+                    vol_d1 = int(smeta.get("volume") or 0)
+                    if vol_d1 <= 0 and tick is not None:
+                        vol_d1 = int(getattr(tick, "volume_real", 0) or getattr(tick, "volume", 0) or 0)
 
                     side_obj = {
                         "ticker": tk,
                         "strike": c["strike"],
                         "type": c["type"],
                         "american": c["american"],
-                        "buyPrice1": round(bid, 2),
-                        "sellPrice1": round(ask, 2),
-                        "lastPrice": round(last, 2),
-                        "midPrice": round(mid_px, 2),
+                        "buyPrice1": round(bid, 2) if bid > 0 else 0.0,
+                        "sellPrice1": round(ask, 2) if ask > 0 else 0.0,
+                        "lastPrice": round(last, 2) if last > 0 else 0.0,
+                        "midPrice": round(mid_px, 2) if mid_px > 0 else 0.0,
+                        "spread_pct": spread_pct,
+                        "quote_status": quote_status,
+                        "tick_time": tick_time_str,
+                        "tick_age_sec": tick_age_sec,
+                        "bid_qty": 0,
+                        "ask_qty": 0,
                         "impliedVolatility": iv,
                         "openInterest": oi_val,
                         "changeinOpenInterest": float(oi_rec.get("oi_chg", 0.0)),
@@ -666,7 +921,7 @@ class B3OptionsStrategyRadar:
                     }
                     if mid_px > 0:
                         priced_hits += 1
-                        if is_live_q:
+                        if quote_status == "LIVE_BOOK":
                             live_book_hits += 1
                         quote_cache_batch[tk] = {
                             "bid": side_obj["buyPrice1"],
@@ -674,6 +929,7 @@ class B3OptionsStrategyRadar:
                             "last": side_obj["lastPrice"],
                             "pct": side_obj["PChange"],
                             "iv": iv,
+                            "quote_status": quote_status,
                             "date": today_brt.isoformat(),
                         }
 
@@ -682,10 +938,9 @@ class B3OptionsStrategyRadar:
                 for (k, typ), items in candidates_by_key.items():
                     items.sort(
                         key=lambda x: (
-                            1 if x["midPrice"] > 0 else 0,
+                            2 if x["quote_status"] == "LIVE_BOOK" else (1 if x["midPrice"] > 0 else 0),
                             x["openInterest"],
                             x["volume"],
-                            1 if x["is_live"] else 0,
                         ),
                         reverse=True,
                     )
@@ -732,7 +987,7 @@ class B3OptionsStrategyRadar:
 
             data_source = (
                 "MT5_LIVE"
-                if (is_live_spot and priced_hits > 0 and live_book_hits >= max(1, priced_hits // 3))
+                if (is_live_spot and live_book_hits >= 1)
                 else "MT5_EOD"
             )
 
@@ -970,20 +1225,24 @@ class B3OptionsStrategyRadar:
                 bt = b3_trade.get(tk) or {}
 
                 px = float(bt.get("last") or qc.get("last") or 0.0)
-                bid = float(qc.get("bid") or px or 0.0)
-                ask = float(qc.get("ask") or px or 0.0)
+                bid = float(qc.get("bid") or 0.0)
+                ask = float(qc.get("ask") or 0.0)
                 pct = float(bt.get("pct") or qc.get("pct") or 0.0)
                 synthetic = False
-                if px <= 0.0:
+                if px <= 0.0 and bid <= 0.0 and ask <= 0.0:
                     theo = bs_greeks(spot, c["strike"], t_yr, rv, c["type"])["bs_price"]
                     px = round(max(theo, 0.01), 2)
-                    bid = ask = px
+                    bid = ask = 0.0
                     iv = rv
                     synthetic = True
+                    q_status = "BS_THEORETICAL"
+                    mid_px = px
                 else:
-                    mid_px = round((bid + ask) / 2.0, 4) if (bid > 0 and ask > 0) else px
+                    mid_px = round((bid + ask) / 2.0, 4) if (bid > 0 and ask >= bid) else (px or max(bid, ask))
                     iv = implied_vol_bs(mid_px, spot, c["strike"], t_yr, c["type"] == "CE") or float(qc.get("iv") or rv)
+                    q_status = "EOD_STALE"
 
+                spread_pct = round(((ask - bid) / mid_px) * 100.0, 1) if (bid > 0 and ask >= bid and mid_px > 0) else None
                 oi_rec = oi_prefix_map.get(tk, {})
                 side_obj = {
                     "ticker": tk,
@@ -992,8 +1251,14 @@ class B3OptionsStrategyRadar:
                     "american": bool(c.get("american", False)),
                     "buyPrice1": round(bid, 2),
                     "sellPrice1": round(ask, 2),
-                    "lastPrice": round(px, 2),
-                    "midPrice": round((bid + ask) / 2.0 if (bid > 0 and ask > 0) else px, 2),
+                    "lastPrice": round(px or mid_px, 2),
+                    "midPrice": round(mid_px, 2),
+                    "spread_pct": spread_pct,
+                    "quote_status": q_status,
+                    "tick_time": None,
+                    "tick_age_sec": None,
+                    "bid_qty": 0,
+                    "ask_qty": 0,
                     "impliedVolatility": round(iv, 2),
                     "openInterest": float(oi_rec.get("oi", 0.0)),
                     "changeinOpenInterest": float(oi_rec.get("oi_chg", 0.0)),
@@ -1072,10 +1337,11 @@ class B3OptionsStrategyRadar:
         ckey = f"{sym}|{exp_key}|{int(lite)}|{int(force_fallback)}"
 
         now_ts = time.time()
+        cache_ttl = 45.0 if is_b3_live_hours() else 1800.0
         if not force:
             with self._lock:
                 hit = self._cache.get(ckey)
-                if hit and (now_ts - hit[0] < 45.0):
+                if hit and (now_ts - hit[0] < cache_ttl):
                     return hit[1]
 
         oi_data = self._load_b3_oi_maps()
@@ -1092,9 +1358,134 @@ class B3OptionsStrategyRadar:
             raw = self._fetch_eod_fallback_chain(sym, exp_key, lite, oi_data)
 
         result = self._build_analysis_payload(raw, oi_data, errs)
+        if result.get("data_source") == "MT5_LIVE" and not force_fallback and mt5 is not None:
+            self._enrich_analysis_book_depth(result, lite=lite, mt5_lock=mt5_lock)
         with self._lock:
             self._cache[ckey] = (time.time(), result)
         return result
+
+    def _enrich_analysis_book_depth(self, result: dict, lite: bool = False, mt5_lock=None) -> None:
+        """
+        Consulta `market_book_get` apenas para os tickers selecionados nos setups validados
+        (e top estratégias se `not lite`), atualizando `bid_qty`/`ask_qty` e confirmando
+        book real nas 2 pontas.
+        """
+        cand_tickers: list[str] = []
+        seen: set[str] = set()
+
+        def _collect(legs_list: list[dict]) -> None:
+            for l in legs_list or []:
+                tk = str(l.get("ticker") or "").upper()
+                if tk and tk not in seen and l.get("quote_status") == "LIVE_BOOK":
+                    seen.add(tk)
+                    cand_tickers.append(tk)
+
+        for vs in result.get("validated_setups") or []:
+            if vs.get("legs") and vs.get("status") in ("ACTIVE", "WATCH"):
+                _collect(vs["legs"])
+        if not lite:
+            for st in (result.get("strategies") or [])[:8]:
+                _collect(st.get("legs") or [])
+
+        if not cand_tickers:
+            return
+        cand_tickers = cand_tickers[:20]
+
+        try:
+            with _acquire_lock_timeout(mt5_lock, timeout=2.0) as ok_lock:
+                if not ok_lock or not self._ensure_mt5(allow_init=(mt5_lock is None)):
+                    return
+                book_map = self._fetch_mt5_book_top(cand_tickers)
+        except Exception:
+            return
+
+        if not book_map:
+            return
+
+        data_source = str(result.get("data_source") or "MT5_LIVE")
+
+        def _apply_book_to_legs(legs_list: list[dict]) -> bool:
+            changed = False
+            for l in legs_list or []:
+                tk = str(l.get("ticker") or "").upper()
+                bk = book_map.get(tk)
+                if not bk:
+                    continue
+                b_px = float(bk.get("bid") or 0.0)
+                a_px = float(bk.get("ask") or 0.0)
+                b_qty = int(bk.get("bid_qty") or 0)
+                a_qty = int(bk.get("ask_qty") or 0)
+                l["bid_qty"] = b_qty
+                l["ask_qty"] = a_qty
+                if bk.get("bid_levels", 0) > 0 and bk.get("ask_levels", 0) > 0 and b_px > 0.0 and a_px >= b_px:
+                    l["bid"] = round(b_px, 2)
+                    l["ask"] = round(a_px, 2)
+                    mid_v = round((b_px + a_px) / 2.0, 2)
+                    l["mid"] = mid_v
+                    l["price"] = round(a_px if l.get("action") == "BUY" else b_px, 2)
+                    l["spread_pct"] = round(((a_px - b_px) / mid_v) * 100.0, 1) if mid_v > 0 else 0.0
+                    l["quote_status"] = "LIVE_BOOK"
+                    changed = True
+                elif l.get("quote_status") == "LIVE_BOOK" and (bk.get("bid_levels", 0) == 0 or bk.get("ask_levels", 0) == 0):
+                    # Tick residual sem book ativo real no momento
+                    l["bid"] = round(b_px, 2)
+                    l["ask"] = round(a_px, 2)
+                    l["spread_pct"] = None
+                    l["quote_status"] = "LAST_ONLY" if float(l.get("last") or 0.0) > 0 else "NONE"
+                    changed = True
+            return changed
+
+        for st in result.get("strategies") or []:
+            legs = st.get("legs") or []
+            if _apply_book_to_legs(legs):
+                audit = _compute_book_audit(legs, data_source, unit=st.get("unit", "DEBIT"))
+                st.update(audit)
+
+        for vs in result.get("validated_setups") or []:
+            legs = vs.get("legs") or []
+            if not legs:
+                continue
+            _apply_book_to_legs(legs)
+            audit = _compute_book_audit(legs, data_source, unit="DEBIT")
+            vs["book_status"] = audit["book_status"]
+            vs["book_executable"] = audit["book_executable"]
+            vs["book_reason"] = audit["book_reason"]
+            vs["net_mid"] = audit["net_mid"]
+            vs["spread_cost_unit"] = audit["spread_cost_unit"]
+            vs["slippage_vs_mid_pct"] = audit["slippage_vs_mid_pct"]
+            vs["max_leg_spread_pct"] = float(audit["max_leg_spread_pct"] or 0.0)
+            vs["debit"] = audit["net_exec"]
+            vs["maxLoss"] = audit["net_exec"]
+            if vs.get("id") == "BT_BULL_CALL_OTM_15_35DU":
+                w_v = float(vs.get("width") or 0.0)
+                if w_v > 0:
+                    vs["maxProfit"] = round(max(w_v - audit["net_exec"], 0.0), 2)
+                    vs["rr_ratio"] = round(vs["maxProfit"] / max(audit["net_exec"], 0.01), 2)
+                vs["tp_target_debit"] = round(
+                    min(audit["net_exec"] * 2.00, max(w_v - 0.01, audit["net_exec"] * 1.10)),
+                    2,
+                )
+                vs["sl_target_debit"] = round(audit["net_exec"] * 0.50, 2)
+            elif vs.get("width") and vs["width"] > 0 and vs.get("id") != "BT_LONG_STRADDLE_35DU":
+                vs["maxProfit"] = round(max(float(vs["width"]) - audit["net_exec"], 0.0), 2)
+                vs["rr_ratio"] = round(vs["maxProfit"] / max(audit["net_exec"], 0.01), 2)
+                vs["tp_target_debit"] = round(audit["net_exec"] + 0.50 * vs["maxProfit"], 2)
+                if vs.get("id") == "BT_BULL_CALL_ATM_5DU":
+                    vs["sl_target_debit"] = round(audit["net_exec"] * 0.50, 2)
+            elif vs.get("id") == "BT_LONG_STRADDLE_35DU":
+                vs["tp_target_debit"] = round(audit["net_exec"] * 1.50, 2)
+            for c in vs.get("criteria") or []:
+                if c.get("label") == "Book 2 pontas ativo":
+                    c["ok"] = bool(audit["book_executable"])
+                    c["actual"] = audit["book_status"]
+            all_crit_ok = all(c.get("ok") for c in (vs.get("criteria") or []))
+            if vs.get("status") != "OTHER_DTE":
+                vs["status"] = "ACTIVE" if all_crit_ok else "WATCH"
+            vs["missing_criteria_count"] = sum(1 for c in (vs.get("criteria") or []) if not c.get("ok"))
+
+        result["validated_active_count"] = sum(
+            1 for vs in (result.get("validated_setups") or []) if vs.get("status") == "ACTIVE"
+        )
 
     def _build_analysis_payload(
         self,
@@ -1160,6 +1551,8 @@ class B3OptionsStrategyRadar:
             b = float(side.get("buyPrice1") or 0.0)
             return b if b > 0 else float(side.get("lastPrice") or _mid(side))
 
+        data_source = raw["data_source"]
+
         def _has_price(k: float, typ: str) -> bool:
             side = grid.get(k, {}).get("ce" if typ == "CE" else "pe", {})
             return _mid(side) > 0.0
@@ -1167,16 +1560,24 @@ class B3OptionsStrategyRadar:
         def _pick_strike(cands: list[float], target: float, typ: str | None = None, exclude: set = ()) -> float:
             pool = [k for k in cands if k not in exclude] or list(cands)
             if typ is not None:
+                key_t = "ce" if typ == "CE" else "pe"
                 priced = [k for k in pool if _has_price(k, typ)]
                 if priced:
-                    # Prefere strikes com preço e algum OI quando estiverem muito perto do alvo
-                    with_oi = [k for k in priced if grid[k]["ce" if typ == "CE" else "pe"].get("openInterest", 0.0) > 0]
+                    live_priced = [k for k in priced if grid[k][key_t].get("quote_status") == "LIVE_BOOK"]
+                    best_priced = min(priced, key=lambda x: abs(x - target))
+                    search_pool = priced
+                    if live_priced:
+                        best_live = min(live_priced, key=lambda x: abs(x - target))
+                        if abs(best_live - best_priced) <= max(s * 0.025, 0.50):
+                            search_pool = live_priced
+                    # Prefere strikes com algum OI quando estiverem muito perto do alvo
+                    with_oi = [k for k in search_pool if grid[k][key_t].get("openInterest", 0.0) > 0]
                     if with_oi:
                         best_oi = min(with_oi, key=lambda x: abs(x - target))
-                        best_any = min(priced, key=lambda x: abs(x - target))
+                        best_any = min(search_pool, key=lambda x: abs(x - target))
                         if abs(best_oi - best_any) <= max(s * 0.015, 0.25):
                             return best_oi
-                    return min(priced, key=lambda x: abs(x - target))
+                    return min(search_pool, key=lambda x: abs(x - target))
             return min(pool, key=lambda x: abs(x - target))
 
         valid_atm_cands = [k for k in strikes if _has_price(k, "CE") and _has_price(k, "PE")] or strikes
@@ -1445,13 +1846,32 @@ class B3OptionsStrategyRadar:
 
         def make_leg(strike: float, typ: str, action: str) -> dict:
             side = grid.get(strike, {}).get("ce" if typ == "CE" else "pe", {})
-            px = _ask(side) if action == "BUY" else _bid(side)
-            if px <= 0:
-                px = bs_greeks(s, strike, t_years, atm_iv, typ)["bs_price"]
-            bid = float(side.get("buyPrice1") or px)
-            ask = float(side.get("sellPrice1") or px)
-            mid_v = _mid(side) or px
-            spread_pct = round(((ask - bid) / mid_v) * 100.0, 1) if (mid_v > 0 and ask >= bid) else 0.0
+            q_status = side.get("quote_status") or ("BS_THEORETICAL" if not side else ("LIVE_BOOK" if side.get("is_live") else "EOD_STALE"))
+            bid = float(side.get("buyPrice1") or 0.0)
+            ask = float(side.get("sellPrice1") or 0.0)
+            last_v = float(side.get("lastPrice") or 0.0)
+            mid_v = _mid(side)
+
+            if q_status == "LIVE_BOOK" and bid > 0.0 and ask >= bid:
+                px = ask if action == "BUY" else bid
+                if mid_v <= 0.0:
+                    mid_v = round((bid + ask) / 2.0, 2)
+                spread_pct = round(((ask - bid) / mid_v) * 100.0, 1) if mid_v > 0 else 0.0
+            else:
+                px = _ask(side) if action == "BUY" else _bid(side)
+                if px <= 0.0:
+                    px = round(max(bs_greeks(s, strike, t_years, atm_iv, typ)["bs_price"], 0.01), 2)
+                    q_status = "BS_THEORETICAL"
+                    bid = 0.0
+                    ask = 0.0
+                    last_v = 0.0
+                    mid_v = float(px)
+                    spread_pct = None
+                else:
+                    if mid_v <= 0.0:
+                        mid_v = float(px)
+                    spread_pct = side.get("spread_pct")
+
             return {
                 "action": action,
                 "type": typ,
@@ -1461,7 +1881,14 @@ class B3OptionsStrategyRadar:
                 "price": round(float(px), 2),
                 "bid": round(bid, 2),
                 "ask": round(ask, 2),
+                "last": round(last_v, 2),
+                "mid": round(float(mid_v), 2),
+                "bid_qty": int(side.get("bid_qty") or 0),
+                "ask_qty": int(side.get("ask_qty") or 0),
                 "spread_pct": spread_pct,
+                "quote_status": q_status,
+                "tick_time": side.get("tick_time"),
+                "tick_age_sec": side.get("tick_age_sec"),
                 "oi": int(side.get("openInterest", 0.0)),
                 "oi_uncovered": int(side.get("oiUncovered", 0.0)),
                 "iv": round(float(side.get("impliedVolatility") or atm_iv), 2),
@@ -1616,6 +2043,9 @@ class B3OptionsStrategyRadar:
             if st.get("pop") is not None:
                 st["pop"] = max(0, min(100, round(st["pop"])))
 
+            audit = _compute_book_audit(legs, data_source, unit=st.get("unit", "DEBIT"))
+            st.update(audit)
+
             # Alertas específicos B3
             alerts: list[str] = []
             if not st["defined_risk"]:
@@ -1625,8 +2055,15 @@ class B3OptionsStrategyRadar:
                 for l in legs
             ):
                 alerts.append("Call americana ITM/ATM vendida: atenção a exercício antecipado e dividendos/JCP")
-            if any(l["spread_pct"] > 18.0 or l["oi"] < 500 for l in legs):
-                alerts.append("Spread bid-ask largo ou OI reduzido em pelo menos uma perna")
+            if audit["book_status"] == "SEM_BOOK":
+                alerts.append(audit["book_reason"])
+            elif any(
+                (l.get("spread_pct") is None)
+                or float(l.get("spread_pct") or 0.0) > 15.0
+                or l["oi"] < 500
+                for l in legs
+            ):
+                alerts.append("Spread bid-ask largo (>15%) ou OI reduzido em pelo menos uma perna")
             st["alerts"] = alerts
 
             strats.append(st)
@@ -1891,8 +2328,65 @@ class B3OptionsStrategyRadar:
             pick_strike_fn=_pick_strike,
             make_leg_fn=make_leg,
             z_prob_fn=z_prob,
+            data_source=data_source,
         )
         validated_active_count = sum(1 for vs in validated_setups if vs["status"] == "ACTIVE")
+
+        def _chain_leg(side_dict: dict, strike_val: float, typ: str) -> dict | None:
+            tk = str((side_dict or {}).get("ticker") or "").strip().upper()
+            if not tk:
+                return None
+            iv = float(side_dict.get("impliedVolatility") or atm_iv or rv20 or 30.0)
+            g = bs_greeks(s, strike_val, t_years, iv, typ)
+            atm_band = max(step * 0.6, s * 0.012)
+            if abs(strike_val - s) <= atm_band:
+                moneyness = "ATM"
+            elif (typ == "CE" and strike_val < s) or (typ == "PE" and strike_val > s):
+                moneyness = "ITM"
+            else:
+                moneyness = "OTM"
+            bid_v = round(float(side_dict.get("buyPrice1") or 0.0), 2)
+            ask_v = round(float(side_dict.get("sellPrice1") or 0.0), 2)
+            last_v = round(float(side_dict.get("lastPrice") or 0.0), 2)
+            mid_v = _mid(side_dict)
+            return {
+                "ticker": tk,
+                "moneyness": moneyness,
+                "last": last_v,
+                "chg_pct": round(float(side_dict.get("PChange") or 0.0), 2),
+                "bid": bid_v,
+                "ask": ask_v,
+                "mid": mid_v,
+                "spread_pct": side_dict.get("spread_pct"),
+                "iv": round(iv, 2),
+                "theo": round(float(g["bs_price"]), 2),
+                "delta": round(float(g["delta"]), 3),
+                "gamma": round(float(g["gamma"]), 4),
+                "theta": round(float(g["theta"]), 4),
+                "vega": round(float(g["vega"]), 4),
+                "oi": int(round(float(side_dict.get("openInterest") or 0.0))),
+                "oi_chg": int(round(float(side_dict.get("changeinOpenInterest") or 0.0))),
+                "volume": int(side_dict.get("volume") or 0),
+                "quote_status": side_dict.get("quote_status") or "NONE",
+                "american": bool(side_dict.get("american", False)),
+            }
+
+        anchor_strikes = {k for k in (atm, sup, res, sup2, res2) if k is not None}
+        band_strikes = [k for k in strikes if abs(k - s) / max(s, 1e-6) <= 0.22]
+        if len(band_strikes) < 12:
+            band_strikes = sorted(strikes, key=lambda k: abs(k - s))[:26]
+        chain_strikes = sorted(set(band_strikes) | anchor_strikes)
+        option_chain = [
+            {
+                "strike": round(float(k), 2),
+                "is_atm": k == atm,
+                "is_put_wall": k == sup,
+                "is_call_wall": k == res,
+                "ce": _chain_leg(grid[k]["ce"], float(k), "CE"),
+                "pe": _chain_leg(grid[k]["pe"], float(k), "PE"),
+            }
+            for k in chain_strikes
+        ]
 
         return {
             "ok": True,
@@ -1943,6 +2437,7 @@ class B3OptionsStrategyRadar:
             "step": round(step, 2),
             "strategies": strats,
             "oi_view": oi_view,
+            "option_chain": option_chain,
             "errors": errs,
             "all_prices": [[round(k, 2), _mid(grid[k]["ce"]), _mid(grid[k]["pe"])] for k in strikes],
         }
@@ -1990,6 +2485,7 @@ class B3OptionsStrategyRadar:
         pick_strike_fn,
         make_leg_fn,
         z_prob_fn,
+        data_source: str = "MT5_EOD",
     ) -> list[dict]:
         min_w = max(0.40, round(spot * 0.02, 2))
         step_target = max(min_w, round(spot * 0.04, 2))
@@ -2017,6 +2513,20 @@ class B3OptionsStrategyRadar:
             if abs(k2 - k1) < min_w * 0.85:
                 return []
             return [make_leg_fn(k1, typ, "BUY"), make_leg_fn(k2, typ, "SELL")]
+
+        def _build_bull_otm_legs() -> list[dict]:
+            priced = [k for k in strikes if has_price_fn(k, "CE")] or strikes
+            otm_cands = [k for k in priced if k >= spot * 1.005]
+            if not otm_cands:
+                return []
+            k1 = pick_strike_fn(otm_cands, spot * 1.02, "CE")
+            k2_cands = [k for k in priced if k >= k1 + min_w * 0.85]
+            if not k2_cands:
+                return []
+            k2 = pick_strike_fn(k2_cands, max(k1 + step_target, k1 + min_w), "CE", exclude={k1})
+            if abs(k2 - k1) < min_w * 0.85:
+                return []
+            return [make_leg_fn(k1, "CE", "BUY"), make_leg_fn(k2, "CE", "SELL")]
 
         def _pack_setup(
             setup_id: str,
@@ -2084,7 +2594,18 @@ class B3OptionsStrategyRadar:
                     for gk in greeks:
                         greeks[gk] += sign * gl[gk]
 
-            all_ok = all(c["ok"] for c in criteria) and legs_ok
+            audit = _compute_book_audit(legs if legs_ok else [], data_source, unit="DEBIT")
+            setup_criteria = list(criteria)
+            if data_source != "B3_EOD_FALLBACK" and is_b3_live_hours():
+                setup_criteria.append(
+                    {
+                        "label": "Book 2 pontas ativo",
+                        "ok": bool(audit["book_executable"]),
+                        "actual": audit["book_status"],
+                    }
+                )
+
+            all_ok = all(c["ok"] for c in setup_criteria) and legs_ok
             if all_ok:
                 status = "ACTIVE"
             elif not dte_ok:
@@ -2094,13 +2615,19 @@ class B3OptionsStrategyRadar:
 
             priority_rank = VALIDATED_SETUP_PRIORITY.get(setup_id, 99)
             symbol_rank = SYMBOL_LIQUIDITY_PRIORITY.get(symbol, 99)
-            if is_straddle and legs_ok:
+            if setup_id == "BT_BULL_CALL_OTM_15_35DU" and legs_ok:
+                tp_target_debit = round(min(debit * 2.00, max(width - 0.01, debit * 1.10)), 2)
+            elif is_straddle and legs_ok:
                 tp_target_debit = round(debit * 1.50, 2)
             elif legs_ok and max_profit is not None:
                 tp_target_debit = round(debit + 0.50 * max_profit, 2)
             else:
                 tp_target_debit = None
-            sl_target_debit = round(debit * 0.50, 2) if (setup_id == "BT_BULL_CALL_ATM_5DU" and legs_ok) else None
+            sl_target_debit = (
+                round(debit * 0.50, 2)
+                if (setup_id in ("BT_BULL_CALL_ATM_5DU", "BT_BULL_CALL_OTM_15_35DU") and legs_ok)
+                else None
+            )
 
             exp_ref = expiry_iso or datetime.now(BRT).date().isoformat()
             try:
@@ -2111,11 +2638,11 @@ class B3OptionsStrategyRadar:
                 exit_deadline_date = exp_ref
 
             max_leg_spread_pct = (
-                round(max((float(l.get("spread_pct") or 0.0) for l in legs), default=0.0), 1)
+                float(audit["max_leg_spread_pct"] or 0.0)
                 if legs_ok
                 else 0.0
             )
-            missing_criteria_count = sum(1 for c in criteria if not c["ok"])
+            missing_criteria_count = sum(1 for c in setup_criteria if not c["ok"])
 
             return {
                 "id": setup_id,
@@ -2134,8 +2661,14 @@ class B3OptionsStrategyRadar:
                 "sl_target_debit": sl_target_debit,
                 "exit_deadline_date": exit_deadline_date,
                 "max_leg_spread_pct": max_leg_spread_pct,
+                "book_status": audit["book_status"],
+                "book_executable": audit["book_executable"],
+                "book_reason": audit["book_reason"],
+                "net_mid": audit["net_mid"],
+                "spread_cost_unit": audit["spread_cost_unit"],
+                "slippage_vs_mid_pct": audit["slippage_vs_mid_pct"],
                 "missing_criteria_count": missing_criteria_count,
-                "criteria": criteria,
+                "criteria": setup_criteria,
                 "legs": legs if legs_ok else [],
                 "width": width,
                 "debit": debit,
@@ -2247,24 +2780,51 @@ class B3OptionsStrategyRadar:
         legs_4 = [make_leg_fn(atm, "CE", "BUY"), make_leg_fn(atm, "PE", "BUY")]
         crit_4 = [
             {"label": "Ticket >= R$ 25,00", "ok": spot >= 25.0, "actual": f"R$ {spot:.2f}"},
-            {"label": "Prazo 28–46 du", "ok": 28 <= bdays <= 46, "actual": f"{bdays} du"},
+            {"label": "Prazo 19–46 du", "ok": 19 <= bdays <= 46, "actual": f"{bdays} du"},
             {"label": "Tendência EMA 20/50 alinhada", "ok": has_trend, "actual": "Sim" if has_trend else "Não"},
             {"label": "IV Rank >= 50% ou VRP >= +2", "ok": (iv_rank60 >= 50.0 or vrp >= 2.0), "actual": f"IVR {iv_rank60:.0f}% / VRP {vrp:+.1f}"},
         ]
         results.append(
             _pack_setup(
                 "BT_LONG_STRADDLE_35DU",
-                "Long Straddle · 35 du (Tendência + Vol)",
-                "Straddle 35du",
+                "Long Straddle · 21–35 du (Tendência + Vol)",
+                "Straddle 21-35du",
                 "Volatilidade",
-                28,
+                19,
                 46,
-                35,
+                25,
                 legs_4,
                 True,
                 crit_4,
                 "TP +50% do débito ou encerrar com 5 du restantes",
-                {"trades": 81, "wr": 56.8, "pf_4y": 1.91, "pf_oos": 2.64, "pf_stress": 2.39, "boot_p": 0.0020},
+                {"trades": 122, "wr": 59.8, "pf_4y": 2.15, "pf_oos": 2.85, "pf_stress": 2.58, "boot_p": 0.0001},
+            )
+        )
+
+        # 5. BT_BULL_CALL_OTM_15_35DU
+        legs_5 = _build_bull_otm_legs()
+        w5 = round(abs(legs_5[1]["strike"] - legs_5[0]["strike"]), 2) if len(legs_5) == 2 else 0.0
+        crit_5 = [
+            {"label": "Ticket >= R$ 25,00", "ok": spot >= 25.0, "actual": f"R$ {spot:.2f}"},
+            {"label": "Prazo 13–45 du", "ok": 13 <= bdays <= 45, "actual": f"{bdays} du"},
+            {"label": "VRP (IV - RV20) >= +3,0", "ok": vrp >= 3.0, "actual": f"{vrp:+.1f} pts"},
+            {"label": "IV Rank 60d >= 50%", "ok": iv_rank60 >= 50.0, "actual": f"{iv_rank60:.0f}%"},
+            {"label": f"Largura >= R$ {min_w * 0.85:.2f}", "ok": w5 >= min_w * 0.85, "actual": f"R$ {w5:.2f}"},
+        ]
+        results.append(
+            _pack_setup(
+                "BT_BULL_CALL_OTM_15_35DU",
+                "Trava de Alta OTM · 15–35 du (Assimetria + VRP)",
+                "Trava Alta OTM 15-35du",
+                "Trava OTM",
+                13,
+                45,
+                21,
+                legs_5,
+                False,
+                crit_5,
+                "TP +100% do débito ou Stop -50% do débito (ou D-1)",
+                {"trades": 76, "wr": 59.2, "pf_4y": 2.47, "pf_oos": 2.64, "pf_stress": 2.14, "boot_p": 0.0005},
             )
         )
 
@@ -2273,7 +2833,7 @@ class B3OptionsStrategyRadar:
         return results
 
     # ── Cotações Leves (Mark-to-Market de Posições Abertas) ──────────────────
-    def fetch_ticker_quotes(self, tickers: list[str], mt5_lock=None) -> dict:
+    def fetch_ticker_quotes(self, tickers: list[str], mt5_lock=None, include_book: bool = True) -> dict:
         clean_tks: list[str] = []
         seen: set[str] = set()
         for raw_t in tickers or []:
@@ -2286,6 +2846,7 @@ class B3OptionsStrategyRadar:
 
         now_ts = time.time()
         now_brt = datetime.now(BRT)
+        now_brt_naive = now_brt.replace(tzinfo=None)
         quotes_out: dict[str, dict] = {}
         missing: list[str] = []
 
@@ -2300,53 +2861,88 @@ class B3OptionsStrategyRadar:
         if missing:
             live_hours = is_b3_live_hours(now_brt)
             still_missing: list[str] = []
-            ctx = mt5_lock if mt5_lock is not None else nullcontext()
             mt5_ok = False
             try:
-                with ctx:
-                    mt5_ok = self._ensure_mt5()
+                with _acquire_lock_timeout(mt5_lock, timeout=2.0) as ok_lock:
+                    mt5_ok = bool(ok_lock and self._ensure_mt5(allow_init=(mt5_lock is None)))
                     if mt5_ok:
+                        book_map = self._fetch_mt5_book_top(missing) if (live_hours and include_book) else {}
                         for tk in missing:
                             try:
-                                mt5.symbol_select(tk, True)
+                                info = mt5.symbol_info(tk)
+                                if info is None or not getattr(info, "select", False):
+                                    mt5.symbol_select(tk, True)
+                                    info = mt5.symbol_info(tk)
                                 tick = mt5.symbol_info_tick(tk)
-                                d1 = mt5.copy_rates_from_pos(tk, mt5.TIMEFRAME_D1, 0, 2)
-                                d1_close = float(d1[-1]["close"]) if d1 is not None and len(d1) >= 1 else 0.0
+                                s_last = float(getattr(info, "last", 0.0) or 0.0) if info is not None else 0.0
+                                s_close = float(getattr(info, "session_close", 0.0) or 0.0) if info is not None else 0.0
+                                d1_close = s_last if s_last > 0.0 else s_close
 
-                                bid = ask = last = 0.0
-                                is_live_q = False
-                                if live_hours and tick is not None and int(getattr(tick, "time", 0) or 0) > 0:
-                                    tick_dt = datetime.fromtimestamp(int(tick.time), tz=BRT).date()
-                                    if tick_dt == now_brt.date():
-                                        tb = float(getattr(tick, "bid", 0.0) or 0.0)
-                                        ta = float(getattr(tick, "ask", 0.0) or 0.0)
-                                        tl = float(getattr(tick, "last", 0.0) or 0.0)
-                                        if tb > 0.0 and ta > 0.0 and ta >= tb:
-                                            bid, ask = tb, ta
-                                            last = tl if tl > 0.0 else round((tb + ta) / 2.0, 4)
-                                            is_live_q = True
-                                        elif tl > 0.0:
-                                            bid = ask = last = tl
-                                            is_live_q = True
+                                tick_dt = _decode_mt5_tick_brt(getattr(tick, "time", 0)) if tick is not None else None
+                                is_today = bool(tick_dt is not None and tick_dt.date() == now_brt.date())
+                                tick_age_sec = max(0, int((now_brt_naive - tick_dt).total_seconds())) if is_today else None
+                                tick_time_str = (
+                                    tick_dt.strftime("%H:%M:%S")
+                                    if is_today
+                                    else (tick_dt.strftime("%Y-%m-%d %H:%M") if tick_dt is not None else None)
+                                )
 
-                                if not is_live_q and d1_close > 0.0:
-                                    bid = ask = last = d1_close
+                                bk = book_map.get(tk, {})
+                                b_qty = int(bk.get("bid_qty") or 0)
+                                a_qty = int(bk.get("ask_qty") or 0)
+                                bk_bid = float(bk.get("bid") or 0.0)
+                                bk_ask = float(bk.get("ask") or 0.0)
 
-                                mid_px = round((bid + ask) / 2.0, 4) if (bid > 0 and ask > 0) else last
-                                if mid_px > 0:
-                                    spread_pct = (
-                                        round(((ask - bid) / mid_px) * 100.0, 1)
-                                        if (mid_px > 0 and ask >= bid and bid > 0)
-                                        else 0.0
-                                    )
+                                bid = ask = last = mid_px = 0.0
+                                q_status = "NONE"
+                                spread_pct: float | None = None
+
+                                if live_hours and tick is not None and is_today:
+                                    tb = float(getattr(tick, "bid", 0.0) or 0.0)
+                                    ta = float(getattr(tick, "ask", 0.0) or 0.0)
+                                    tl = float(getattr(tick, "last", 0.0) or 0.0)
+                                    if include_book and bk:
+                                        if bk.get("bid_levels", 0) > 0 and bk.get("ask_levels", 0) > 0 and bk_bid > 0.0 and bk_ask >= bk_bid:
+                                            tb, ta = bk_bid, bk_ask
+                                        elif bk.get("bid_levels", 0) == 0 or bk.get("ask_levels", 0) == 0:
+                                            tb, ta = bk_bid, bk_ask
+
+                                    if tb > 0.0 and ta > 0.0 and ta >= tb:
+                                        bid, ask = tb, ta
+                                        mid_px = round((tb + ta) / 2.0, 4)
+                                        last = tl if tl > 0.0 else mid_px
+                                        q_status = "LIVE_BOOK"
+                                        spread_pct = round(((ta - tb) / mid_px) * 100.0, 1) if mid_px > 0 else None
+                                    elif tl > 0.0:
+                                        bid = tb if tb > 0.0 else 0.0
+                                        ask = ta if ta > 0.0 else 0.0
+                                        last = tl
+                                        mid_px = tl
+                                        q_status = "LAST_ONLY"
+                                    elif d1_close > 0.0:
+                                        last = mid_px = d1_close
+                                        q_status = "EOD_STALE"
+                                else:
+                                    hist_tl = float(getattr(tick, "last", 0.0) or 0.0) if tick is not None else 0.0
+                                    ref_px = d1_close if d1_close > 0.0 else hist_tl
+                                    if ref_px > 0.0:
+                                        last = mid_px = ref_px
+                                        q_status = "EOD_STALE"
+
+                                if mid_px > 0.0 or (bid > 0.0 and ask > 0.0):
                                     qobj = {
                                         "ticker": tk,
                                         "bid": round(bid, 2),
                                         "ask": round(ask, 2),
                                         "mid": round(mid_px, 2),
                                         "last": round(last, 2),
+                                        "bid_qty": b_qty,
+                                        "ask_qty": a_qty,
                                         "spread_pct": spread_pct,
-                                        "source": "MT5_LIVE" if is_live_q else "MT5_EOD",
+                                        "quote_status": q_status,
+                                        "tick_time": tick_time_str,
+                                        "tick_age_sec": tick_age_sec,
+                                        "source": "MT5_LIVE" if q_status == "LIVE_BOOK" else ("MT5_LAST" if q_status == "LAST_ONLY" else "MT5_EOD"),
                                     }
                                     quotes_out[tk] = qobj
                                     with self._lock:
@@ -2373,14 +2969,14 @@ class B3OptionsStrategyRadar:
                     if not cval:
                         continue
                     px = float(cval.get("last") or 0.0)
-                    bid = float(cval.get("bid") or px or 0.0)
-                    ask = float(cval.get("ask") or px or 0.0)
-                    mid_px = round((bid + ask) / 2.0, 4) if (bid > 0 and ask > 0) else px
+                    bid = float(cval.get("bid") or 0.0)
+                    ask = float(cval.get("ask") or 0.0)
+                    mid_px = round((bid + ask) / 2.0, 4) if (bid > 0 and ask >= bid) else (px or max(bid, ask))
                     if mid_px > 0:
                         spread_pct = (
                             round(((ask - bid) / mid_px) * 100.0, 1)
-                            if (mid_px > 0 and ask >= bid and bid > 0)
-                            else 0.0
+                            if (bid > 0 and ask >= bid and mid_px > 0)
+                            else None
                         )
                         qobj = {
                             "ticker": tk,
@@ -2388,7 +2984,12 @@ class B3OptionsStrategyRadar:
                             "ask": round(ask, 2),
                             "mid": round(mid_px, 2),
                             "last": round(px or mid_px, 2),
+                            "bid_qty": 0,
+                            "ask_qty": 0,
                             "spread_pct": spread_pct,
+                            "quote_status": "EOD_STALE",
+                            "tick_time": None,
+                            "tick_age_sec": None,
                             "source": "CACHE_EOD",
                         }
                         quotes_out[tk] = qobj
@@ -2410,9 +3011,10 @@ class B3OptionsStrategyRadar:
         mt5_lock=None,
     ) -> dict:
         now_ts = time.time()
+        screener_ttl = 180.0 if is_b3_live_hours() else 1800.0
         if not force and not force_fallback and symbols is None:
             with self._lock:
-                if self._screener_cache and (now_ts - self._screener_cache[0] < 180.0):
+                if self._screener_cache and (now_ts - self._screener_cache[0] < screener_ttl):
                     return self._screener_cache[1]
 
         target_syms = symbols or DEFAULT_SYMBOLS
@@ -2434,13 +3036,16 @@ class B3OptionsStrategyRadar:
                 exp_meta = d.get("expiries_meta") or []
                 windows = [(12, 18, 15)]
                 if float(d["spot"]) >= 25.0:
-                    windows.extend([(3, 7, 5), (28, 46, 35)])
+                    windows.extend([(3, 7, 5), (19, 24, 21), (28, 46, 35)])
 
                 extra_exps: list[str] = []
                 for lo, hi, tgt in windows:
                     cands = [em for em in exp_meta if lo <= em.get("bdays", -1) <= hi]
                     if cands:
-                        best_em = min(cands, key=lambda em: abs(em["bdays"] - tgt))
+                        best_em = min(
+                            cands,
+                            key=lambda em: (0 if em.get("kind") == "Mensal" else 1, abs(em["bdays"] - tgt)),
+                        )
                         if best_em["date"] != d["expiry"] and best_em["date"] not in extra_exps:
                             extra_exps.append(best_em["date"])
 
@@ -2557,6 +3162,8 @@ class B3OptionsStrategyRadar:
                 )
             except Exception as exc:
                 errors.append(f"{sym}: {exc}")
+            if not force_fallback:
+                time.sleep(0.02)
 
         validated_opportunities.sort(
             key=lambda x: (x.get("priority_rank", 99), x.get("symbol_rank", 99), x.get("expiry", ""))
@@ -2611,9 +3218,10 @@ class B3OptionsStrategyRadar:
         mt5_lock=None,
     ) -> dict:
         now_ts = time.time()
+        ctx_ttl = 60.0 if is_b3_live_hours() else 1800.0
         if not force and not force_fallback:
             with self._lock:
-                if self._win_ctx_cache and (now_ts - self._win_ctx_cache[0] < 60.0):
+                if self._win_ctx_cache and (now_ts - self._win_ctx_cache[0] < ctx_ttl):
                     return self._win_ctx_cache[1]
 
         d_near = self.analyze(
@@ -2714,6 +3322,25 @@ class B3OptionsStrategyRadar:
         if not force_fallback:
             with self._lock:
                 self._win_ctx_cache = (time.time(), payload)
+        return payload
+
+    def get_validated_equity_curves(self) -> dict:
+        """Retorna séries diárias de capital (2023–2026) dos 5 setups validados e do portfólio Cap-6."""
+        if not os.path.isfile(EQUITY_CURVES_PATH):
+            return {"ok": False, "error": "Arquivo de curvas de capital ainda não foi gerado."}
+        try:
+            mtime = os.path.getmtime(EQUITY_CURVES_PATH)
+        except OSError:
+            mtime = 0.0
+        with self._lock:
+            if self._equity_curves_cache and self._equity_curves_cache[0] == mtime:
+                return self._equity_curves_cache[1]
+        data = _read_json(EQUITY_CURVES_PATH)
+        if not isinstance(data, dict) or not data.get("strategies"):
+            return {"ok": False, "error": "Falha ao carregar curvas de capital validadas."}
+        payload = {"ok": True, **data}
+        with self._lock:
+            self._equity_curves_cache = (mtime, payload)
         return payload
 
 

@@ -15,12 +15,13 @@ import LiveDot from "./components/LiveDot";
 import OptionsStrategyRadarPanel from "./components/OptionsStrategyRadarPanel";
 import BovaOptionsContextBar from "./components/BovaOptionsContextBar";
 import { API_BASE, COMPASS_BASE, isManualChartMode, isWallsFlowMode, userCan } from "./apiBase";
-import { authFetch, isSaasAuthEnabled } from "./utils/saasAuth";
+import { authFetch, canAccessMediaStudio, isSaasAuthEnabled } from "./utils/saasAuth";
 import { decideDay } from "./utils/storedDays";
 import { WORKSPACE_TABS, WORKSPACE_TAB_FROM_URL, WORKSPACE_TAB_TO_URL } from "./utils/workspaceTabs";
 import { ageSeconds, SHOW_AGE_AFTER_SEC } from "./utils/flash";
 import { DATA_TICK_EVENT, startPerfCollector } from "./utils/perfCollector";
 import { parseEnum, parseIsoDate, useUrlParam } from "./utils/urlState";
+import { isFirebaseMirrorEnabled, subscribeFirebaseCompass } from "./utils/firebaseMirror";
 import { simulateDayStatArbTradesJs, normalizeStatArbTrade } from "./utils/statArbDayTrades";
 
 const STRAT_LABELS = {
@@ -38,7 +39,8 @@ const API_COMPASS_DATES_URL = `${COMPASS_BASE}/api/compass/dates`;
 const POLL_MS = 2500;
 // Quando compilado com VITE_API_BASE definido (ex: "" para túnel cloudflared + proxy somente-leitura),
 // usa a API relativa (/api/...) em vez do Firebase Hosting estático.
-const USE_FIREBASE = Boolean(db) && import.meta.env.PROD && import.meta.env.VITE_API_BASE === undefined && !isSaasAuthEnabled();
+const FIREBASE_MIRROR = isFirebaseMirrorEnabled();
+const USE_FIREBASE = Boolean(db) && import.meta.env.PROD && import.meta.env.VITE_API_BASE === undefined && !isSaasAuthEnabled() && !FIREBASE_MIRROR;
 
 function alignTimestampTo2025(epochSeconds) {
     if (!epochSeconds) return 0;
@@ -179,6 +181,8 @@ export default function App() {
     const setManualSection = useCallback((id) => setTabParam(id === "OPTIONS_RADAR" ? WORKSPACE_TAB_TO_URL.OPTIONS_RADAR : ""), [setTabParam]);
     const [compassData, setCompassData] = useState(null);
     const [compassError, setCompassError] = useState(null);
+    const [firebaseDelaySec, setFirebaseDelaySec] = useState(30);
+    const hasCompassDataRef = useRef(false);
     const btDaysRef = useRef(null);
     const btComparisonRef = useRef([]);
     const cachedPortfolioRef = useRef(null);
@@ -189,6 +193,18 @@ export default function App() {
     const setAssetView = useCallback((v) => setAssetParam(String(v).toLowerCase()), [setAssetParam]);
     const [dualLayout, setDualLayout] = useState("stacked"); // "stacked" | "split"
     const [winWidth, setWinWidth] = useState(() => (typeof window !== "undefined" ? window.innerWidth : 1440));
+    const [panelMode, setPanelMode] = useState(() => {
+        try {
+            return localStorage.getItem("mw_panel_mode_v1") === "pro" ? "pro" : "simple";
+        } catch {
+            return "simple";
+        }
+    });
+    const isSimpleMode = panelMode !== "pro";
+    const handleSetPanelMode = (nextMode) => {
+        setPanelMode(nextMode);
+        try { localStorage.setItem("mw_panel_mode_v1", nextMode); } catch { /* ignore */ }
+    };
 
     useEffect(() => {
         const onResize = () => setWinWidth(window.innerWidth || 1440);
@@ -347,13 +363,36 @@ export default function App() {
     useEffect(() => {
         if (USE_FIREBASE) return;
         let active = true;
+        if (FIREBASE_MIRROR && !selectedDate) {
+            const unsub = subscribeFirebaseCompass(
+                (json, meta) => {
+                    if (!active) return;
+                    if (json && json.ok) {
+                        hasCompassDataRef.current = true;
+                        setCompassData(json);
+                        setCompassError(null);
+                        if (meta?.delaySec) setFirebaseDelaySec(meta.delaySec);
+                    } else {
+                        setCompassError("Dados do pregão indisponíveis no espelho Firebase.");
+                    }
+                },
+                (err) => {
+                    if (!active) return;
+                    setCompassError(err?.message || "Aguardando publicação no Firebase.");
+                }
+            );
+            return () => {
+                active = false;
+                unsub();
+            };
+        }
         let compassInFlight = false;
         async function pollCompass(force = false) {
             if (!force && typeof document !== "undefined" && document.hidden) return;
             if (compassInFlight) return;
             compassInFlight = true;
             const ctrl = new AbortController();
-            const timer = setTimeout(() => ctrl.abort(), selectedDate ? 45000 : 12000);
+            const timer = setTimeout(() => ctrl.abort(), selectedDate ? 45000 : (hasCompassDataRef.current ? 12000 : 25000));
             try {
                 const hasBtCache = Array.isArray(btDaysRef.current) && btDaysRef.current.length > 0;
                 const params = new URLSearchParams();
@@ -386,6 +425,7 @@ export default function App() {
                                 cachedPortfolioRef.current = p4;
                             }
                         }
+                        hasCompassDataRef.current = true;
                         setCompassData(json);
                         compassAtRef.current = Date.now();
                         setCompassTick((t) => t + 1);
@@ -864,6 +904,7 @@ export default function App() {
     );
     const hasCompassBars = winBarsCount > 0 || wdoBarsCount > 0;
     const isHistoricalCompass = Boolean(isViewingHistory || compassData?.is_historical);
+    const isPreMarketCompass = Boolean(!isViewingHistory && !isHistoricalCompass && compassData?.is_pre_market);
     const isClosedEmpty = Boolean(compassData?.ok && !hasCompassBars);
     const updatedAtClock = compassData?.updated_at && /^\d{2}:\d{2}/.test(String(compassData.updated_at).trim())
         ? String(compassData.updated_at).trim().slice(0, 5)
@@ -891,6 +932,10 @@ export default function App() {
         ? `Sem barras no pregão de ${fmtDateFullBr(activeCompassDate)}`
         : isHistoricalCompass
         ? `Replay histórico de ${fmtDateFullBr(activeCompassDate)}`
+        : isPreMarketCompass
+        ? `Pré-mercado · Pregão de ${fmtDateFullBr(activeCompassDate)} (abertura 09:00)`
+        : FIREBASE_MIRROR && liveStatus === "live"
+        ? `Espelho Firebase (5199) · atualização ~${firebaseDelaySec}s`
         : liveStatus === "live"
         ? "Dados B3 ao vivo"
         : "Modo offline";
@@ -1082,6 +1127,30 @@ export default function App() {
                     )}
 
                     <div className="topbar-right" style={{ gap: 10 }}>
+                        {((isManual && (manualSection === "WALLS" || manualSection === "OPTIONS_RADAR")) || (!isManual && (workspaceTab === "COCKPIT" || workspaceTab === "RAIO_X" || workspaceTab === "OPTIONS_RADAR"))) && (
+                            <div
+                                className="mw-track"
+                                role="group"
+                                aria-label="Modo de exibição do painel"
+                                title="Alternar entre visão limpa (Simples) e todos os detalhes técnicos (Pro)"
+                            >
+                                {[
+                                    { id: "simple", label: "Simples" },
+                                    { id: "pro", label: "Pro" },
+                                ].map((m) => (
+                                    <button
+                                        key={m.id}
+                                        type="button"
+                                        className="mw-btn mw-btn-top"
+                                        data-active={panelMode === m.id ? "true" : "false"}
+                                        onClick={() => handleSetPanelMode(m.id)}
+                                    >
+                                        {panelMode === m.id && <span className="mw-dot-accent" />}
+                                        <span>{m.label}</span>
+                                    </button>
+                                ))}
+                            </div>
+                        )}
 
                         {/* Status verdadeiro do feed (estático, zero pulsar falso). Dia passado não tem selo: o dia já aparece
                             nos botões de data e no seletor (o antigo "Replay · dd/mm" não era replay, só outro pregão). */}
@@ -1101,10 +1170,19 @@ export default function App() {
                                     </svg>
                                     <span>Sem pregão{activeCompassDate ? ` · ${fmtDateShortBr(activeCompassDate)}` : ""}</span>
                                 </>
+                            ) : isPreMarketCompass ? (
+                                <>
+                                    <span style={{ display: "inline-block", width: 6, height: 6, borderRadius: "50%", background: "#38bdf8" }} />
+                                    <span className="mw-mono">Pré-mercado{activeCompassDate ? ` · ${fmtDateShortBr(activeCompassDate)}` : ""}</span>
+                                </>
                             ) : liveStatus === "live" ? (
                                 <>
                                     <LiveDot tick={compassTick} ageSec={compassAgeSec} />
-                                    <span className="mw-mono">Ao vivo{updatedAtClock ? ` · ${updatedAtClock}` : ""}{compassAgeSec !== null && compassAgeSec >= SHOW_AGE_AFTER_SEC ? ` · há ${compassAgeSec} s` : ""}</span>
+                                    <span className="mw-mono">
+                                        {FIREBASE_MIRROR ? `Firebase ${firebaseDelaySec}s` : "Ao vivo"}
+                                        {updatedAtClock ? ` · ${updatedAtClock}` : ""}
+                                        {compassAgeSec !== null && compassAgeSec >= SHOW_AGE_AFTER_SEC ? ` · há ${compassAgeSec} s` : ""}
+                                    </span>
                                 </>
                             ) : (
                                 <>
@@ -1155,6 +1233,7 @@ export default function App() {
                             authFetch={authFetch}
                             winPrice={liveWinSpot}
                             onOpenRadar={() => { if (userCan("radar")) (isManual ? setManualSection("OPTIONS_RADAR") : setWorkspaceTab("OPTIONS_RADAR")); }}
+                            simpleMode={isSimpleMode}
                         />
                     )}
 
@@ -1168,6 +1247,7 @@ export default function App() {
                             selectedAssetProp={isManual ? effectiveAssetView : undefined}
                             onSelectAssetProp={isManual ? setAssetView : undefined}
                             dualLayout={canSplitDual ? dualLayout : "stacked"}
+                            simpleMode={isSimpleMode}
                         />
                     )}
 
@@ -1347,6 +1427,8 @@ export default function App() {
                         <OptionsStrategyRadarPanel
                             apiBase={API_BASE}
                             authFetch={authFetch}
+                            simpleMode={isSimpleMode}
+                            onChangeSimpleMode={(isSimple) => handleSetPanelMode(isSimple ? "simple" : "pro")}
                         />
                     )}
                 </div>

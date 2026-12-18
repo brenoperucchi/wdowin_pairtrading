@@ -573,21 +573,30 @@ def main() -> int:
             f"[CLOUD_PUBLISHER] {args.producer_id} ({args.role}) empurrando {args.local_url} -> {args.cloud_url} a cada {args.interval}s",
             flush=True,
         )
+        consecutive_errors = 0
         while True:
             t0 = time.monotonic()
             last_err = ""
+            ok = False
             try:
                 ok, res = publisher.push_once(force_all=False)
                 if ok:
+                    consecutive_errors = 0
                     monitor.mark_ok(args.producer_id)
                 else:
+                    consecutive_errors += 1
                     last_err = str(res)
             except Exception as exc:
+                consecutive_errors += 1
                 last_err = str(exc)
 
             monitor.check(args.producer_id, last_error=last_err)
             elapsed = time.monotonic() - t0
-            sleep_s = max(0.2, args.interval - elapsed)
+            if ok:
+                target_interval = args.interval
+            else:
+                target_interval = min(300.0, args.interval * (2 ** min(consecutive_errors, 7)))
+            sleep_s = max(0.2, target_interval - elapsed)
             time.sleep(sleep_s)
     finally:
         publisher.close()

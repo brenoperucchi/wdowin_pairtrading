@@ -4,7 +4,7 @@
 //|   Mostra: Caixas W2/W3, Shift Alta Vol, Preco Limit & Armacao    |
 //+------------------------------------------------------------------+
 #property copyright "Magic Walls"
-#property version   "1.00"
+#property version   "1.10"
 #property indicator_chart_window
 #property indicator_buffers 1
 #property indicator_plots   1
@@ -260,41 +260,79 @@ void FindAdaptForDate(const SL3AdaptRec &adapts[], const string d_iso, SL3AdaptR
      }
   }
 
-double FindSessionOpen0900(const string d_iso)
+double FindSessionAnchorPrevClose(const string d_iso, const SL3WallRec &walls[], bool &used_d1_close)
   {
    datetime t0 = IsoToDateTime(d_iso, "09:00");
    datetime t1 = IsoToDateTime(d_iso, "17:30");
 
+   double open_0900 = 0.0;
    int total_m1 = iBars(_Symbol, PERIOD_M1);
    if(total_m1 > 0)
      {
       int idx = iBarShift(_Symbol, PERIOD_M1, t0, false);
       if(idx >= 0 && idx < total_m1)
         {
-         datetime bt = iTime(_Symbol, PERIOD_M1, idx);
-         // iBarShift pode pegar barra imediatamente anterior se nao houver exata; avanca ate estar no dia d_iso
          while(idx > 0 && iTime(_Symbol, PERIOD_M1, idx) < t0)
             idx--;
-         bt = iTime(_Symbol, PERIOD_M1, idx);
+         datetime bt = iTime(_Symbol, PERIOD_M1, idx);
          if(bt >= t0 && bt <= t1)
+            open_0900 = iOpen(_Symbol, PERIOD_M1, idx);
+        }
+     }
+   if(open_0900 <= 0.0)
+     {
+      int d_idx = iBarShift(_Symbol, PERIOD_D1, IsoToDateTime(d_iso, "00:00"), false);
+      if(d_idx >= 0)
+         open_0900 = iOpen(_Symbol, PERIOD_D1, d_idx);
+     }
+   if(open_0900 <= 0.0)
+      open_0900 = iClose(_Symbol, _Period, 0);
+
+   double prev_close = 0.0;
+   int d_bars = iBars(_Symbol, PERIOD_D1);
+   int d_ref  = iBarShift(_Symbol, PERIOD_D1, IsoToDateTime(d_iso, "00:00"), false);
+   if(d_ref >= 0)
+     {
+      for(int s = d_ref; s < MathMin(d_bars, d_ref + 4); s++)
+        {
+         datetime dt_b = iTime(_Symbol, PERIOD_D1, s);
+         if(dt_b <= 0)
+            continue;
+         if(DateIsoFromTime(dt_b) < d_iso)
            {
-            double op = iOpen(_Symbol, PERIOD_M1, idx);
-            if(op > 0.0)
-               return op;
+            double cl = iClose(_Symbol, PERIOD_D1, s);
+            if(cl > 0.0)
+              {
+               prev_close = cl;
+               break;
+              }
            }
         }
      }
 
-   int d_idx = iBarShift(_Symbol, PERIOD_D1, IsoToDateTime(d_iso, "00:00"), false);
-   if(d_idx >= 0)
+   double day_prices[];
+   for(int i = 0; i < ArraySize(walls); i++)
      {
-      double dop = iOpen(_Symbol, PERIOD_D1, d_idx);
-      if(dop > 0.0)
-         return dop;
+      if(walls[i].date == d_iso && walls[i].price > 0.0)
+        {
+         int k = ArraySize(day_prices);
+         ArrayResize(day_prices, k + 1, 16);
+         day_prices[k] = walls[i].price;
+        }
+     }
+   double med_w = 0.0;
+   int np = ArraySize(day_prices);
+   if(np > 0)
+     {
+      ArraySort(day_prices);
+      med_w = day_prices[np / 2];
      }
 
-   double cl0 = iClose(_Symbol, _Period, 0);
-   return cl0;
+   bool prev_safe = (prev_close > 0.0)
+                 && (open_0900 <= 0.0 || MathAbs(prev_close - open_0900) / open_0900 <= 0.05)
+                 && (med_w     <= 0.0 || MathAbs(prev_close - med_w)     / med_w     <= 0.08);
+   used_d1_close = prev_safe;
+   return prev_safe ? prev_close : open_0900;
   }
 
 void DrawRectBox(const string name, const datetime t1, const double p1, const datetime t2, const double p2, const color clr)
@@ -321,7 +359,7 @@ void DrawTrendSeg(const string name, const datetime t1, const double p1, const d
    ObjectSetString(0, name, OBJPROP_TOOLTIP, tip);
   }
 
-void DrawCardPanel(const string ref_day, const SL3AdaptRec &adp, const int day_walls_cnt)
+void DrawCardPanel(const string ref_day, const SL3AdaptRec &adp, const int day_walls_cnt, const bool used_d1_close)
   {
    if(!InpShowInfoCard)
       return;
@@ -349,7 +387,8 @@ void DrawCardPanel(const string ref_day, const SL3AdaptRec &adp, const int day_w
    ObjectSetInteger(0, rname, OBJPROP_HIDDEN, true);
 
    string reg = adp.high_vol ? "ALTA VOL (W2 Deslocada | 0.5x | 1 SL)" : "VOL NORMAL (W2/W3 Exata | 1.0x | 2 SL)";
-   string l1 = StringFormat("L3 ADAPTIVE LIMIT WIN [%s] | W2/W3=%d", ref_day, day_walls_cnt);
+   string anc_lbl = used_d1_close ? "Fech. D-1" : "Abertura";
+   string l1 = StringFormat("L3 ADAPTIVE WIN [%s] | W2/W3=%d | Ancora: %s", ref_day, day_walls_cnt, anc_lbl);
    string l2 = StringFormat("Regime: %s", reg);
    string l3 = StringFormat("Range20d: %.0f | Caixa: +-%.0f | SL/TP: %.0f | Arm: +-%.0f",
                             adp.range_20d_pts, adp.half_width_pts, adp.adapt_thr_pts, InpApproachBufPts);
@@ -426,6 +465,7 @@ string RenderL3Zones()
    int obj_id = 0;
    SL3AdaptRec latest_adp;
    int latest_w_cnt = 0;
+   bool latest_used_d1 = false;
 
    for(int di = start_di; di < nv; di++)
      {
@@ -435,7 +475,8 @@ string RenderL3Zones()
       SL3AdaptRec adp;
       FindAdaptForDate(adapts, d_iso, adp);
 
-      double open_0900 = FindSessionOpen0900(d_iso);
+      bool used_d1_close = false;
+      double open_0900 = FindSessionAnchorPrevClose(d_iso, walls, used_d1_close);
       datetime t_start = IsoToDateTime(d_iso, "09:00");
       datetime t_end   = IsoToDateTime(d_iso, "17:30");
       datetime t_box_r = is_latest ? (t_end + 3600) : t_end;
@@ -534,10 +575,11 @@ string RenderL3Zones()
         {
          latest_adp = adp;
          latest_w_cnt = day_cnt;
+         latest_used_d1 = used_d1_close;
         }
      }
 
-   DrawCardPanel(latest_day, latest_adp, latest_w_cnt);
+   DrawCardPanel(latest_day, latest_adp, latest_w_cnt, latest_used_d1);
    ChartRedraw(0);
    return latest_day;
   }

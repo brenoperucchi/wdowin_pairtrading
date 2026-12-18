@@ -409,7 +409,7 @@ class GexLiveDealerEngine:
         # Enriquecer cada Wall próxima e todas as all_walls (incluindo MidWall) com GEX, Lotes de Hedge dos Makers e Defesa Institucional
         gex_by_price = {round(float(model.strikes[i]), 1): float(model.strike_gex[i]) for i in range(len(model.strikes))}
         all_walls_list = symbol_payload.get("all_walls", [])
-        m5_series = [pt for pt in symbol_payload.get("m5_cvd_series", []) if not pt.get("is_prev_day")]
+        m5_today_series = [pt for pt in m5_series if not pt.get("is_prev_day")]
 
         max_inst_wall_vol = max(
             [float(w.get("inst_total_vol", 0.0)) for w in all_walls_list if w.get("type") in ("Wall", "MidWall")]
@@ -488,7 +488,7 @@ class GexLiveDealerEngine:
             broken_dir = 0
             last_ev_idx = -4
             if wtype in ("Wall", "MidWall") or is_mid:
-                for idx_m, pt in enumerate(m5_series):
+                for idx_m, pt in enumerate(m5_today_series):
                     c = float(pt.get("close", 0.0))
                     o = float(pt.get("open", c))
                     h = float(pt.get("high", c))
@@ -496,9 +496,9 @@ class GexLiveDealerEngine:
                     if not (l - zone_rad <= wp <= h + zone_rad):
                         continue
                     touch_count += 1
-                    if idx_m < 1 or ((idx_m - last_ev_idx) < 3 and idx_m < len(m5_series) - 1):
+                    if idx_m < 1 or ((idx_m - last_ev_idx) < 3 and idx_m < len(m5_today_series) - 1):
                         continue
-                    prev_slice = m5_series[max(0, idx_m - 3):idx_m]
+                    prev_slice = m5_today_series[max(0, idx_m - 3):idx_m]
                     prev_avg = float(np.mean([float(x.get("close", c)) for x in prev_slice])) if prev_slice else c
                     prev_side = 1 if prev_avg >= wp else -1
                     rng = max(h - l, 0.5 if asset == "WDO" else 5.0)
@@ -508,7 +508,7 @@ class GexLiveDealerEngine:
                     id_b = float(pt.get("inst_delta_bar", 0.0))
                     rd_b = float(pt.get("ret_delta_bar", 0.0))
                     cvd_now = float(pt.get("cvd_inst", 0.0))
-                    cvd_prev = float(m5_series[max(0, idx_m - 3)].get("cvd_inst", 0.0))
+                    cvd_prev = float(m5_today_series[max(0, idx_m - 3)].get("cvd_inst", 0.0))
                     flow_15m = cvd_now - cvd_prev
 
                     if prev_side == 1:
@@ -995,11 +995,10 @@ class GexLiveDealerEngine:
         mae_pos_arr = mae_pos_all[w40_len:]
 
         # Localiza o índice de início do pregão atual (09:00 de hoje) para blindar contra warm-up de D-1
-        first_today_idx = 0
-        for k_idx, kb in enumerate(m5_series):
-            if not kb.get("is_prev_day", False):
-                first_today_idx = k_idx
-                break
+        first_today_idx = next(
+            (k_idx for k_idx, kb in enumerate(m5_series) if not kb.get("is_prev_day", False)),
+            len(m5_series),
+        )
 
         for idx, b in enumerate(m5_series):
             is_prev_day_bar = bool(b.get("is_prev_day", False))
@@ -1824,12 +1823,13 @@ class GexLiveDealerEngine:
                 eb["smart_inst_bar"] = phi_inst
                 eb["effective_force_bar"] = bar_force
 
-                f_prev1 = float(m5_enriched[i_e - 1]["effective_force_bar"]) if i_e > first_today_idx else bar_force
-                f_prev2 = float(m5_enriched[i_e - 2]["effective_force_bar"]) if i_e > first_today_idx + 1 else f_prev1
+                base_e = 0 if eb.get("is_prev_day", False) else first_today_idx
+                f_prev1 = float(m5_enriched[i_e - 1]["effective_force_bar"]) if i_e > base_e else bar_force
+                f_prev2 = float(m5_enriched[i_e - 2]["effective_force_bar"]) if i_e > base_e + 1 else f_prev1
                 swing_impulse_3b = round(0.45 * bar_force + 0.35 * f_prev1 + 0.20 * f_prev2, 0)
 
                 cum_eff += bar_force
-                if i_e == first_today_idx:
+                if i_e == base_e:
                     ema_eff_fast = cum_eff
                     ema_eff_slow = cum_eff
                 else:
@@ -1966,7 +1966,8 @@ class GexLiveDealerEngine:
                                 break
 
         # ── 3º PASSO: MODO CAMPEÃO 6 ESTRATÉGIAS C/ FILTRO DE FLUXO (WIN: EST_01 + EST_07 + EST_13 | WDO: WDO_09 + WDO_11 + WDO_S2) ──
-        if use_champion_mode:
+        has_today_bars = any(not eb.get("is_prev_day", False) for eb in m5_enriched)
+        if use_champion_mode and has_today_bars:
             today_closed_bars = [
                 (i, eb) for i, eb in enumerate(m5_enriched)
                 if not eb.get("is_prev_day", False)

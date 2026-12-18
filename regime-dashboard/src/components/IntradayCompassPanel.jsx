@@ -240,6 +240,9 @@ function FluxoRealAsgChart({
     embeddedHeader = null,
     isSideBySide = false,
     contractName = "",
+    simpleMode = true,
+    prevClose = 0,
+    isPreMarket = false,
 }) {
     const svgRef = useRef(null);
     // M5 ou M1 vem da URL, um parâmetro por ativo (?tf_win=m1, ?tf_wdo=m1; sem o parâmetro = M5).
@@ -255,14 +258,14 @@ function FluxoRealAsgChart({
     // "loading" | "ok" | "missing": o servidor só guarda M1 do pregão ao vivo; em outros dias (ou sem produtor) fica "missing"
     const [m1State, setM1State] = useState("loading");
     const [m1Notice, setM1Notice] = useState(false);
+    const [m1WinSize, setM1WinSize] = useState(120); // 60 (1h) | 120 (2h) | 180 (3h)
     const [hoverPos, setHoverPos] = useState(null); // { idx, relX, relY }
     const [hoveredSigId, setHoveredSigId] = useState(null);
     const [hoveredDivId, setHoveredDivId] = useState(null);
     const [selectedDivId, setSelectedDivId] = useState(null);
     const [rightGapPx, setRightGapPx] = useState(28);
-    const [viewMode, setViewMode] = useState("HOJE"); // Padrão: Dia Todo no M5; no M1 abre janela legível de 2h
+    const [viewMode, setViewMode] = useState("HOJE"); // Padrão: Dia Todo no M5
     const [visibleCount, setVisibleCount] = useState(120);
-    const [m1WinSize, setM1WinSize] = useState(120); // 60 (1h) | 120 (2h) | 180 (3h)
     const [panOffsetRight, setPanOffsetRight] = useState(0); // quantas barras deslocado do fim
     const [yZoomFactor, setYZoomFactor] = useState(1.0); // >1 abre mais o eixo Y para ver mais Walls do Pine
     const isWallsHost = isWallsFlowLocalhost();
@@ -278,6 +281,7 @@ function FluxoRealAsgChart({
         });
     };
     const [showEodScoreDrawer, setShowEodScoreDrawer] = useState(false);
+    const [showExtraLayers, setShowExtraLayers] = useState(false);
     const [eodAudit, setEodAudit] = useState(() => _EOD_AUDIT_CACHE);
     const [hoveredAuditDayIdx, setHoveredAuditDayIdx] = useState(null);
     useEffect(() => {
@@ -683,13 +687,9 @@ function FluxoRealAsgChart({
     if (baseSeries.length < 1) baseSeries = indexedSeries;
 
     const totalBase = baseSeries.length;
-    const effCount = useM1Active
-        ? (viewMode === "CUSTOM"
-            ? Math.max(20, Math.min(totalBase, visibleCount))
-            : Math.max(20, Math.min(totalBase, m1WinSize)))
-        : ((viewMode === "TUDO" || viewMode === "HOJE")
-            ? totalBase
-            : Math.max(14, Math.min(totalBase, visibleCount)));
+    const effCount = (viewMode === "TUDO" || viewMode === "HOJE")
+        ? totalBase
+        : Math.max(14, Math.min(totalBase, visibleCount));
     const maxPan = Math.max(0, totalBase - effCount);
     const clampedPan = Math.max(0, Math.min(maxPan, panOffsetRight));
     const endSlice = totalBase - clampedPan;
@@ -723,17 +723,23 @@ function FluxoRealAsgChart({
     const splitterMidY = (p1Bot + p3Top) / 2;
     const plotW = width - padL - padR;
 
+    const isPreMarketChart = Boolean(isPreMarket || (series.length > 0 && series.every((pt) => pt?.is_prev_day)));
     const innerPadL = isNarrow ? 10 : 14;
     const baseRightGap = isNarrow ? Math.min(rightGapPx, 16) : rightGapPx;
-    const vpReserveW = showVolumeProfile ? Math.round(Math.max(28, Math.min(130, plotW * 0.18))) : 0;
+    const vpReserveW = (!isPreMarketChart && showVolumeProfile) ? Math.round(Math.max(28, Math.min(130, plotW * 0.18))) : 0;
     const effRightGap = Math.min(Math.round(plotW * 0.55), baseRightGap + vpReserveW);
     const usableW = Math.max(isNarrow ? 140 : 180, plotW - innerPadL - effRightGap);
     const n = series.length;
-    const totalSlots = Math.max(n - 1, 14);
+    const totalSlots = isPreMarketChart
+        ? Math.max(Math.round(n * 1.85), n + 14)
+        : Math.max(n - 1, 14);
     const stepX = usableW / Math.max(1, totalSlots);
-    const candleW = Math.max(useM1Active ? 2.2 : 3.0, Math.min(11.5, stepX * 0.64));
+    const candleW = Math.max(3.0, Math.min(11.5, stepX * 0.64));
     const toX = (idx) => padL + innerPadL + (idx / Math.max(1, totalSlots)) * usableW;
     const firstTodayLocalIdx = series.findIndex((pt, i) => i > 0 && !pt.is_prev_day && series[i - 1]?.is_prev_day);
+    const preMarketSplitX = isPreMarketChart
+        ? Math.min(padL + plotW - 110, toX(n - 1) + stepX * 0.75)
+        : null;
 
     // ── Escala Y Variável estilo TradingView do Painel 1 (Preço + Walls + Caixas de Trade) ──
     let minP = Infinity;
@@ -774,7 +780,25 @@ function FluxoRealAsgChart({
     const sup0 = wallsRadar?.support_walls?.[0]?.price;
     const res0 = wallsRadar?.resistance_walls?.[0]?.price;
     const rngRaw = Math.max(1, maxP - minP);
-    if (priceAutoScale) {
+    if (isPreMarketChart && priceAutoScale) {
+        const refScalePx = Number(prevClose) > 0 ? Number(prevClose) : Number(series[n - 1]?.close || 0);
+        if (refScalePx > 0) {
+            minP = Math.min(minP, refScalePx);
+            maxP = Math.max(maxP, refScalePx);
+            const maxWallSpread = refScalePx * 0.035;
+            if (sup0 && sup0 > 0 && Math.abs(refScalePx - sup0) <= maxWallSpread) minP = Math.min(minP, sup0);
+            if (res0 && res0 > 0 && Math.abs(res0 - refScalePx) <= maxWallSpread) maxP = Math.max(maxP, res0);
+            const halfW = Number(auditAsset?.adaptive_half_width_pts || (symKey === "WDO" ? 4.0 : 200.0));
+            const maxZoneSpread = refScalePx * 0.022;
+            const zoneWalls = (Array.isArray(allWalls) ? allWalls : [])
+                .filter((w) => w && String(w.type || "") === "Wall" && Number(w.width || 1) >= 2 && Number(w.price) > 0)
+                .map((w) => Number(w.price));
+            const nearSupZone = zoneWalls.filter((px) => px <= refScalePx && (refScalePx - px) <= maxZoneSpread).sort((a, b) => b - a)[0];
+            const nearResZone = zoneWalls.filter((px) => px > refScalePx && (px - refScalePx) <= maxZoneSpread).sort((a, b) => a - b)[0];
+            if (nearSupZone) minP = Math.min(minP, nearSupZone - halfW);
+            if (nearResZone) maxP = Math.max(maxP, nearResZone + halfW);
+        }
+    } else if (priceAutoScale) {
         if (sup0 && sup0 > 0 && (minP - sup0) <= rngRaw * 0.45) minP = Math.min(minP, sup0);
         if (res0 && res0 > 0 && (res0 - maxP) <= rngRaw * 0.45) maxP = Math.max(maxP, res0);
     }
@@ -1172,27 +1196,7 @@ function FluxoRealAsgChart({
         }
         const lastTodayMin = parseMinAvwap(todayBars[todayBars.length - 1]?.time);
 
-        const findTodayIdx = (tStr, dir) => {
-            const k = String(tStr || "").slice(0, 5);
-            if (!useM1Active) return todayIdxByTime[k];
-            const m0 = parseMinAvwap(k);
-            if (m0 < 0) return todayIdxByTime[k];
-            let bestIdx = todayIdxByTime[k];
-            let bestExt = dir === 1 ? Infinity : -Infinity;
-            for (let i = 0; i < todayBars.length; i += 1) {
-                const m = parseMinAvwap(todayBars[i].time);
-                if (m >= m0 && m <= m0 + 4) {
-                    const px = dir === 1
-                        ? Number(todayBars[i].low ?? todayBars[i].close)
-                        : Number(todayBars[i].high ?? todayBars[i].close);
-                    if ((dir === 1 && px <= bestExt) || (dir !== 1 && px >= bestExt)) {
-                        bestExt = px;
-                        bestIdx = i;
-                    }
-                }
-            }
-            return bestIdx;
-        };
+        const findTodayIdx = (tStr) => todayIdxByTime[String(tStr || "").slice(0, 5)];
 
         const candidates = swingDivergences.map((dv, idx) => ({
             num: dv.num || idx + 1,
@@ -1366,7 +1370,8 @@ function FluxoRealAsgChart({
 
     const lastPt = series[n - 1];
     const lastX = toX(n - 1);
-    const lastY = toY1(lastPt.close);
+    const refLastPx = (isPreMarketChart && Number(prevClose) > 0) ? Number(prevClose) : Number(lastPt.close);
+    const lastY = toY1(refLastPx);
     const hoverIdx = hoverPos ? hoverPos.idx : null;
     const inspectedPt = hoverIdx !== null && series[hoverIdx] ? series[hoverIdx] : lastPt;
     const inspectedSub = subPanelBars[hoverIdx !== null && subPanelBars[hoverIdx] ? hoverIdx : n - 1] || subPanelBars[0];
@@ -1889,7 +1894,7 @@ function FluxoRealAsgChart({
                             borderRadius: 6,
                             border: "1px solid var(--mw-accent-border)",
                         }}>
-                            {contractName || symKey} · {useM1Active ? "M1" : "M5"}
+                            {contractName || symKey} · M5
                         </span>
                     )}
 
@@ -2014,16 +2019,18 @@ function FluxoRealAsgChart({
                                 </button>
                             </>
                         )}
-                        <button
-                            type="button"
-                            className="mw-btn"
-                            data-active={showMidleWalls ? "true" : "false"}
-                            onClick={() => setShowMidleWalls(v => !v)}
-                            title="Exibir ou ocultar MidWalls tracejadas"
-                        >
-                            {showMidleWalls && <span className="mw-dot-accent" />}
-                            <span>MidWalls</span>
-                        </button>
+                        {(!simpleMode || showExtraLayers) && (
+                            <button
+                                type="button"
+                                className="mw-btn"
+                                data-active={showMidleWalls ? "true" : "false"}
+                                onClick={() => setShowMidleWalls(v => !v)}
+                                title="Exibir ou ocultar MidWalls tracejadas"
+                            >
+                                {showMidleWalls && <span className="mw-dot-accent" />}
+                                <span>MidWalls</span>
+                            </button>
+                        )}
                         {enableReversalZones && (
                             <>
                                 <button
@@ -2031,10 +2038,10 @@ function FluxoRealAsgChart({
                                     className="mw-btn"
                                     data-active={showReversalZones ? "true" : "false"}
                                     onClick={toggleReversalZones}
-                                    title="Exibir ou ocultar caixinhas adaptativas de Zona de Interesse de Reversão (W2/W3)"
+                                    title="Exibir ou ocultar Zonas de Reversão fixas do pregão (ancoradas no fechamento D-1)"
                                 >
                                     {showReversalZones && <span className="mw-dot-accent" />}
-                                    <span>Zonas Reversão</span>
+                                    <span>{simpleMode ? "Zonas" : "Zonas Reversão"}</span>
                                 </button>
                                 {auditAsset && (() => {
                                     const t20 = auditAsset.last20_touches || {};
@@ -2047,78 +2054,86 @@ function FluxoRealAsgChart({
                                             className="mw-btn mw-mono"
                                             data-active={showEodScoreDrawer ? "true" : "false"}
                                             onClick={() => setShowEodScoreDrawer(v => !v)}
-                                            title="Abrir/fechar Placar EOD dos últimos 20 toques em W2/W3 e largura adaptativa por volatilidade"
+                                            title="Abrir/fechar desempenho das Walls nos últimos 20 toques e volatilidade"
                                             style={{ fontSize: 11.5 }}
                                         >
                                             <span style={{ width: 7, height: 7, borderRadius: "50%", background: dotCol, display: "inline-block" }} />
-                                            <span>{`20t W2/W3: ${hp.toFixed(0)}% (${t20.hold_cnt || 0}/${t20.total || 0}) · ±${hwTxt}`}</span>
+                                            <span>
+                                                {simpleMode
+                                                    ? `Walls: ${hp.toFixed(0)}% · ${auditAsset.high_vol_mode ? "Alta Vol" : "Vol Normal"}`
+                                                    : `20t W2/W3: ${hp.toFixed(0)}% (${t20.hold_cnt || 0}/${t20.total || 0}) · ±${hwTxt}`}
+                                            </span>
                                             <span style={{ opacity: 0.7 }}>{showEodScoreDrawer ? "▴" : "▾"}</span>
                                         </button>
                                     );
                                 })()}
                             </>
                         )}
-                        <button
-                            type="button"
-                            className="mw-btn"
-                            data-active={showVolumeProfile ? "true" : "false"}
-                            onClick={toggleVolumeProfile}
-                            title="Exibir ou ocultar Volume Profile da sessão na borda direita interna (Total + Núcleo Institucional)"
-                        >
-                            {showVolumeProfile && <span className="mw-dot-accent" />}
-                            <span>Vol. Profile</span>
-                        </button>
-                        <button
-                            type="button"
-                            className="mw-btn"
-                            data-active={showAvwap ? "true" : "false"}
-                            onClick={toggleAvwap}
-                            title="Exibir ou ocultar VWAP Ancorada automática nas divergências de extremo do dia (Compra na mínima / Venda na máxima)"
-                        >
-                            {showAvwap && <span className="mw-dot-accent" />}
-                            <span>AVWAP</span>
-                        </button>
-                        {isWallsHost ? (
-                            <button
-                                type="button"
-                                className="mw-btn"
-                                data-active={showNweLine ? "true" : "false"}
-                                onClick={toggleCanalGauss}
-                                title="Exibir ou ocultar o Canal Gauss (Nadaraya-Watson L=100)"
-                            >
-                                {showNweLine && <span className="mw-dot-accent" />}
-                                <span>Canal Gauss</span>
-                            </button>
-                        ) : (
-                            <button
-                                type="button"
-                                className="mw-btn"
-                                data-active={showNweLine ? "true" : "false"}
-                                onClick={() => setShowNweLine(v => !v)}
-                                title="Exibir ou ocultar Média NWE"
-                            >
-                                {showNweLine && <span className="mw-dot-accent" />}
-                                <span>Média NWE</span>
-                            </button>
-                        )}
-                        {!isWallsHost && (
+                        {(!simpleMode || showExtraLayers) && (
                             <>
                                 <button
                                     type="button"
                                     className="mw-btn"
-                                    data-active={showWindowFlips ? "true" : "false"}
-                                    onClick={() => setShowWindowFlips(v => !v)}
+                                    data-active={showVolumeProfile ? "true" : "false"}
+                                    onClick={toggleVolumeProfile}
+                                    title="Exibir ou ocultar Volume Profile da sessão na borda direita interna (Total + Núcleo Institucional)"
                                 >
-                                    Viradas
+                                    {showVolumeProfile && <span className="mw-dot-accent" />}
+                                    <span>Vol. Profile</span>
                                 </button>
                                 <button
                                     type="button"
                                     className="mw-btn"
-                                    data-active={showWallBattleLabels ? "true" : "false"}
-                                    onClick={() => setShowWallBattleLabels(v => !v)}
+                                    data-active={showAvwap ? "true" : "false"}
+                                    onClick={toggleAvwap}
+                                    title="Exibir ou ocultar VWAP Ancorada automática nas divergências de extremo do dia (Compra na mínima / Venda na máxima)"
                                 >
-                                    Eventos Wall
+                                    {showAvwap && <span className="mw-dot-accent" />}
+                                    <span>AVWAP</span>
                                 </button>
+                                {isWallsHost ? (
+                                    <button
+                                        type="button"
+                                        className="mw-btn"
+                                        data-active={showNweLine ? "true" : "false"}
+                                        onClick={toggleCanalGauss}
+                                        title="Exibir ou ocultar o Canal Gauss (Nadaraya-Watson L=100)"
+                                    >
+                                        {showNweLine && <span className="mw-dot-accent" />}
+                                        <span>Canal Gauss</span>
+                                    </button>
+                                ) : (
+                                    <button
+                                        type="button"
+                                        className="mw-btn"
+                                        data-active={showNweLine ? "true" : "false"}
+                                        onClick={() => setShowNweLine(v => !v)}
+                                        title="Exibir ou ocultar Média NWE"
+                                    >
+                                        {showNweLine && <span className="mw-dot-accent" />}
+                                        <span>Média NWE</span>
+                                    </button>
+                                )}
+                                {!isWallsHost && (
+                                    <>
+                                        <button
+                                            type="button"
+                                            className="mw-btn"
+                                            data-active={showWindowFlips ? "true" : "false"}
+                                            onClick={() => setShowWindowFlips(v => !v)}
+                                        >
+                                            Viradas
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className="mw-btn"
+                                            data-active={showWallBattleLabels ? "true" : "false"}
+                                            onClick={() => setShowWallBattleLabels(v => !v)}
+                                        >
+                                            Eventos Wall
+                                        </button>
+                                    </>
+                                )}
                             </>
                         )}
                         {isDivSignalsHost() && (() => {
@@ -2176,7 +2191,7 @@ function FluxoRealAsgChart({
                                             </>
                                         );
                                     })()}
-                                    {on && (
+                                    {on && (!simpleMode || showExtraLayers) && (
                                         <button
                                             type="button"
                                             className="mw-btn"
@@ -2191,6 +2206,17 @@ function FluxoRealAsgChart({
                                 </>
                             );
                         })()}
+                        {simpleMode && (
+                            <button
+                                type="button"
+                                className="mw-btn"
+                                data-active={showExtraLayers ? "true" : "false"}
+                                onClick={() => setShowExtraLayers(v => !v)}
+                                title="Mostrar ou ocultar camadas extras do gráfico (MidWalls, Vol. Profile, AVWAP, Canal Gauss, Linhas)"
+                            >
+                                <span>{showExtraLayers ? "Camadas ▴" : "Camadas ▾"}</span>
+                            </button>
+                        )}
                     </div>
 
                     {capitalDrawerInfo && (
@@ -2224,75 +2250,147 @@ function FluxoRealAsgChart({
                 const isHv = Boolean(auditAsset.high_vol_mode);
                 const hwTxt = fmtNum(auditAsset.adaptive_half_width_pts || 0, dec);
                 const extTxt = fmtNum(auditAsset.extension_beyond_pts || 0, dec);
+                const holdColor = Number(t20.hold_pct || 0) >= 55 ? "#4cc38a" : "#d4a259";
+                const revMean = Number(t20.mean_rev60 || 0);
                 return (
                     <div style={{
                         background: "var(--mw-chrome)",
                         borderBottom: "1px solid var(--mw-border, rgba(255,255,255,0.08))",
-                        padding: "10px 16px",
+                        padding: "12px 16px",
                         display: "flex",
                         flexDirection: "column",
-                        gap: 8,
+                        gap: 10,
                         fontSize: 12,
                     }}>
-                        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12 }}>
-                                <span style={{ fontWeight: 600, color: "var(--mw-text-1)" }}>
-                                    Placar EOD · Últimos 20 Toques
-                                </span>
-                                <span className="mw-mono" style={{ color: Number(t20.hold_pct || 0) >= 55 ? "#4cc38a" : "#d4a259", fontWeight: 600 }}>
-                                    {`W2/W3: ${Number(t20.hold_pct || 0).toFixed(1)}% (${t20.hold_cnt || 0}/${t20.total || 0}) · Rev60m ${Number(t20.mean_rev60 || 0) >= 0 ? "+" : ""}${fmtNum(t20.mean_rev60 || 0, dec)}`}
-                                </span>
-                                {Number(w1_20.total || 0) > 0 && (
-                                    <span className="mw-mono" style={{ color: w1Fb ? "#4cc38a" : "var(--mw-text-2)", fontSize: 11.5 }}>
-                                        {`W1: ${Number(w1_20.hold_pct || 0).toFixed(0)}% (${w1_20.hold_cnt || 0}/${w1_20.total || 0})`}
+                        {/* Cabeçalho claro */}
+                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                            <span style={{ fontWeight: 600, color: "var(--mw-text-1)", fontSize: 12.5 }}>
+                                Desempenho das Walls · Últimos 20 toques
+                            </span>
+                            <button
+                                type="button"
+                                className="mw-btn"
+                                onClick={() => setShowEodScoreDrawer(false)}
+                                style={{ height: 22, padding: "0 8px", fontSize: 11 }}
+                                title="Fechar resumo"
+                            >
+                                Fechar ×
+                            </button>
+                        </div>
+
+                        {/* 3 cards principais em português direto */}
+                        <div style={{
+                            display: "grid",
+                            gridTemplateColumns: "repeat(auto-fit, minmax(175px, 1fr))",
+                            gap: 8,
+                        }}>
+                            <div style={{
+                                padding: "8px 10px",
+                                borderRadius: 6,
+                                background: "var(--mw-card)",
+                                border: "1px solid var(--mw-hairline)",
+                                display: "flex",
+                                flexDirection: "column",
+                                gap: 3,
+                            }}>
+                                <span style={{ fontSize: 11, color: "var(--mw-text-3)" }}>Walls fortes seguraram</span>
+                                <span className="mw-mono" style={{ fontSize: 15, fontWeight: 700, color: holdColor }}>
+                                    {`${Number(t20.hold_pct || 0).toFixed(0)}% `}
+                                    <span style={{ fontSize: 11.5, fontWeight: 500, color: "var(--mw-text-2)" }}>
+                                        {`(${t20.hold_cnt || 0} de ${t20.total || 0} toques)`}
                                     </span>
-                                )}
-                                <span className="mw-mono" style={{ color: "var(--mw-text-3, #848da2)", fontSize: 11.5 }}>
-                                    {`Base ${base.sessions || 100}d: ${Number(base.hold_pct || 0).toFixed(1)}%`}
+                                </span>
+                                <span className="mw-mono" style={{ fontSize: 11, color: "var(--mw-text-2)" }}>
+                                    {`Reversão média ${revMean >= 0 ? "+" : ""}${fmtNum(revMean, dec)} pts (60m)`}
                                 </span>
                             </div>
-                            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
-                                <span className="mw-mono" style={{
-                                    padding: "2px 8px",
-                                    borderRadius: 4,
-                                    border: `1px solid ${w1Fb ? "rgba(76, 195, 138, 0.45)" : "rgba(132, 141, 162, 0.35)"}`,
-                                    color: w1Fb ? "#4cc38a" : "var(--mw-text-2)",
-                                    background: "rgba(19, 23, 32, 0.9)",
-                                    fontSize: 11.5,
-                                }}>
-                                    {w1Fb ? "Fallback W1: ATIVO (≥55%)" : "Fallback W1: OFF (<55%)"}
+
+                            <div style={{
+                                padding: "8px 10px",
+                                borderRadius: 6,
+                                background: "var(--mw-card)",
+                                border: "1px solid var(--mw-hairline)",
+                                display: "flex",
+                                flexDirection: "column",
+                                gap: 3,
+                            }}>
+                                <span style={{ fontSize: 11, color: "var(--mw-text-3)" }}>Volatilidade (20 dias)</span>
+                                <span style={{ fontSize: 14, fontWeight: 600, color: isHv ? "#d4a259" : "#4cc38a" }}>
+                                    {isHv ? "Alta Volatilidade" : "Volatilidade Normal"}
                                 </span>
-                                <span className="mw-mono" style={{
-                                    padding: "2px 8px",
-                                    borderRadius: 4,
-                                    border: `1px solid ${isHv ? "rgba(212, 162, 89, 0.55)" : "rgba(76, 195, 138, 0.45)"}`,
-                                    color: isHv ? "#d4a259" : "#4cc38a",
-                                    background: "rgba(19, 23, 32, 0.9)",
-                                }}>
-                                    {isHv
-                                        ? `Alta Vol (Range 20d ${Number(auditAsset.range_20d_pct || 0).toFixed(2)}%) · Caixinha ±${hwTxt} · W2 estende +${extTxt}→MidWall`
-                                        : `Vol Normal (Range 20d ${Number(auditAsset.range_20d_pct || 0).toFixed(2)}%) · Caixinha ±${hwTxt}`}
+                                <span className="mw-mono" style={{ fontSize: 11, color: "var(--mw-text-2)" }}>
+                                    {`Média ${Number(auditAsset.range_20d_pct || 0).toFixed(2)}%/dia · Zona ±${hwTxt} pts`}
+                                </span>
+                            </div>
+
+                            <div style={{
+                                padding: "8px 10px",
+                                borderRadius: 6,
+                                background: "var(--mw-card)",
+                                border: "1px solid var(--mw-hairline)",
+                                display: "flex",
+                                flexDirection: "column",
+                                gap: 3,
+                            }}>
+                                <span style={{ fontSize: 11, color: "var(--mw-text-3)" }}>{`Último pregão (${ls.label || "—"})`}</span>
+                                <span className="mw-mono" style={{ fontSize: 13.5, fontWeight: 600 }}>
+                                    <strong style={{ color: "#4cc38a" }}>{`${ls.hold_cnt || 0} seguraram`}</strong>
+                                    <span style={{ color: "var(--mw-text-3)" }}>{" / "}</span>
+                                    <strong style={{ color: "#e5484d" }}>{`${ls.break_cnt || 0} romperam`}</strong>
+                                </span>
+                                <span className="mw-mono" style={{ fontSize: 11, color: "var(--mw-text-2)" }}>
+                                    {`Range ${fmtNum(ls.day_range_pts || 0, dec)} (${Number(ls.day_range_pct || 0).toFixed(2)}%) · ${ls.is_strong_trend ? "Tendência Forte" : "Rotação"}`}
                                 </span>
                             </div>
                         </div>
 
-                        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-                            <span style={{ color: "var(--mw-text-2)" }}>
-                                {`Último pregão (${ls.label || "—"}): Range ${fmtNum(ls.day_range_pts || 0, dec)} (${Number(ls.day_range_pct || 0).toFixed(2)}%) · `}
-                                <strong style={{ color: "#4cc38a" }}>{`${ls.hold_cnt || 0} seguraram`}</strong>
-                                {" / "}
-                                <strong style={{ color: "#e5484d" }}>{`${ls.break_cnt || 0} romperam`}</strong>
-                                {` · Trend Forte: ${ls.is_strong_trend ? "Sim" : "Não"} (${auditAsset.strong_trend_20d_cnt || 0}/20 nos últimos 20d)`}
-                            </span>
+                        {/* Faixa técnica exclusiva do modo Pro */}
+                        {!simpleMode && (
+                            <div className="mw-mono" style={{
+                                display: "flex",
+                                flexWrap: "wrap",
+                                gap: 12,
+                                fontSize: 11,
+                                color: "var(--mw-text-3)",
+                                padding: "4px 8px",
+                                borderRadius: 4,
+                                background: "rgba(19, 23, 32, 0.7)",
+                                border: "1px solid var(--mw-hairline)",
+                            }}>
+                                {Number(w1_20.total || 0) > 0 && (
+                                    <span>{`W1: ${Number(w1_20.hold_pct || 0).toFixed(0)}% (${w1_20.hold_cnt || 0}/${w1_20.total || 0})`}</span>
+                                )}
+                                <span>{`Base ${base.sessions || 100}d: ${Number(base.hold_pct || 0).toFixed(1)}%`}</span>
+                                <span style={{ color: w1Fb ? "#4cc38a" : "var(--mw-text-3)" }}>
+                                    {w1Fb ? "Fallback W1: ATIVO (≥55%)" : "Fallback W1: OFF (<55%)"}
+                                </span>
+                                {isHv && <span>{`W2 estende +${extTxt}→MidWall`}</span>}
+                                <span>{`Tendência forte: ${auditAsset.strong_trend_20d_cnt || 0}/20 dias`}</span>
+                            </div>
+                        )}
+
+                        {/* Legenda das barrinhas + detalhe do dia selecionado */}
+                        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8, fontSize: 11 }}>
+                            <div style={{ display: "flex", alignItems: "center", gap: 10, color: "var(--mw-text-3)", flexWrap: "wrap" }}>
+                                <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                                    <span style={{ width: 8, height: 8, borderRadius: 2, background: "#38bdf8", display: "inline-block" }} />
+                                    Rotação
+                                </span>
+                                <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                                    <span style={{ width: 8, height: 8, borderRadius: 2, background: "#e5484d", display: "inline-block" }} />
+                                    Tendência Forte
+                                </span>
+                                <span>· Números = segurou / rompeu</span>
+                            </div>
                             {selDay && (
-                                <span className="mw-mono" style={{ color: "var(--mw-text-2)", fontSize: 11.5 }}>
-                                    {`Dia ${selDay.label}: ${Number(selDay.range_pct || 0).toFixed(2)}% · ${selDay.is_strong_trend ? "Trend Forte" : "Rotação"} · ${selDay.hold_cnt}H/${selDay.break_cnt}B`}
+                                <span className="mw-mono" style={{ color: "var(--mw-text-1)", fontSize: 11 }}>
+                                    {`Dia ${selDay.label} · Range ${Number(selDay.range_pct || 0).toFixed(2)}% · ${selDay.is_strong_trend ? "Tendência Forte" : "Rotação"} · ${selDay.hold_cnt} seguraram / ${selDay.break_cnt} romperam`}
                                 </span>
                             )}
                         </div>
 
                         {strip.length > 0 && (
-                            <div style={{ display: "flex", alignItems: "flex-end", gap: 4, height: 42, paddingTop: 4 }}>
+                            <div style={{ display: "flex", alignItems: "flex-end", gap: 4, height: 42, paddingTop: 2 }}>
                                 {strip.map((dItem, dIdx) => {
                                     const barH = Math.max(8, Math.round((Number(dItem.range_pct || 0) / maxRng) * 28));
                                     const barCol = dItem.is_strong_trend ? "#e5484d" : "#38bdf8";
@@ -2314,7 +2412,7 @@ function FluxoRealAsgChart({
                                                 borderRadius: 3,
                                                 padding: "1px 0",
                                             }}
-                                            title={`${dItem.label}: Range ${Number(dItem.range_pct || 0).toFixed(2)}% · ${dItem.hold_cnt}H/${dItem.break_cnt}B`}
+                                            title={`${dItem.label}: Range ${Number(dItem.range_pct || 0).toFixed(2)}% · ${dItem.hold_cnt} seguraram / ${dItem.break_cnt} romperam`}
                                         >
                                             <div style={{ height: 28, display: "flex", alignItems: "flex-end" }}>
                                                 <div style={{ width: 9, height: barH, borderRadius: "2px 2px 0 0", background: barCol }} />
@@ -2352,9 +2450,7 @@ function FluxoRealAsgChart({
                             ? "row-resize"
                             : cursorZone === "YAXIS"
                                 ? "ns-resize"
-                                : useM1Active
-                                    ? "grab"
-                                    : "crosshair",
+                                : "crosshair",
                     background: "#0e1118",
                 }}
                 onMouseDown={(e) => {
@@ -2500,7 +2596,7 @@ function FluxoRealAsgChart({
                         setFlowYOffset(0);
                         setRightGapPx(28);
                         setPanOffsetRight(0);
-                        setViewMode(useM1Active ? "M1_WINDOW" : "HOJE");
+                        setViewMode("HOJE");
                     }
                 }}
             >
@@ -2575,10 +2671,10 @@ function FluxoRealAsgChart({
 
                 {/* Títulos Internos Discretos + Legenda Silenciosa no Canvas */}
                 <text x={padL + 4} y={16} fill="#a3a9b8" fontSize="11" fontWeight="500" fontFamily="var(--sans)">
-                    Preço · {contractName || symKey} ({useM1Active ? "M1 · arraste para navegar" : "M5"})
+                    Preço · {contractName || symKey} (M5)
                 </text>
                 {isWallsHost && !isNarrow && (() => {
-                    const legX = padL + (useM1Active ? 276 : 156);
+                    const legX = padL + 156;
                     if (legX + 245 > padL + plotW) return null;
                     const showAvwapLegend = showAvwap && (legX + 295 <= padL + plotW);
                     return (
@@ -3010,9 +3106,31 @@ function FluxoRealAsgChart({
                     });
                 })()}
 
-                {/* ── CAIXINHAS ADAPTATIVAS DE ZONA DE INTERESSE DE REVERSÃO (W2/W3 · 5174 e 5178) ── */}
+                {/* ── CAIXINHAS FIXAS DO PREGÃO DE ZONA DE REVERSÃO (ANCORADAS NO FECHAMENTO D-1 · 5174 e 5178) ── */}
                 {enableReversalZones && showReversalZones && (() => {
-                    const refPx = Number(lastPt?.close || 0);
+                    const firstTodayM5 = (Array.isArray(m5RawSeries) ? m5RawSeries : []).find(
+                        (pt) => pt && !pt.is_prev_day && Number(pt.open) > 0
+                    );
+                    const open0900 = firstTodayM5 ? Number(firstTodayM5.open) : 0;
+                    const prevBars = (Array.isArray(m5RawSeries) ? m5RawSeries : []).filter(
+                        (pt) => pt && pt.is_prev_day && Number(pt.close) > 0
+                    );
+                    const prevClosePx = Number(prevClose || 0) > 0
+                        ? Number(prevClose)
+                        : (prevBars.length > 0 ? Number(prevBars[prevBars.length - 1].close) : 0);
+                    const wallPricesSorted = rawWallsList
+                        .filter((w) => w && String(w.type || "") === "Wall" && Number(w.price) > 0)
+                        .map((w) => Number(w.price))
+                        .sort((a, b) => a - b);
+                    const medianWall = wallPricesSorted.length > 0
+                        ? wallPricesSorted[Math.floor(wallPricesSorted.length / 2)]
+                        : 0;
+                    const prevCloseSafe = prevClosePx > 0
+                        && (open0900 <= 0 || Math.abs(prevClosePx - open0900) / open0900 <= 0.05)
+                        && (medianWall <= 0 || Math.abs(prevClosePx - medianWall) / medianWall <= 0.08);
+                    const refPx = prevCloseSafe
+                        ? prevClosePx
+                        : (open0900 > 0 ? open0900 : Number(m5RawSeries?.[m5RawSeries.length - 1]?.close || lastPt?.open || lastPt?.close || 0));
                     const halfW = Number(auditAsset?.adaptive_half_width_pts || (symKey === "WDO" ? 4.0 : 200.0));
                     const range20d = Number(auditAsset?.range_20d_pts || 0);
                     const reachLim = range20d > 0 ? (1.2 * range20d) : 0;
@@ -3062,8 +3180,8 @@ function FluxoRealAsgChart({
                         return "";
                     };
 
-                    const revBoxes = nearbyWalls
-                        .filter((w) => w && String(w.type || "") === "Wall" && Number(w.width || 1) >= 2)
+                    const fixedDayBoxes = rawWallsList
+                        .filter((w) => w && String(w.type || "") === "Wall" && Number(w.width || 1) >= 2 && Number(w.price) > 0)
                         .map((w) => {
                             const px = Number(w.price);
                             const wd = Number(w.width || 2);
@@ -3080,15 +3198,14 @@ function FluxoRealAsgChart({
                                 topP: px + topOff,
                                 botP: px - botOff,
                             };
-                        })
-                        .filter((b) => b.topP >= minP && b.botP <= maxP);
+                        });
 
                     if (w1FallbackOn) {
-                        const hasSup = revBoxes.some((b) => b.isSup);
-                        const hasRes = revBoxes.some((b) => !b.isSup);
+                        const hasSup = fixedDayBoxes.some((b) => b.isSup && (reachLim <= 0 || refPx <= 0 || Math.abs(b.px - refPx) <= reachLim));
+                        const hasRes = fixedDayBoxes.some((b) => !b.isSup && (reachLim <= 0 || refPx <= 0 || Math.abs(b.px - refPx) <= reachLim));
                         const pickBestW1 = (wantSup) => {
-                            const cands = nearbyWalls
-                                .filter((w) => w && String(w.type || "") === "Wall" && Number(w.width || 1) === 1)
+                            const cands = rawWallsList
+                                .filter((w) => w && String(w.type || "") === "Wall" && Number(w.width || 1) === 1 && Number(w.price) > 0)
                                 .map((w) => {
                                     const px = Number(w.price);
                                     return {
@@ -3100,7 +3217,7 @@ function FluxoRealAsgChart({
                                     if (refPx > 0 && wantSup && c.px > refPx) return false;
                                     if (refPx > 0 && !wantSup && c.px <= refPx) return false;
                                     if (refPx > 0 && reachLim > 0 && Math.abs(c.px - refPx) > reachLim) return false;
-                                    return (c.px + halfW) >= minP && (c.px - halfW) <= maxP;
+                                    return true;
                                 });
                             if (!cands.length) return null;
                             const minSep = halfW * 0.25;
@@ -3126,15 +3243,17 @@ function FluxoRealAsgChart({
                         };
                         if (!hasSup) {
                             const supFb = pickBestW1(true);
-                            if (supFb) revBoxes.push(supFb);
+                            if (supFb) fixedDayBoxes.push(supFb);
                         }
                         if (!hasRes) {
                             const resFb = pickBestW1(false);
-                            if (resFb) revBoxes.push(resFb);
+                            if (resFb) fixedDayBoxes.push(resFb);
                         }
                     }
 
-                    revBoxes.sort((a, b) => b.px - a.px);
+                    const revBoxes = fixedDayBoxes
+                        .filter((b) => b.topP >= minP && b.botP <= maxP)
+                        .sort((a, b) => b.px - a.px);
 
                     const usedLabelYs = [];
                     return revBoxes.map((b, bIdx) => {
@@ -3157,11 +3276,13 @@ function FluxoRealAsgChart({
                             gexTag ? gexTag : "",
                             (w1HoldPct !== undefined && w1HoldPct !== null) ? `20t: ${Number(w1HoldPct).toFixed(0)}%` : "",
                         ].filter(Boolean).join(" · ");
-                        const pillText = b.isLocalFallback
-                            ? `ZONA LOCAL ${gexTag ? "TOP |GEX| " : ""}${sideTag} · W1${w1Meta ? ` (${w1Meta})` : ""} · ${rangeTag}`
-                            : (b.isExtended
-                                ? `ZONA ESTENDIDA ${sideTag} · ${tierTag}→MidWall · ${rangeTag}`
-                                : `ZONA REVERSÃO ${sideTag} · ${tierTag} · ${rangeTag}`);
+                        const pillText = simpleMode
+                            ? `ZONA ${sideTag} (${tierTag}) · ${rangeTag}`
+                            : (b.isLocalFallback
+                                ? `ZONA LOCAL ${gexTag ? "TOP |GEX| " : ""}${sideTag} · W1${w1Meta ? ` (${w1Meta})` : ""} · ${rangeTag}`
+                                : (b.isExtended
+                                    ? `ZONA ESTENDIDA ${sideTag} · ${tierTag}→MidWall · ${rangeTag}`
+                                    : `ZONA REVERSÃO ${sideTag} · ${tierTag} · ${rangeTag}`));
                         const pillW = Math.min(plotW - 24, Math.round(pillText.length * 6.0 + 16));
 
                         let pillY = b.isSup ? Math.max(p1Top + 4, yTop - 21) : Math.min(p1Bot - 22, yBot + 4);
@@ -3531,6 +3652,66 @@ function FluxoRealAsgChart({
                     </g>
                 )}
 
+                {/* Pré-Mercado Estilo 2: Contexto D-1 à esquerda + Área aberta de hoje à direita (Abertura 09:00) */}
+                {isPreMarketChart && preMarketSplitX !== null && (
+                    <g pointerEvents="none">
+                        <rect
+                            x={preMarketSplitX}
+                            y={p1Top}
+                            width={Math.max(0, padL + plotW - preMarketSplitX)}
+                            height={p1H}
+                            fill="rgba(56, 189, 248, 0.025)"
+                        />
+                        <rect
+                            x={preMarketSplitX}
+                            y={p3Top}
+                            width={Math.max(0, padL + plotW - preMarketSplitX)}
+                            height={p3H}
+                            fill="rgba(56, 189, 248, 0.025)"
+                        />
+                        <line
+                            x1={preMarketSplitX}
+                            y1={p1Top}
+                            x2={preMarketSplitX}
+                            y2={p3Bot}
+                            stroke="#38bdf8"
+                            strokeWidth="1.2"
+                            strokeDasharray="4,3"
+                            strokeOpacity="0.75"
+                        />
+                        <text
+                            x={padL + 10}
+                            y={p1Top + 13}
+                            fill="#64748b"
+                            fontSize="8.5"
+                            fontWeight="600"
+                            fontFamily="var(--mono)"
+                        >
+                            ONTEM (D-1)
+                        </text>
+                        <rect
+                            x={preMarketSplitX + 4}
+                            y={p1Top + 4}
+                            width={84}
+                            height={14}
+                            rx="3"
+                            fill="#0c131e"
+                            stroke="rgba(56, 189, 248, 0.6)"
+                            strokeWidth="1"
+                        />
+                        <text
+                            x={preMarketSplitX + 9}
+                            y={p1Top + 13.5}
+                            fill="#7dd3fc"
+                            fontSize="8"
+                            fontWeight="bold"
+                            fontFamily="var(--mono)"
+                        >
+                            HOJE · 09:00
+                        </text>
+                    </g>
+                )}
+
                 {/* Marcadores e Linhas de Virada da Janela de Fluxo (Sincronizados com o cruzamento real da Linha Zero) */}
                 {(() => {
                     const flips = [];
@@ -3548,7 +3729,7 @@ function FluxoRealAsgChart({
                         const xStart = toX(fl.idx);
                         return (
                             <g key={`flip-cross-${fIdx}`}>
-                                {showWindowFlips && (
+                                {!isPreMarketChart && showWindowFlips && (
                                     <line
                                         x1={xStart}
                                         y1={p1Top}
@@ -3758,7 +3939,7 @@ function FluxoRealAsgChart({
                     const bodyH = Math.max(2.0, Math.abs(yC - yO));
 
                     return (
-                        <g key={`p-candle-${idx}`}>
+                        <g key={`p-candle-${idx}`} opacity={isPreMarketChart && pt.is_prev_day ? "0.42" : undefined}>
                             <line x1={x} y1={yH} x2={x} y2={yL} stroke={wickCol} strokeWidth="1.2" strokeOpacity="0.9" />
                             <rect
                                 x={x - candleW / 2}
@@ -4275,9 +4456,22 @@ function FluxoRealAsgChart({
                 {/* Linha de Preço Spot Atual + Badge Oficial na Escala Direita (#38bdf8) */}
                 <g>
                     <line x1={padL} y1={lastY} x2={padL + plotW} y2={lastY} stroke="rgba(56, 189, 248, 0.42)" strokeWidth="1" strokeDasharray="2,3" />
+                    {isPreMarketChart && Number(prevClose) > 0 && lastY >= p1Top + 14 && lastY <= p1Bot - 6 && (
+                        <text
+                            x={padL + plotW - 6}
+                            y={lastY - 5}
+                            textAnchor="end"
+                            fill="#7dd3fc"
+                            fontSize="9"
+                            fontWeight="600"
+                            fontFamily="var(--mono)"
+                        >
+                            Fech. D-1
+                        </text>
+                    )}
                     <rect x={padL + plotW + 4} y={Math.max(p1Top + 2, Math.min(p1Bot - 19, lastY - 9))} width={padR - 8} height={18} rx="4" fill="#38bdf8" />
                     <text x={padL + plotW + 4 + (padR - 8) / 2} y={Math.max(p1Top + 14.5, Math.min(p1Bot - 6.5, lastY + 3.5))} textAnchor="middle" fill="#070a10" fontSize={isNarrow ? "9.5" : "10.5"} fontWeight="600" fontFamily="var(--mono)">
-                        {fmtNum(lastPt.close, dec)}
+                        {fmtNum(refLastPx, dec)}
                     </text>
                 </g>
 
@@ -5220,9 +5414,22 @@ function FluxoRealAsgChart({
                                             strokeLinejoin="round"
                                             strokeLinecap="round"
                                             points={wavePts}
-                                            opacity="0.96"
+                                            opacity={isPreMarketChart ? "0.45" : "0.96"}
                                         />
                                     </g>
+                                )}
+
+                                {isPreMarketChart && preMarketSplitX !== null && (padL + plotW - preMarketSplitX) >= 90 && (
+                                    <text
+                                        x={(preMarketSplitX + padL + plotW) / 2}
+                                        y={(flowPlotTop + flowPlotBot) / 2 + 3}
+                                        textAnchor="middle"
+                                        fill="#64748b"
+                                        fontSize="10"
+                                        fontFamily="var(--mono)"
+                                    >
+                                        Aguardando abertura 09:00
+                                    </text>
                                 )}
 
                                 {/* Badge do valor atual na escala direita */}
@@ -7846,7 +8053,7 @@ const Portfolio4SistematicasPanel = memo(function Portfolio4SistematicasPanel({ 
 }, (prev, next) => prev.portfolioData === next.portfolioData);
 
 /* ── COMPONENTE DO COCKPIT DE 1 ATIVO (ESQUERDA: FLUXO REAL | DIREITA: A.S.G HUD + CURVA DE CAPITAL) ── */
-function SingleAssetCockpitView({ symKey, payload, manualMode = false, sessionDateOverride = "", isSideBySide = false, compassData = null }) {
+function SingleAssetCockpitView({ symKey, payload, manualMode = false, sessionDateOverride = "", isSideBySide = false, compassData = null, simpleMode = true }) {
     const [selectedSigId, setSelectedSigId] = useState(null);
     const [showHistory, setShowHistory] = useState(false);
     const [isCapitalCollapsed, setIsCapitalCollapsed] = useState(() => isWallsFlowLocalhost());
@@ -7919,6 +8126,8 @@ function SingleAssetCockpitView({ symKey, payload, manualMode = false, sessionDa
         dayNetPts += tPts;
         dayNetBrl += (sig.brl_1c !== undefined && sig.brl_1c !== null) ? Number(sig.brl_1c) : (tPts * brlPerPt);
     });
+    const isHistorical = Boolean(compassData?.is_historical);
+    const isPreMarket = Boolean(!isHistorical && (compassData?.is_pre_market || payload?.is_pre_market));
     const drawerCollapsedActive = !manualMode && isWallsFlow && isCapitalCollapsed;
     // Painel das divergências: um sistema só. Gráfico a 100%, capital em gaveta (motor único) e sem as estratégias EST.
     const opsOnlyHost = isDivSignalsHost() && !isWallsFlow;
@@ -7929,7 +8138,7 @@ function SingleAssetCockpitView({ symKey, payload, manualMode = false, sessionDa
         isSideBySide ? (
             <div
                 style={{
-                    borderLeft: `2px solid ${series.length > 0 ? winCol : "var(--mw-text-3)"}`,
+                    borderLeft: `2px solid ${isPreMarket ? "var(--mw-accent-ink)" : (series.length > 0 ? winCol : "var(--mw-text-3)")}`,
                     padding: "12px 14px",
                     borderBottom: "1px solid var(--mw-hairline)",
                     display: "flex",
@@ -7956,7 +8165,11 @@ function SingleAssetCockpitView({ symKey, payload, manualMode = false, sessionDa
                         <span className="mw-mono" style={{ fontSize: 24, fontWeight: 500, lineHeight: 1, letterSpacing: "-0.02em", color: "var(--mw-text-1)" }}>
                             {lastPriceNum > 0 ? fmtNum(lastPriceNum, dec) : "—"}
                         </span>
-                        {vwapNum > 0 && (
+                        {isPreMarket ? (
+                            <span className="mw-mono" style={{ fontSize: 12, color: "var(--mw-text-3)" }}>
+                                Fech. D-1
+                            </span>
+                        ) : vwapNum > 0 && (
                             <span className="mw-mono" style={{ fontSize: 12, color: "var(--mw-text-2)" }}>
                                 VWAP {fmtNum(vwapNum, dec)}
                                 {vwapDiffPct !== null && (
@@ -7967,7 +8180,7 @@ function SingleAssetCockpitView({ symKey, payload, manualMode = false, sessionDa
                             </span>
                         )}
                     </div>
-                    {series.length > 0 && (
+                    {(isPreMarket || series.length > 0) && (
                         <span style={{
                             display: "inline-flex",
                             alignItems: "center",
@@ -7981,8 +8194,8 @@ function SingleAssetCockpitView({ symKey, payload, manualMode = false, sessionDa
                             whiteSpace: "nowrap",
                             flexShrink: 0,
                         }}>
-                            <span style={{ width: 6, height: 6, borderRadius: 999, backgroundColor: winCol, display: "inline-block" }} />
-                            <span>{winDir >= 0 ? "Janela comprada" : "Janela vendida"} · {asgHud.window_start_time || "09:00"}</span>
+                            <span style={{ width: 6, height: 6, borderRadius: 999, backgroundColor: isPreMarket ? "#38bdf8" : winCol, display: "inline-block" }} />
+                            <span>{isPreMarket ? "Pré-mercado · Abertura 09:00" : `${winDir >= 0 ? "Janela comprada" : "Janela vendida"} · ${asgHud.window_start_time || "09:00"}`}</span>
                         </span>
                     )}
                 </div>
@@ -8002,74 +8215,82 @@ function SingleAssetCockpitView({ symKey, payload, manualMode = false, sessionDa
                 >
                     {sup0 && (
                         <span style={{ color: "var(--mw-text-3)" }}>
-                            Sup Wall <strong style={{ fontWeight: 500, color: "var(--mw-text-1)" }}>{fmtNum(sup0.price, dec)}</strong>
+                            {simpleMode ? "Suporte" : "Sup Wall"} <strong style={{ fontWeight: 500, color: "var(--mw-text-1)" }}>{fmtNum(sup0.price, dec)}</strong>
                         </span>
                     )}
                     {res0 && (
                         <span style={{ color: "var(--mw-text-3)" }}>
-                            Res Wall <strong style={{ fontWeight: 500, color: "var(--mw-text-1)" }}>{fmtNum(res0.price, dec)}</strong>
+                            {simpleMode ? "Resistência" : "Res Wall"} <strong style={{ fontWeight: 500, color: "var(--mw-text-1)" }}>{fmtNum(res0.price, dec)}</strong>
                         </span>
                     )}
                     {flipWall && (
                         <span style={{ display: "inline-flex", alignItems: "center", gap: 5, color: "var(--mw-text-3)" }}>
                             <span style={{ width: 7, height: 2, backgroundColor: "var(--mw-flip)", display: "inline-block" }} />
-                            FlipWall <strong style={{ fontWeight: 500, color: "var(--mw-flip)" }}>{fmtNum(flipWall.price, dec)}</strong>
+                            {simpleMode ? "Flip" : "FlipWall"} <strong style={{ fontWeight: 500, color: "var(--mw-flip)" }}>{fmtNum(flipWall.price, dec)}</strong>
                         </span>
                     )}
-                    {localCallWall && (!flipWall || Math.abs(Number(localCallWall.price) - Number(flipWall.price)) > (symKey === "WDO" ? 0.5 : 5)) && (
+                    {!simpleMode && localCallWall && (!flipWall || Math.abs(Number(localCallWall.price) - Number(flipWall.price)) > (symKey === "WDO" ? 0.5 : 5)) && (
                         <span style={{ color: "var(--mw-text-3)" }}>
                             CallWall <strong style={{ fontWeight: 500, color: "var(--mw-text-1)" }}>{fmtNum(localCallWall.price, dec)}</strong>
                         </span>
                     )}
-                    {localPutWall && (!flipWall || Math.abs(Number(localPutWall.price) - Number(flipWall.price)) > (symKey === "WDO" ? 0.5 : 5)) && (
+                    {!simpleMode && localPutWall && (!flipWall || Math.abs(Number(localPutWall.price) - Number(flipWall.price)) > (symKey === "WDO" ? 0.5 : 5)) && (
                         <span style={{ color: "var(--mw-text-3)" }}>
                             PutWall <strong style={{ fontWeight: 500, color: "var(--mw-text-1)" }}>{fmtNum(localPutWall.price, dec)}</strong>
                         </span>
                     )}
                 </div>
 
-                <div
-                    className="mw-mono"
-                    style={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 10,
-                        fontSize: 11,
-                        lineHeight: "16px",
-                        color: "var(--mw-text-3)",
-                        whiteSpace: "nowrap",
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                    }}
-                >
-                    <span>
-                        Makers <strong style={{ fontWeight: 500, color: makersPct >= 0 ? "var(--mw-pos)" : "var(--mw-neg)" }}>{makersPct >= 0 ? "+" : ""}{fmtNum(makersPct, 1)}%</strong>
-                    </span>
-                    <span>
-                        Inst <strong style={{ fontWeight: 500, color: sessInstAggr >= 0 ? "var(--mw-pos)" : "var(--mw-neg)" }}>{fmtNum(sessInstAggr, 0, true)}L</strong>/{fmtNum(sessInstPass, 0, true)}L
-                    </span>
-                    <span>
-                        Varejo <strong style={{ fontWeight: 500, color: "var(--mw-text-2)" }}>{fmtNum(sessRetDelta, 0, true)}L</strong>
-                    </span>
-                    <span>
-                        HFT <strong style={{ fontWeight: 500, color: "var(--mw-text-2)" }}>{fmtNum(sessHftDelta, 0, true)}L ({fmtNum(sessHftChurn, 0)}%)</strong>
-                    </span>
-                    <span>
-                        RLP <strong style={{ fontWeight: 500, color: "var(--mw-text-2)" }}>{fmtNum(sessRlpDelta, 0, true)}L ({fmtNum(sessRlpPct, 0)}%)</strong>
-                    </span>
-                </div>
+                {!simpleMode && (
+                    isPreMarket ? (
+                        <div className="mw-mono" style={{ fontSize: 11, lineHeight: "16px", color: "var(--mw-text-3)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                            Pré-mercado · Níveis GEX e Zonas de hoje ancorados no fechamento D-1
+                        </div>
+                    ) : (
+                        <div
+                            className="mw-mono"
+                            style={{
+                                display: "flex",
+                                alignItems: "center",
+                                gap: 10,
+                                fontSize: 11,
+                                lineHeight: "16px",
+                                color: "var(--mw-text-3)",
+                                whiteSpace: "nowrap",
+                                overflow: "hidden",
+                                textOverflow: "ellipsis",
+                            }}
+                        >
+                            <span>
+                                Makers <strong style={{ fontWeight: 500, color: makersPct >= 0 ? "var(--mw-pos)" : "var(--mw-neg)" }}>{makersPct >= 0 ? "+" : ""}{fmtNum(makersPct, 1)}%</strong>
+                            </span>
+                            <span>
+                                Inst <strong style={{ fontWeight: 500, color: sessInstAggr >= 0 ? "var(--mw-pos)" : "var(--mw-neg)" }}>{fmtNum(sessInstAggr, 0, true)}L</strong>/{fmtNum(sessInstPass, 0, true)}L
+                            </span>
+                            <span>
+                                Varejo <strong style={{ fontWeight: 500, color: "var(--mw-text-2)" }}>{fmtNum(sessRetDelta, 0, true)}L</strong>
+                            </span>
+                            <span>
+                                HFT <strong style={{ fontWeight: 500, color: "var(--mw-text-2)" }}>{fmtNum(sessHftDelta, 0, true)}L ({fmtNum(sessHftChurn, 0)}%)</strong>
+                            </span>
+                            <span>
+                                RLP <strong style={{ fontWeight: 500, color: "var(--mw-text-2)" }}>{fmtNum(sessRlpDelta, 0, true)}L ({fmtNum(sessRlpPct, 0)}%)</strong>
+                            </span>
+                        </div>
+                    )
+                )}
             </div>
         ) : (
             <div
                 style={{
-                    borderLeft: `2px solid ${series.length > 0 ? winCol : "var(--mw-text-3)"}`,
-                    padding: "16px 20px",
+                    borderLeft: `2px solid ${isPreMarket ? "var(--mw-accent-ink)" : (series.length > 0 ? winCol : "var(--mw-text-3)")}`,
+                    padding: simpleMode ? "12px 16px" : "16px 20px",
                     borderBottom: "1px solid var(--mw-hairline)",
                     display: "flex",
                     flexWrap: "wrap",
                     justifyContent: "space-between",
                     alignItems: "center",
-                    gap: 16,
+                    gap: simpleMode ? 10 : 16,
                     backgroundColor: "var(--mw-card)",
                 }}
             >
@@ -8088,7 +8309,7 @@ function SingleAssetCockpitView({ symKey, payload, manualMode = false, sessionDa
                             {contractLabel}
                         </span>
                         <span style={{ fontSize: 13, color: "var(--mw-text-3)" }}>{assetSubtitle}</span>
-                        {series.length > 0 && (
+                        {(isPreMarket || series.length > 0) && (
                             <span style={{
                                 display: "inline-flex",
                                 alignItems: "center",
@@ -8100,8 +8321,8 @@ function SingleAssetCockpitView({ symKey, payload, manualMode = false, sessionDa
                                 fontSize: 12,
                                 color: "var(--mw-text-1)",
                             }}>
-                                <span style={{ width: 6, height: 6, borderRadius: 999, backgroundColor: winCol, display: "inline-block" }} />
-                                <span>{winDir >= 0 ? "Janela comprada" : "Janela vendida"} · {asgHud.window_start_time || "09:00"}</span>
+                                <span style={{ width: 6, height: 6, borderRadius: 999, backgroundColor: isPreMarket ? "#38bdf8" : winCol, display: "inline-block" }} />
+                                <span>{isPreMarket ? "Pré-mercado · Abertura 09:00" : `${winDir >= 0 ? "Janela comprada" : "Janela vendida"} · ${asgHud.window_start_time || "09:00"}`}</span>
                             </span>
                         )}
                     </div>
@@ -8109,7 +8330,11 @@ function SingleAssetCockpitView({ symKey, payload, manualMode = false, sessionDa
                         <FlashNumber value={lastPriceNum > 0 ? lastPriceNum : null} className="mw-mono" style={{ fontSize: 28, fontWeight: 500, lineHeight: 1, letterSpacing: "-0.02em", color: "var(--mw-text-1)" }}>
                             {lastPriceNum > 0 ? fmtNum(lastPriceNum, dec) : "—"}
                         </FlashNumber>
-                        {vwapNum > 0 && (
+                        {isPreMarket ? (
+                            <span className="mw-mono" style={{ fontSize: 13, color: "var(--mw-text-3)" }}>
+                                Fech. D-1
+                            </span>
+                        ) : vwapNum > 0 && (
                             <span className="mw-mono" style={{ fontSize: 13, color: "var(--mw-text-2)" }}>
                                 VWAP {fmtNum(vwapNum, dec)}
                                 {vwapDiffPct !== null && (
@@ -8136,48 +8361,56 @@ function SingleAssetCockpitView({ symKey, payload, manualMode = false, sessionDa
                     <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 16 }}>
                         {sup0 && (
                             <span style={{ color: "var(--mw-text-3)" }}>
-                                Sup Wall <strong style={{ fontWeight: 500, color: "var(--mw-text-1)" }}>{fmtNum(sup0.price, dec)}</strong>
+                                {simpleMode ? "Suporte" : "Sup Wall"} <strong style={{ fontWeight: 500, color: "var(--mw-text-1)" }}>{fmtNum(sup0.price, dec)}</strong>
                             </span>
                         )}
                         {res0 && (
                             <span style={{ color: "var(--mw-text-3)" }}>
-                                Res Wall <strong style={{ fontWeight: 500, color: "var(--mw-text-1)" }}>{fmtNum(res0.price, dec)}</strong>
+                                {simpleMode ? "Resistência" : "Res Wall"} <strong style={{ fontWeight: 500, color: "var(--mw-text-1)" }}>{fmtNum(res0.price, dec)}</strong>
                             </span>
                         )}
                         {flipWall && (
                             <span style={{ display: "inline-flex", alignItems: "center", gap: 6, color: "var(--mw-text-3)" }}>
                                 <span style={{ width: 8, height: 2, backgroundColor: "var(--mw-flip)", display: "inline-block" }} />
-                                FlipWall <strong style={{ fontWeight: 500, color: "var(--mw-flip)" }}>{fmtNum(flipWall.price, dec)}</strong>
+                                {simpleMode ? "Flip" : "FlipWall"} <strong style={{ fontWeight: 500, color: "var(--mw-flip)" }}>{fmtNum(flipWall.price, dec)}</strong>
                             </span>
                         )}
-                        {localCallWall && (!flipWall || Math.abs(Number(localCallWall.price) - Number(flipWall.price)) > (symKey === "WDO" ? 0.5 : 5)) && (
+                        {!simpleMode && localCallWall && (!flipWall || Math.abs(Number(localCallWall.price) - Number(flipWall.price)) > (symKey === "WDO" ? 0.5 : 5)) && (
                             <span style={{ color: "var(--mw-text-3)" }}>
                                 CallWall <strong style={{ fontWeight: 500, color: "var(--mw-text-1)" }}>{fmtNum(localCallWall.price, dec)}</strong>
                             </span>
                         )}
-                        {localPutWall && (!flipWall || Math.abs(Number(localPutWall.price) - Number(flipWall.price)) > (symKey === "WDO" ? 0.5 : 5)) && (
+                        {!simpleMode && localPutWall && (!flipWall || Math.abs(Number(localPutWall.price) - Number(flipWall.price)) > (symKey === "WDO" ? 0.5 : 5)) && (
                             <span style={{ color: "var(--mw-text-3)" }}>
                                 PutWall <strong style={{ fontWeight: 500, color: "var(--mw-text-1)" }}>{fmtNum(localPutWall.price, dec)}</strong>
                             </span>
                         )}
                     </div>
-                    <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12, color: "var(--mw-text-3)" }}>
-                        <span>
-                            Makers GEX <strong style={{ fontWeight: 500, color: makersPct >= 0 ? "var(--mw-pos)" : "var(--mw-neg)" }}>{makersPct >= 0 ? "+" : ""}{fmtNum(makersPct, 1)}%</strong>
-                        </span>
-                        <span>
-                            Inst <strong style={{ fontWeight: 500, color: sessInstAggr >= 0 ? "var(--mw-pos)" : "var(--mw-neg)" }}>{fmtNum(sessInstAggr, 0, true)}L</strong> / {fmtNum(sessInstPass, 0, true)}L
-                        </span>
-                        <span>
-                            Varejo <strong style={{ fontWeight: 500, color: "var(--mw-text-2)" }}>{fmtNum(sessRetDelta, 0, true)}L</strong>
-                        </span>
-                        <span>
-                            HFT <strong style={{ fontWeight: 500, color: "var(--mw-text-2)" }}>{fmtNum(sessHftDelta, 0, true)}L ({fmtNum(sessHftChurn, 0)}%)</strong>
-                        </span>
-                        <span>
-                            RLP <strong style={{ fontWeight: 500, color: "var(--mw-text-2)" }}>{fmtNum(sessRlpDelta, 0, true)}L ({fmtNum(sessRlpPct, 0)}%)</strong>
-                        </span>
-                    </div>
+                    {!simpleMode && (
+                        isPreMarket ? (
+                            <div style={{ color: "var(--mw-text-3)", fontSize: 11.5 }}>
+                                Pré-mercado · Níveis GEX e Zonas de hoje ancorados no fechamento D-1
+                            </div>
+                        ) : (
+                            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12, color: "var(--mw-text-3)" }}>
+                                <span>
+                                    Makers GEX <strong style={{ fontWeight: 500, color: makersPct >= 0 ? "var(--mw-pos)" : "var(--mw-neg)" }}>{makersPct >= 0 ? "+" : ""}{fmtNum(makersPct, 1)}%</strong>
+                                </span>
+                                <span>
+                                    Inst <strong style={{ fontWeight: 500, color: sessInstAggr >= 0 ? "var(--mw-pos)" : "var(--mw-neg)" }}>{fmtNum(sessInstAggr, 0, true)}L</strong> / {fmtNum(sessInstPass, 0, true)}L
+                                </span>
+                                <span>
+                                    Varejo <strong style={{ fontWeight: 500, color: "var(--mw-text-2)" }}>{fmtNum(sessRetDelta, 0, true)}L</strong>
+                                </span>
+                                <span>
+                                    HFT <strong style={{ fontWeight: 500, color: "var(--mw-text-2)" }}>{fmtNum(sessHftDelta, 0, true)}L ({fmtNum(sessHftChurn, 0)}%)</strong>
+                                </span>
+                                <span>
+                                    RLP <strong style={{ fontWeight: 500, color: "var(--mw-text-2)" }}>{fmtNum(sessRlpDelta, 0, true)}L ({fmtNum(sessRlpPct, 0)}%)</strong>
+                                </span>
+                            </div>
+                        )
+                    )}
                 </div>
             </div>
         )
@@ -8214,6 +8447,9 @@ function SingleAssetCockpitView({ symKey, payload, manualMode = false, sessionDa
                     embeddedHeader={manualEmbeddedHeader}
                     isSideBySide={isSideBySide}
                     contractName={contractLabel}
+                    simpleMode={simpleMode}
+                    prevClose={Number(payload.prev_close || 0)}
+                    isPreMarket={isPreMarket}
                     capitalDrawerInfo={!manualMode && isWallsFlow && !opsOnlyHost ? {
                         isCollapsed: isCapitalCollapsed,
                         netBrl: dayNetBrl,
@@ -8755,6 +8991,7 @@ function IntradayCompassPanel({
     selectedAssetProp,
     onSelectAssetProp,
     dualLayout = "stacked",
+    simpleMode = true,
 }) {
     const [internalSelectedAsset, setInternalSelectedAsset] = useState(() => (isWallsFlowLocalhost() ? "DUAL" : "WIN")); // "WIN" | "WDO" | "DUAL"
     const selectedAsset = selectedAssetProp !== undefined ? selectedAssetProp : internalSelectedAsset;
@@ -8968,6 +9205,7 @@ function IntradayCompassPanel({
                                         isSideBySide={isManualHost && dualLayout === "split"}
                                         sessionDateOverride={activeDate || compassData.selected_date || todayDateStr || ""}
                                         compassData={compassData}
+                                        simpleMode={simpleMode}
                                     />
                                     <SingleAssetCockpitView
                                         symKey="WDO"
@@ -8976,6 +9214,7 @@ function IntradayCompassPanel({
                                         isSideBySide={isManualHost && dualLayout === "split"}
                                         sessionDateOverride={activeDate || compassData.selected_date || todayDateStr || ""}
                                         compassData={compassData}
+                                        simpleMode={simpleMode}
                                     />
                                 </div>
                             ) : (
@@ -8986,6 +9225,7 @@ function IntradayCompassPanel({
                                     isSideBySide={false}
                                     sessionDateOverride={activeDate || compassData.selected_date || todayDateStr || ""}
                                     compassData={compassData}
+                                    simpleMode={simpleMode}
                                 />
                             )}
                         </>

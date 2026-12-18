@@ -37,9 +37,10 @@ private:
    bool              m_halted;
    string            m_reason;
    bool              m_license_enabled;
+   string            m_kill_prefix;
    CMagicWallsLicenseGuard m_license;
 
-   string            KillName()            { return "MW_KILL_" + _Symbol; }
+   string            KillName()            { return (StringLen(m_kill_prefix) > 0 ? ("MW_KILL_" + m_kill_prefix + "_") : "MW_KILL_") + _Symbol; }
    string            DailyStopGlobalKey()  { return "MW_DAILY_STOP_GLOBAL"; }
    string            DailyStopAssetKey()   { return (StringFind(m_tag, "WDO") >= 0) ? "MW_DAILY_STOP_WDO" : "MW_DAILY_STOP_WIN"; }
 
@@ -78,6 +79,7 @@ public:
       m_halted = false;
       m_reason = "";
       m_license_enabled = false;
+      m_kill_prefix = "";
       ArrayResize(m_order_ms, 0);
      }
 
@@ -94,7 +96,14 @@ public:
       m_halted = false;
       m_reason = "";
       m_license_enabled = false;
+      m_kill_prefix = "";
       ArrayResize(m_order_ms, 0);
+     }
+
+   // Isola o kill-switch deste EA (ex.: "L3") para nao derrubar outros EAs no mesmo simbolo
+   void              SetKillScope(const string scope_prefix)
+     {
+      m_kill_prefix = scope_prefix;
      }
 
    // Opt-in para versoes comerciais (Tier QUANT): ativa verificacao de conta + expiracao via API Cloud

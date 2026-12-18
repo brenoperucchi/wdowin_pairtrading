@@ -24,6 +24,7 @@ DASHBOARD_DIR = os.path.join(PROJECT_ROOT, "regime-dashboard")
 LOG_FILE = os.path.join(PROJECT_ROOT, "logs", "watchdog_dashboards.log")
 PID_FILE = os.path.join(PROJECT_ROOT, "logs", "watchdog_dashboards.pid")
 CLOUD_PUB_PID_FILE = os.path.join(PROJECT_ROOT, "logs", "cloud_publisher.pid")
+FIREBASE_PUB_PID_FILE = os.path.join(PROJECT_ROOT, "logs", "firebase_publisher.pid")
 
 CREATE_NO_WINDOW = 0x08000000
 DETACHED_PROCESS = 0x00000008
@@ -32,6 +33,7 @@ CREATE_BREAKAWAY_FROM_JOB = 0x01000000
 
 last_8080_start_ts: float = 0.0
 last_cloud_pub_start_ts: float = 0.0
+last_firebase_pub_start_ts: float = 0.0
 
 
 def _rotate_log_if_needed(
@@ -216,6 +218,12 @@ def _spawn_detached(
 
 
 def _has_cloud_publisher_config() -> bool:
+    enabled = (
+        os.environ.get("MW_ENABLE_CLOUD_PUBLISHER", "0") == "1"
+        or os.path.isfile(os.path.join(PROJECT_ROOT, "config", "cloud_publisher_enabled.flag"))
+    )
+    if not enabled:
+        return False
     return os.path.isfile(os.path.join(PROJECT_ROOT, "cloud_saas", ".env")) or bool(
         os.environ.get("MW_PUSH_HMAC_SECRET")
     )
@@ -308,18 +316,68 @@ def start_cloud_publisher() -> None:
     log(f"Cloud publisher iniciado (PID {proc.pid}).")
 
 
+def _has_firebase_publisher_config() -> bool:
+    return os.path.isfile(os.path.join(PROJECT_ROOT, "serviceAccountKey.json")) and os.path.isfile(
+        os.path.join(PROJECT_ROOT, "scripts", "firebase_publisher.py")
+    )
+
+
+def is_firebase_publisher_running() -> bool:
+    if os.path.isfile(FIREBASE_PUB_PID_FILE):
+        try:
+            with open(FIREBASE_PUB_PID_FILE, "r", encoding="utf-8") as f:
+                pid = int(f.read().strip())
+            if is_pid_running(pid):
+                return True
+        except Exception:
+            pass
+    try:
+        ps = (
+            "Get-CimInstance Win32_Process -Filter \"Name='python.exe' OR Name='pythonw.exe'\" | "
+            "Where-Object { $_.CommandLine -match 'firebase_publisher\\.py' } | "
+            "Select-Object -ExpandProperty ProcessId"
+        )
+        out = subprocess.check_output(
+            ["powershell", "-NoProfile", "-Command", ps],
+            creationflags=CREATE_NO_WINDOW,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            errors="ignore",
+            timeout=5,
+        ).strip()
+        return any(tok.isdigit() for tok in out.splitlines())
+    except Exception:
+        return False
+
+
+def start_firebase_publisher() -> None:
+    global last_firebase_pub_start_ts
+    if not _has_firebase_publisher_config():
+        return
+
+    py_exe = _resolve_python_exe(prefer_venv=False)
+    cmd = [
+        py_exe,
+        os.path.join(PROJECT_ROOT, "scripts", "firebase_publisher.py"),
+    ]
+    last_firebase_pub_start_ts = time.monotonic()
+    proc = _spawn_detached(cmd, PROJECT_ROOT, "firebase_publisher.log", env=_utf8_env())
+    try:
+        os.makedirs(os.path.dirname(FIREBASE_PUB_PID_FILE), exist_ok=True)
+        with open(FIREBASE_PUB_PID_FILE, "w", encoding="utf-8") as f:
+            f.write(str(proc.pid))
+    except Exception:
+        pass
+    log(f"Firebase publisher iniciado (PID {proc.pid}).")
+
+
 def start_public_5199() -> None:
     start_public_port(5199, "painel_publico_5199.log")
-
-
-def start_public_5198() -> None:
-    start_public_port(5198, "painel_publico_5198.log", ["--mode", "5176"])
 
 
 TUNNEL_TOKEN_FILE = os.path.join(PROJECT_ROOT, "config", "cloudflared_tunnel_token.txt")
 SHARED_TUNNEL_FLAG = os.path.join(PROJECT_ROOT, "config", "cloudflared_shared_mfc.flag")
 CF_PID_FILE = os.path.join(PROJECT_ROOT, "logs", "cloudflared_5199.pid")
-CF_PID_FILE_5198 = os.path.join(PROJECT_ROOT, "logs", "cloudflared_5198.pid")
 
 
 def is_windows_service_active(service_name: str) -> bool:
@@ -383,53 +441,6 @@ def is_cloudflared_5199_running() -> bool:
     return is_cloudflared_port_running(5199, CF_PID_FILE, allow_shared=True)
 
 
-def _named_config_covers_port(port: int) -> bool:
-    cfg = os.path.join(PROJECT_ROOT, "config", "cloudflared-magicwalls.yml")
-    if not os.path.isfile(cfg):
-        return False
-    try:
-        with open(cfg, "r", encoding="utf-8") as f:
-            return f"127.0.0.1:{port}" in f.read()
-    except Exception:
-        return False
-
-
-def is_named_magicwalls_running() -> bool:
-    if is_windows_service_active("MagicWalls_Cloudflared"):
-        return True
-    if os.path.isfile(CF_PID_FILE):
-        try:
-            with open(CF_PID_FILE, "r", encoding="utf-8") as f:
-                pid = int(f.read().strip())
-            if is_pid_running(pid):
-                return True
-        except Exception:
-            pass
-    try:
-        ps = (
-            "Get-CimInstance Win32_Process -Filter \"Name='cloudflared.exe'\" | "
-            "Where-Object { $_.CommandLine -match 'run magicwalls' } | "
-            "Select-Object -ExpandProperty ProcessId"
-        )
-        out = subprocess.check_output(
-            ["powershell", "-NoProfile", "-Command", ps],
-            creationflags=CREATE_NO_WINDOW,
-            stderr=subprocess.DEVNULL,
-            text=True,
-            errors="ignore",
-            timeout=5,
-        ).strip()
-        return any(tok.isdigit() for tok in out.splitlines())
-    except Exception:
-        return False
-
-
-def is_cloudflared_5198_running() -> bool:
-    if _named_config_covers_port(5198) and is_named_magicwalls_running():
-        return True
-    return is_cloudflared_port_running(5198, CF_PID_FILE_5198, allow_shared=False)
-
-
 def start_cloudflared_tunnel(port: int, pid_file: str, log_filename: str, token: str = "", config: str = "") -> None:
     cf_exe = r"C:\Program Files (x86)\cloudflared\cloudflared.exe"
     if not os.path.exists(cf_exe):
@@ -484,16 +495,6 @@ def start_cloudflared_5199() -> None:
     start_cloudflared_tunnel(5199, CF_PID_FILE, "cloudflared_5199.log", _read_tunnel_token())
 
 
-def start_cloudflared_5198() -> None:
-    if _named_config_covers_port(5198) and is_named_magicwalls_running():
-        return
-    if _named_config_covers_port(5198):
-        # Named ingress covers 5198; do not fall back to a quick tunnel.
-        start_cloudflared_5199()
-        return
-    start_cloudflared_tunnel(5198, CF_PID_FILE_5198, "cloudflared_5198.log")
-
-
 def acquire_single_instance_or_exit() -> None:
     os.makedirs(os.path.dirname(PID_FILE), exist_ok=True)
     if os.path.exists(PID_FILE):
@@ -509,10 +510,11 @@ def acquire_single_instance_or_exit() -> None:
 
 
 def run_watchdog(restart_all_on_boot: bool = False) -> None:
-    global last_8080_start_ts, last_cloud_pub_start_ts
+    global last_8080_start_ts, last_cloud_pub_start_ts, last_firebase_pub_start_ts
     acquire_single_instance_or_exit()
     last_8080_start_ts = 0.0
     last_cloud_pub_start_ts = 0.0
+    last_firebase_pub_start_ts = 0.0
     log(f"Watchdog iniciado (PID {os.getpid()}, restart_all={restart_all_on_boot}).")
 
     if restart_all_on_boot:
@@ -521,27 +523,28 @@ def run_watchdog(restart_all_on_boot: bool = False) -> None:
         start_vite_port(5176)
         start_vite_port(5178)
         start_public_5199()
-        start_public_5198()
         time.sleep(5.0)
         if not is_cloud_publisher_running():
             start_cloud_publisher()
+        if _has_firebase_publisher_config() and not is_firebase_publisher_running():
+            start_firebase_publisher()
 
-    fail_counts = {8080: 0, 5174: 0, 5176: 0, 5178: 0, 5199: 0, 5198: 0}
+    fail_counts = {8080: 0, 5174: 0, 5176: 0, 5178: 0, 5199: 0}
 
     while True:
         try:
             # 1. Verifica Backend 8080
-            in_8080_grace = last_8080_start_ts > 0.0 and (time.monotonic() - last_8080_start_ts) < 30.0
+            in_8080_grace = last_8080_start_ts > 0.0 and (time.monotonic() - last_8080_start_ts) < 60.0
             if not check_port_open(8080):
                 if not in_8080_grace:
                     fail_counts[8080] += 2
-            elif not check_http_ok("http://127.0.0.1:8080/health", timeout=6.0):
+            elif not check_http_ok("http://127.0.0.1:8080/health", timeout=8.0):
                 if not in_8080_grace:
                     fail_counts[8080] += 1
             else:
                 fail_counts[8080] = 0
 
-            if fail_counts[8080] >= 3:
+            if fail_counts[8080] >= 5:
                 log("Porta 8080 sem resposta. Reiniciando server.py...")
                 start_backend_8080()
                 fail_counts[8080] = 0
@@ -579,28 +582,10 @@ def run_watchdog(restart_all_on_boot: bool = False) -> None:
                     fail_counts[5199] = 0
                     time.sleep(2.0)
 
-            # 3b. Verifica Proxy Somente-Leitura 5198 (Painel Público 5176 - Robôs Magic Walls)
-            if not check_port_open(5198):
-                fail_counts[5198] += 2
-            elif not check_http_ok("http://127.0.0.1:5198/health", timeout=4.0):
-                fail_counts[5198] += 1
-            else:
-                fail_counts[5198] = 0
-
-            if fail_counts[5198] >= 2:
-                log("Porta 5198 sem resposta. Reiniciando painel_publico.py (5198 --mode 5176)...")
-                start_public_5198()
-                fail_counts[5198] = 0
-                time.sleep(2.0)
-
-            # 4. Verifica Túneis Cloudflare (cloudflared.exe -> 5199 e 5198)
+            # 4. Verifica Túnel Cloudflare (cloudflared.exe -> 5199)
             if not is_cloudflared_5199_running():
                 log("Túnel cloudflared 5199 ausente. Reiniciando cloudflared -> 5199...")
                 start_cloudflared_5199()
-                time.sleep(3.0)
-            if not is_cloudflared_5198_running():
-                log("Túnel cloudflared 5198 ausente. Reiniciando cloudflared -> 5198...")
-                start_cloudflared_5198()
                 time.sleep(3.0)
 
             # 5. Verifica Produtor Push Cloud (scripts/cloud_publisher.py)
@@ -610,6 +595,14 @@ def run_watchdog(restart_all_on_boot: bool = False) -> None:
                     if last_cloud_pub_start_ts == 0.0 or (now_mono - last_cloud_pub_start_ts) >= 15.0:
                         log("Cloud publisher ausente. Reiniciando cloud_publisher.py...")
                         start_cloud_publisher()
+
+            # 6. Verifica Espelho Firebase 5199 (scripts/firebase_publisher.py)
+            if _has_firebase_publisher_config() and check_port_open(5199):
+                if not is_firebase_publisher_running():
+                    now_mono = time.monotonic()
+                    if last_firebase_pub_start_ts == 0.0 or (now_mono - last_firebase_pub_start_ts) >= 15.0:
+                        log("Firebase publisher ausente. Reiniciando firebase_publisher.py...")
+                        start_firebase_publisher()
 
         except Exception as e:
             log(f"Erro no ciclo do watchdog: {e}")

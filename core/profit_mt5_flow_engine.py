@@ -25,9 +25,10 @@ Destaques de Arquitetura:
 import os
 import re
 import glob
+import json
 import time
 from collections import deque
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import numpy as np
 import MetaTrader5 as mt5
 
@@ -215,6 +216,64 @@ def parse_magicwalls_tradingview_pine(asset: str) -> list:
             })
 
     return sorted(walls, key=lambda x: x["price"])
+
+
+BRT_TZ = timezone(timedelta(hours=-3))
+
+
+def _is_pre_market_window(now_dt: datetime = None) -> bool:
+    """Retorna True em dia útil entre 08:30 e 09:14 BRT (janela de pré-mercado antes da abertura)."""
+    if now_dt is not None:
+        now_brt = now_dt.astimezone(BRT_TZ) if now_dt.tzinfo else now_dt
+    else:
+        now_brt = datetime.now(BRT_TZ)
+    if now_brt.weekday() >= 5:
+        return False
+    hm = now_brt.hour * 60 + now_brt.minute
+    return (8 * 60 + 30) <= hm < (9 * 60 + 15)
+
+
+def _has_walls_for_date(target_date: str) -> bool:
+    """Verifica se os caches diários de Walls já foram gravados para `target_date` (YYYY-MM-DD)."""
+    if not target_date:
+        return False
+    t_str = str(target_date).strip()
+    csv_candidates = [
+        os.path.join(PROJECT_ROOT, "mt5", "Files", "magicwalls_gex_win_daily.csv"),
+        os.path.join(COMMON_FILES_DIR, "magicwalls_gex_win_daily.csv"),
+        os.path.join(PROJECT_ROOT, "mt5", "Files", "magicwalls_gex_wdo_daily.csv"),
+        os.path.join(COMMON_FILES_DIR, "magicwalls_gex_wdo_daily.csv"),
+    ]
+    for path in csv_candidates:
+        if not os.path.exists(path):
+            continue
+        try:
+            with open(path, "r", encoding="utf-8", errors="ignore") as f:
+                for line in f:
+                    s = line.strip()
+                    if not s or "session_date" in s:
+                        continue
+                    if s.split(";")[0].strip() == t_str:
+                        return True
+                    break
+        except Exception:
+            pass
+
+    json_candidates = [
+        os.path.join(PROJECT_ROOT, "mt5", "Files", "magicwalls_gex_win_daily.json"),
+        os.path.join(PROJECT_ROOT, "gex", "data", "magicwalls_gex_wdo_daily.json"),
+    ]
+    for path in json_candidates:
+        if not os.path.exists(path):
+            continue
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                obj = json.load(f)
+            if str(obj.get("session_date", "")).strip() == t_str:
+                return True
+        except Exception:
+            pass
+    return False
 
 
 def load_daily_magic_walls(asset: str, target_date: str = None):
@@ -1026,8 +1085,9 @@ class SymbolMicrostructureState:
             "absorption_score": round(abs_score, 1),
         }
 
-    def analyze_nearby_walls(self, count_each_side: int = 3) -> dict:
-        if not self.walls or self.last_price <= 0.0:
+    def analyze_nearby_walls(self, count_each_side: int = 3, ref_price: float = 0.0) -> dict:
+        eff_price = self.last_price if self.last_price > 0.0 else float(ref_price or 0.0)
+        if not self.walls or eff_price <= 0.0:
             return {"support_walls": [], "resistance_walls": [], "active_wall_alert": None}
 
         latest_ts = self.sec_buckets[-1][0] if self.sec_buckets else int(time.time())
@@ -1045,19 +1105,19 @@ class SymbolMicrostructureState:
             tot_5m = b_5m + s_5m
             d_5m = b_5m - s_5m
 
-            dist_pts = round(w["price"] - self.last_price, 2)
+            dist_pts = round(w["price"] - eff_price, 2)
             in_zone = abs(dist_pts) <= self.wall_zone_radius
 
             status = "AGUARDANDO_TOQUE"
             if tot_5m > 0 or ws.get("deals", 0) > 0:
                 if in_zone:
-                    if d_5m < 0 and self.last_price >= w["price"] - self.tick_size * 2:
+                    if d_5m < 0 and eff_price >= w["price"] - self.tick_size * 2:
                         status = "ABSORCAO_COMPRADORA_NA_WALL"
-                    elif d_5m > 0 and self.last_price <= w["price"] + self.tick_size * 2:
+                    elif d_5m > 0 and eff_price <= w["price"] + self.tick_size * 2:
                         status = "ABSORCAO_VENDEDORA_NA_WALL"
-                    elif id_5m > 0 and self.last_price > w["price"]:
+                    elif id_5m > 0 and eff_price > w["price"]:
                         status = "ROMPIMENTO_COMPRADOR_NA_WALL"
-                    elif id_5m < 0 and self.last_price < w["price"]:
+                    elif id_5m < 0 and eff_price < w["price"]:
                         status = "ROMPIMENTO_VENDEDOR_NA_WALL"
                     else:
                         status = "DISPUTA_EM_ZONA"
@@ -1084,8 +1144,8 @@ class SymbolMicrostructureState:
                 "status": status,
             })
 
-        below = [x for x in enriched if x["price"] <= self.last_price]
-        above = [x for x in enriched if x["price"] > self.last_price]
+        below = [x for x in enriched if x["price"] <= eff_price]
+        above = [x for x in enriched if x["price"] > eff_price]
 
         support_walls = sorted(below, key=lambda x: x["price"], reverse=True)[:count_each_side]
         resistance_walls = sorted(above, key=lambda x: x["price"])[:count_each_side]
@@ -1162,8 +1222,9 @@ class SymbolMicrostructureState:
             return build_volume_profile_from_m5_bars(sorted_bars, self.asset)
         return _finalize_volume_profile({}, vp_step, source="TICK_EXACT")
 
-    def get_summary_payload(self) -> dict:
-        vwap = (self.vwap_num / self.vwap_den) if self.vwap_den > 0 else self.last_price
+    def get_summary_payload(self, ref_price: float = 0.0) -> dict:
+        eff_last = self.last_price if self.last_price > 0.0 else float(ref_price or 0.0)
+        vwap = (self.vwap_num / self.vwap_den) if self.vwap_den > 0 else (self.last_price if self.last_price > 0 else 0.0)
         gamma_flip = 0.0
         max_gamma = 0.0
         min_gamma = 0.0
@@ -1176,7 +1237,7 @@ class SymbolMicrostructureState:
                 min_gamma = w["price"]
 
         comp = self.compute_composite_flow_score()
-        walls_analysis = self.analyze_nearby_walls(count_each_side=3)
+        walls_analysis = self.analyze_nearby_walls(count_each_side=3, ref_price=ref_price)
 
         sorted_m5 = [self.m5_bars[k] for k in sorted(self.m5_bars.keys())[-130:]]
 
@@ -1268,7 +1329,7 @@ class SymbolMicrostructureState:
             rlp_v = tot_w * (0.28 if self.asset == "WIN" else 0.16)
             sig_info = classify_wall_player_signature(
                 asset=self.asset,
-                spot=float(self.last_price or w["price"]),
+                spot=float(eff_last or w["price"]),
                 wall_price=float(w["price"]),
                 buy_vol=tb,
                 sell_vol=ts,
@@ -1307,7 +1368,7 @@ class SymbolMicrostructureState:
             "active_contract": self.active_contract,
             "source": self.source,
             "session_date": self.session_date,
-            "last_price": round(self.last_price, 2),
+            "last_price": round(eff_last, 2),
             "open_price": round(self.open_price, 2),
             "high_price": round(self.high_price, 2),
             "low_price": round(self.low_price, 2),
@@ -1315,7 +1376,7 @@ class SymbolMicrostructureState:
             "gamma_flip": round(gamma_flip, 2),
             "max_gamma": round(max_gamma, 2),
             "min_gamma": round(min_gamma, 2),
-            "gamma_regime": "POSITIVE_GAMMA (Amortecimento / Defesa de Wall)" if (gamma_flip > 0 and self.last_price >= gamma_flip) else "NEGATIVE_GAMMA (Aceleracao Direcional)",
+            "gamma_regime": "POSITIVE_GAMMA (Amortecimento / Defesa de Wall)" if (gamma_flip > 0 and eff_last >= gamma_flip) else "NEGATIVE_GAMMA (Aceleracao Direcional)",
             "top_of_book": {
                 "best_bid_price": round(self.best_bid_price, 2),
                 "best_bid_qty": round(self.best_bid_qty, 0),
@@ -1373,6 +1434,69 @@ class ProfitMt5FlowEngine:
         self._last_update_ts = 0.0
         self._rtd_ckpt_loaded_date = ""
         self._rtd_ckpt_saved_ts = 0.0
+        self._prev_close_cache = {}
+        self._contracts_detected_date = ""
+        self._portfolio_cache = None
+        self._portfolio_cache_ts = 0.0
+
+    def _resolve_prev_close(self, asset_key: str, target_date: str, active_contract: str = "") -> float:
+        """Retorna o fechamento oficial do pregão D-1 para `target_date` (MT5 D1 + fallback GEX JSON)."""
+        cache_key = (str(asset_key), str(target_date))
+        cached = self._prev_close_cache.get(cache_key)
+        if cached and cached > 0.0:
+            return cached
+
+        val = 0.0
+        cont_alias = "WIN$N" if asset_key == "WIN" else "WDO$N"
+        candidates = [c for c in (active_contract, cont_alias) if c]
+
+        try:
+            from core.mt5_client import mt5_lock, connect_mt5
+            with mt5_lock:
+                if mt5.terminal_info() is None:
+                    connect_mt5()
+                if mt5.terminal_info() is not None:
+                    for sym in candidates:
+                        mt5.symbol_select(sym, True)
+                        rates = mt5.copy_rates_from_pos(sym, mt5.TIMEFRAME_D1, 0, 260)
+                        if rates is None or len(rates) == 0:
+                            continue
+                        for r in reversed(rates):
+                            bar_date = datetime.fromtimestamp(int(r["time"]), tz=timezone.utc).strftime("%Y-%m-%d")
+                            cl_val = float(r["close"])
+                            if bar_date < target_date and cl_val > 0.0:
+                                val = cl_val
+                                break
+                        if val > 0.0:
+                            break
+        except Exception:
+            val = 0.0
+
+        if val <= 0.0:
+            try:
+                import json as _json
+                if asset_key == "WIN":
+                    fp = os.path.join(PROJECT_ROOT, "gex", "data", "win_walls_cache.json")
+                    if os.path.exists(fp):
+                        with open(fp, "r", encoding="utf-8") as f:
+                            obj = _json.load(f)
+                        if str(obj.get("ref_date", "")) < str(target_date):
+                            val = float(obj.get("current_price") or 0.0)
+                else:
+                    fp = os.path.join(PROJECT_ROOT, "gex", "data", "magicwalls_gex_wdo_daily.json")
+                    if os.path.exists(fp):
+                        with open(fp, "r", encoding="utf-8") as f:
+                            obj = _json.load(f)
+                        if str(obj.get("session_date", "")) == str(target_date):
+                            val = float(obj.get("current_wdo") or 0.0)
+            except Exception:
+                val = 0.0
+
+        if val > 0.0:
+            val = round(val, 2)
+            self._prev_close_cache[cache_key] = val
+            return val
+        return 0.0
 
     @staticmethod
     def _best_liquid_contract(pattern: str, prefix: str):
@@ -1526,7 +1650,7 @@ class ProfitMt5FlowEngine:
             if size == 0:
                 if today_suffix in fname:
                     self._profit_warnings.append(
-                        f"Arquivo {fname} criado pelo Profit hoje está com 0 bytes (altere o ativo exportado no Profit para {self.win_state.active_contract or 'WINZ26'} / {self.wdo_state.active_contract or 'WDOX26'})."
+                        f"Arquivo {fname} criado pelo Profit hoje está com 0 bytes (altere o ativo exportado no Profit para {self.win_state.active_contract or 'WING27'} / {self.wdo_state.active_contract or 'WDOF27'})."
                     )
                 continue
 
@@ -1890,7 +2014,7 @@ class ProfitMt5FlowEngine:
                 cur_dt = start_of_day
                 chunks = []
                 for _ in range(4):
-                    batch = mt5.copy_ticks_from(sym, cur_dt, 1000000, mt5.COPY_TICKS_ALL)
+                    batch = mt5.copy_ticks_from(sym, cur_dt, 1000000, mt5.COPY_TICKS_TRADE)
                     if batch is None or len(batch) == 0:
                         break
                     chunks.append(batch)
@@ -1902,7 +2026,7 @@ class ProfitMt5FlowEngine:
                 ticks = np.concatenate(chunks) if chunks else None
             else:
                 from_dt = datetime.fromtimestamp(last_msc / 1000.0, tz=timezone.utc)
-                ticks = mt5.copy_ticks_from(sym, from_dt, 100000, mt5.COPY_TICKS_ALL)
+                ticks = mt5.copy_ticks_from(sym, from_dt, 100000, mt5.COPY_TICKS_TRADE)
 
             if ticks is None or len(ticks) == 0:
                 continue
@@ -1961,6 +2085,8 @@ class ProfitMt5FlowEngine:
                         vp_cur = a_p.get("volume_profile")
                         if not isinstance(vp_cur, dict) or not vp_cur.get("bins"):
                             a_p["volume_profile"] = build_volume_profile_from_m5_bars(a_p.get("m5_cvd_series", []), sym_k)
+                        if not a_p.get("prev_close"):
+                            a_p["prev_close"] = self._resolve_prev_close(sym_k, target_date, a_p.get("active_contract", ""))
                 try:
                     from core.gex_live_dealer_engine import gex_dealer_engine_singleton
                     p4 = gex_dealer_engine_singleton.build_portfolio_4_sistematicas_payload(cached_snap)
@@ -2029,7 +2155,12 @@ class ProfitMt5FlowEngine:
                 pass
 
         if not win_payload or not wdo_payload:
-            from core.mt5_client import mt5_lock, connect_mt5
+            from core.mt5_client import (
+                mt5_lock,
+                connect_mt5,
+                is_mt5_symbol_expired,
+                is_continuous_pointing_to_expired,
+            )
             with mt5_lock:
                 connect_mt5()
                 self._detect_mt5_contracts()
@@ -2038,31 +2169,53 @@ class ProfitMt5FlowEngine:
             wdo_st = SymbolMicrostructureState("WDO", 20, 5, 0.5, 2.5)
             win_st.reset_session(target_date)
             wdo_st.reset_session(target_date)
-            win_st.active_contract = self.win_state.active_contract or "WINZ26"
-            wdo_st.active_contract = self.wdo_state.active_contract or "WDOZ26"
-
             try:
                 dt_base = datetime.strptime(target_date, "%Y-%m-%d").replace(tzinfo=timezone.utc)
             except ValueError:
                 dt_base = datetime.now(timezone.utc)
+
+            curr_win = self.win_state.active_contract or "WING27"
+            curr_wdo = self.wdo_state.active_contract or "WDOF27"
+            hist_win = curr_win
+            hist_wdo = curr_wdo
+            try:
+                from gex.engine.mt5_prices import get_b3_expected_win_contract, get_b3_expected_wdo_contract
+                hist_win = get_b3_expected_win_contract(dt_base.date())[0] or hist_win
+                hist_wdo = get_b3_expected_wdo_contract(dt_base.date())[0] or hist_wdo
+            except Exception:
+                pass
+            win_st.active_contract = hist_win
+            wdo_st.active_contract = hist_wdo
 
             dt_start = dt_base.replace(hour=9, minute=0, second=0, microsecond=0)
             dt_end = dt_base.replace(hour=18, minute=35, second=0, microsecond=0)
             end_epoch = int(dt_end.timestamp())
             nine_thirty_epoch = int(dt_base.replace(hour=9, minute=30, second=0, microsecond=0).timestamp())
 
-            for asset_key, st, cont_sym in [("WIN", win_st, "WIN$N"), ("WDO", wdo_st, "WDO$N")]:
-                # Para datas anteriores à rolagem atual, prioriza a série contínua sem ajuste (WIN$N / WDO$N)
-                cand_syms = [cont_sym, st.active_contract] if target_date < "2026-10-15" else [st.active_contract, cont_sym]
+            for asset_key, st, cont_sym, curr_sym in [
+                ("WIN", win_st, "WIN$N", curr_win),
+                ("WDO", wdo_st, "WDO$N", curr_wdo),
+            ]:
                 ticks_ingested = 0
                 best_ticks = None
                 best_sym = cont_sym
+                ind_ok = False
+                cont_ok = False
 
                 with mt5_lock:
                     if mt5.terminal_info() is not None:
+                        ind_ok = bool(st.active_contract) and not is_mt5_symbol_expired(st.active_contract)
+                        cont_ok = not is_continuous_pointing_to_expired(cont_sym)
+                        raw_order = (
+                            [st.active_contract, cont_sym]
+                            if st.active_contract == curr_sym
+                            else [cont_sym, st.active_contract]
+                        )
+                        cand_syms = [
+                            s for s in raw_order
+                            if (s == st.active_contract and ind_ok) or (s == cont_sym and cont_ok)
+                        ]
                         for c_sym in cand_syms:
-                            if not c_sym:
-                                continue
                             mt5.symbol_select(c_sym, True)
                             t_range = mt5.copy_ticks_range(c_sym, dt_start, dt_end, mt5.COPY_TICKS_ALL)
                             if t_range is not None and len(t_range) > 2000:
@@ -2115,12 +2268,13 @@ class ProfitMt5FlowEngine:
                 # Fallback 1: se MT5 não tiver ticks completos para aquele dia (< 60 barras M5), reconstrói via barras M1/M5 do MT5
                 if len(st.m5_bars) < 60:
                     st.reset_session(target_date)
+                    fallback_sym = cont_sym if cont_ok else (st.active_contract if ind_ok else None)
                     with mt5_lock:
-                        if mt5.terminal_info() is not None:
-                            mt5.symbol_select(cont_sym, True)
-                            rates = mt5.copy_rates_range(cont_sym, mt5.TIMEFRAME_M1, dt_start, dt_end)
+                        if fallback_sym and mt5.terminal_info() is not None:
+                            mt5.symbol_select(fallback_sym, True)
+                            rates = mt5.copy_rates_range(fallback_sym, mt5.TIMEFRAME_M1, dt_start, dt_end)
                             if rates is None or len(rates) == 0:
-                                rates = mt5.copy_rates_range(cont_sym, mt5.TIMEFRAME_M5, dt_start, dt_end)
+                                rates = mt5.copy_rates_range(fallback_sym, mt5.TIMEFRAME_M5, dt_start, dt_end)
                             if rates is not None and len(rates) > 0:
                                 r_times = []
                                 r_prices = []
@@ -2150,7 +2304,7 @@ class ProfitMt5FlowEngine:
                                     np.array(r_sides, dtype=np.int8),
                                 )
                                 ticks_ingested = len(r_times)
-                                st.source = f"HISTÓRICO MT5 M1/M5 ({target_date} · {cont_sym})"
+                                st.source = f"HISTÓRICO MT5 M1/M5 ({target_date} · {fallback_sym})"
 
                 # Fallback 2: CSV do Profit na pasta RTD/
                 if ticks_ingested == 0 and os.path.exists(RTD_DIR):
@@ -2194,6 +2348,7 @@ class ProfitMt5FlowEngine:
                 vp_cur = p_obj.get("volume_profile")
                 if not isinstance(vp_cur, dict) or not vp_cur.get("bins"):
                     p_obj["volume_profile"] = build_volume_profile_from_m5_bars(p_obj.get("m5_cvd_series", []), sym_k)
+                p_obj["prev_close"] = self._resolve_prev_close(sym_k, target_date, p_obj.get("active_contract", ""))
 
         try:
             from core.gex_live_dealer_engine import gex_dealer_engine_singleton
@@ -2208,6 +2363,7 @@ class ProfitMt5FlowEngine:
         snap = {
             "ok": True,
             "is_historical": True,
+            "is_pre_market": False,
             "selected_date": target_date,
             "available_dates": list_available_gex_dates(260),
             "timestamp": int(time.time()),
@@ -2245,13 +2401,13 @@ class ProfitMt5FlowEngine:
                 return cand_snap
         return first_snap
 
-    def update(self, force: bool = False, date_str: str = None) -> dict:
+    def update(self, force: bool = False, date_str: str = None, include_options_radar: bool = False) -> dict:
         today_str = datetime.now().strftime("%Y-%m-%d")
         if isinstance(date_str, str) and date_str.strip() and date_str.strip() != today_str:
             return self.get_historical_session(date_str.strip())
 
         now_ts = time.time()
-        ttl = 5.0 if (hasattr(self, "_cached_payload") and self._cached_payload and self._cached_payload.get("is_historical")) else 1.5
+        ttl = 5.0 if (hasattr(self, "_cached_payload") and self._cached_payload and self._cached_payload.get("is_historical")) else 3.0
         if not force and hasattr(self, "_cached_payload") and self._cached_payload and (now_ts - self._last_update_ts < ttl):
             return self._cached_payload
 
@@ -2261,6 +2417,8 @@ class ProfitMt5FlowEngine:
             self._file_offsets.clear()
             self._last_tick_msc = {"WIN": 0, "WDO": 0}
             self._profit_active_today = {"WIN": False, "WDO": False}
+            self._portfolio_cache = None
+            self._portfolio_cache_ts = 0.0
 
         self.win_state.reload_walls_if_needed()
         self.wdo_state.reload_walls_if_needed()
@@ -2275,38 +2433,135 @@ class ProfitMt5FlowEngine:
         win_payload = self.win_state.get_summary_payload()
         wdo_payload = self.wdo_state.get_summary_payload()
 
-        # Antes da abertura das 09h00 (sem barras M5 no dia atual), exibe automaticamente o último pregão fechado
+        # Antes da abertura das 09h00 (sem barras M5 no dia atual):
+        # entre 08:30 e 09:14 BRT com Walls do dia gravadas, entra em Modo Pré-Mercado (warm-up D-1 + níveis de hoje).
+        # Se um ativo já abriu e o outro ainda está em leilão de abertura sem barras M5, mantém apenas o ativo sem barras em Pré-Mercado.
         avail = list_available_gex_dates(260)
         prev_dates = [d for d in avail if d < today_str]
-        if not win_payload.get("m5_cvd_series") and not wdo_payload.get("m5_cvd_series"):
-            if prev_dates:
+
+        def _build_prev_day_warmup(
+            prev_s: list,
+            count: int = 18,
+            target_ref_px: float = 0.0,
+            prev_contract: str = "",
+            cur_contract: str = "",
+        ) -> list:
+            if not prev_s:
+                return []
+            tail = prev_s[-count:]
+            last_prev_inst = float(tail[-1].get("cvd_inst", 0.0))
+            last_prev_cvd = float(tail[-1].get("cvd", 0.0))
+            px_shift = 0.0
+            if prev_contract and cur_contract and prev_contract != cur_contract and target_ref_px > 0.0:
+                last_cl = float(tail[-1].get("close") or 0.0)
+                if last_cl > 0.0 and abs(target_ref_px - last_cl) / target_ref_px >= 0.004:
+                    px_shift = round(target_ref_px - last_cl, 2)
+            warmup_bars = []
+            for b in tail:
+                bc = dict(b)
+                bc["is_prev_day"] = True
+                bc["cvd_inst"] = round(float(b.get("cvd_inst", 0.0)) - last_prev_inst, 0)
+                bc["cvd"] = round(float(b.get("cvd", 0.0)) - last_prev_cvd, 0)
+                if px_shift != 0.0:
+                    for px_k in ("open", "high", "low", "close"):
+                        if bc.get(px_k) is not None and float(bc[px_k]) > 0.0:
+                            bc[px_k] = round(float(bc[px_k]) + px_shift, 2)
+                warmup_bars.append(bc)
+            return warmup_bars
+
+        def _rebuild_single_asset_pre_market(sym_k: str, st_obj: SymbolMicrostructureState, prev_snap: dict) -> dict:
+            prev_asset = prev_snap.get(sym_k, {}) if isinstance(prev_snap, dict) else {}
+            prev_contract = str(prev_asset.get("active_contract", "") or "")
+            contract = st_obj.active_contract or prev_contract
+            prev_close = self._resolve_prev_close(sym_k, today_str, contract)
+            if prev_close <= 0.0 and prev_asset:
+                prev_s_fb = prev_asset.get("m5_cvd_series", [])
+                if prev_s_fb:
+                    prev_close = float(prev_s_fb[-1].get("close") or prev_s_fb[-1].get("open") or 0.0)
+                else:
+                    prev_close = float(prev_asset.get("last_price") or 0.0)
+            p_obj = st_obj.get_summary_payload(ref_price=prev_close)
+            if contract and not p_obj.get("active_contract"):
+                p_obj["active_contract"] = contract
+            p_obj["prev_close"] = round(prev_close, 2) if prev_close > 0.0 else 0.0
+            p_obj["is_pre_market"] = True
+            p_obj["volume_profile"] = None
+            prev_s = prev_asset.get("m5_cvd_series", []) if prev_asset else []
+            if prev_s:
+                p_obj["m5_cvd_series"] = _build_prev_day_warmup(
+                    prev_s,
+                    count=18,
+                    target_ref_px=prev_close,
+                    prev_contract=prev_contract,
+                    cur_contract=contract,
+                )
+            return p_obj
+
+        win_empty = not win_payload.get("m5_cvd_series")
+        wdo_empty = not wdo_payload.get("m5_cvd_series")
+        win_is_pre = False
+        wdo_is_pre = False
+        prev_snap_cache = None
+
+        if win_empty and wdo_empty:
+            if _is_pre_market_window() and _has_walls_for_date(today_str):
+                prev_snap_cache = self._get_latest_non_empty_prev_session(prev_dates) if prev_dates else None
+                if not self.win_state.active_contract or not self.wdo_state.active_contract:
+                    self._detect_mt5_contracts()
+                win_payload = _rebuild_single_asset_pre_market("WIN", self.win_state, prev_snap_cache)
+                wdo_payload = _rebuild_single_asset_pre_market("WDO", self.wdo_state, prev_snap_cache)
+                win_is_pre = True
+                wdo_is_pre = True
+            elif prev_dates:
                 fallback_snap = self._get_latest_non_empty_prev_session(prev_dates)
                 if fallback_snap:
                     self._cached_payload = fallback_snap
                     self._last_update_ts = time.time()
                     return fallback_snap
+        elif win_empty != wdo_empty:
+            prev_snap_cache = self._get_latest_non_empty_prev_session(prev_dates) if prev_dates else None
+            if not self.win_state.active_contract or not self.wdo_state.active_contract:
+                self._detect_mt5_contracts()
+            if win_empty:
+                win_payload = _rebuild_single_asset_pre_market("WIN", self.win_state, prev_snap_cache)
+                win_is_pre = True
+            if wdo_empty:
+                wdo_payload = _rebuild_single_asset_pre_market("WDO", self.wdo_state, prev_snap_cache)
+                wdo_is_pre = True
+
+        is_pre_market = bool(win_is_pre and wdo_is_pre)
 
         # No início da manhã (< 28 barras M5), anexa as últimas 18 barras da tarde anterior como warm-up visual/EMA
         # (com cvd_inst alinhado em zero no fechamento de ontem para transição contínua às 09h00)
-        if prev_dates and (len(win_payload.get("m5_cvd_series", [])) < 28 or len(wdo_payload.get("m5_cvd_series", [])) < 28):
+        if prev_dates and (
+            (not win_is_pre and 0 < len(win_payload.get("m5_cvd_series", [])) < 28)
+            or (not wdo_is_pre and 0 < len(wdo_payload.get("m5_cvd_series", [])) < 28)
+        ):
             try:
-                prev_snap = self._get_latest_non_empty_prev_session(prev_dates)
-                if prev_snap:
-                    for sym_k, cur_p in [("WIN", win_payload), ("WDO", wdo_payload)]:
+                if prev_snap_cache is None:
+                    prev_snap_cache = self._get_latest_non_empty_prev_session(prev_dates)
+                if prev_snap_cache:
+                    for sym_k, cur_p, cur_is_pre in (
+                        ("WIN", win_payload, win_is_pre),
+                        ("WDO", wdo_payload, wdo_is_pre),
+                    ):
+                        if cur_is_pre:
+                            continue
                         cur_s = cur_p.get("m5_cvd_series", [])
                         if 0 < len(cur_s) < 28:
-                            prev_s = prev_snap.get(sym_k, {}).get("m5_cvd_series", [])
+                            prev_asset = prev_snap_cache.get(sym_k, {})
+                            prev_s = prev_asset.get("m5_cvd_series", [])
                             if prev_s:
-                                tail = prev_s[-18:]
-                                last_prev_inst = float(tail[-1].get("cvd_inst", 0.0))
-                                last_prev_cvd = float(tail[-1].get("cvd", 0.0))
-                                warmup_bars = []
-                                for b in tail:
-                                    bc = dict(b)
-                                    bc["is_prev_day"] = True
-                                    bc["cvd_inst"] = round(float(b.get("cvd_inst", 0.0)) - last_prev_inst, 0)
-                                    bc["cvd"] = round(float(b.get("cvd", 0.0)) - last_prev_cvd, 0)
-                                    warmup_bars.append(bc)
+                                prev_contract = str(prev_asset.get("active_contract", "") or "")
+                                cur_contract = str(cur_p.get("active_contract", "") or "")
+                                ref_px = self._resolve_prev_close(sym_k, today_str, cur_contract)
+                                warmup_bars = _build_prev_day_warmup(
+                                    prev_s,
+                                    count=18,
+                                    target_ref_px=ref_px,
+                                    prev_contract=prev_contract,
+                                    cur_contract=cur_contract,
+                                )
                                 cur_p["m5_cvd_series"] = warmup_bars + cur_s
             except Exception:
                 pass
@@ -2325,16 +2580,29 @@ class ProfitMt5FlowEngine:
         # 4. Etapa 3 (Caminho B): Radar Ao Vivo da Cadeia de Opções (BOVA11 / IBOV)
         try:
             from core.options_live_radar_engine import options_radar_singleton
-            with mt5_lock:
-                caminho_b_payload = options_radar_singleton.update(win_price=win_payload.get("last_price", 0.0))
+            if include_options_radar:
+                with mt5_lock:
+                    caminho_b_payload = options_radar_singleton.update(win_price=win_payload.get("last_price", 0.0))
+            elif options_radar_singleton._cached_payload is not None:
+                caminho_b_payload = options_radar_singleton._cached_payload
+            else:
+                caminho_b_payload = {"ok": False, "deferred": True}
             win_payload["caminho_b"] = caminho_b_payload
         except Exception as e:
             caminho_b_payload = {"ok": False, "error": str(e)}
             win_payload["caminho_b"] = caminho_b_payload
 
+        asset_pre_flags = {"WIN": win_is_pre, "WDO": wdo_is_pre}
+        for sym_k, p_obj in (("WIN", win_payload), ("WDO", wdo_payload)):
+            if isinstance(p_obj, dict):
+                if not p_obj.get("prev_close"):
+                    p_obj["prev_close"] = self._resolve_prev_close(sym_k, today_str, p_obj.get("active_contract", ""))
+                p_obj["is_pre_market"] = asset_pre_flags[sym_k]
+
         self._cached_payload = {
             "ok": True,
             "is_historical": False,
+            "is_pre_market": is_pre_market,
             "selected_date": today_str,
             "available_dates": list_available_gex_dates(260),
             "timestamp": int(self._last_update_ts),
@@ -2345,8 +2613,13 @@ class ProfitMt5FlowEngine:
             "caminho_b": caminho_b_payload,
         }
         try:
-            from core.gex_live_dealer_engine import gex_dealer_engine_singleton
-            self._cached_payload["portfolio_4_sistematicas"] = gex_dealer_engine_singleton.build_portfolio_4_sistematicas_payload(self._cached_payload)
+            now_p4 = time.time()
+            if self._portfolio_cache is None or (now_p4 - self._portfolio_cache_ts) >= 30.0:
+                from core.gex_live_dealer_engine import gex_dealer_engine_singleton
+                self._portfolio_cache = gex_dealer_engine_singleton.build_portfolio_4_sistematicas_payload(self._cached_payload)
+                self._portfolio_cache_ts = now_p4
+            if self._portfolio_cache is not None:
+                self._cached_payload["portfolio_4_sistematicas"] = self._portfolio_cache
         except Exception:
             pass
         return self._cached_payload

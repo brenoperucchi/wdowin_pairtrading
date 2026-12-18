@@ -1,0 +1,1181 @@
+{
+  "generated_at": "2026-12-14T13:21:07.258517",
+  "day_counts": {
+    "WIN": {
+      "FULL": 230,
+      "IS": 122,
+      "OOS": 108,
+      "NOV_DEC": 22,
+      "GAP_NORMAL": 197,
+      "GAP_BIG": 33
+    },
+    "WDO": {
+      "FULL": 227,
+      "IS": 122,
+      "OOS": 105,
+      "NOV_DEC": 19,
+      "GAP_NORMAL": 203,
+      "GAP_BIG": 24
+    }
+  },
+  "agreement_stats": {
+    "WIN": {
+      "sessions": 230,
+      "missing_prev_close_days": 0,
+      "big_gap_threshold_pct": 0.8,
+      "big_gap_days": 33,
+      "normal_gap_days": 197,
+      "max_abs_gap_pct": 15.11,
+      "same_w1_top_gex_days": 131,
+      "same_w1_top_gex_pct": 57.0,
+      "same_v3_zones_days": 159,
+      "same_v3_zones_pct": 69.1
+    },
+    "WDO": {
+      "sessions": 227,
+      "missing_prev_close_days": 0,
+      "big_gap_threshold_pct": 0.6,
+      "big_gap_days": 24,
+      "normal_gap_days": 203,
+      "max_abs_gap_pct": 8.82,
+      "same_w1_top_gex_days": 146,
+      "same_w1_top_gex_pct": 64.3,
+      "same_v3_zones_days": 147,
+      "same_v3_zones_pct": 64.8
+    }
+  },
+  "roll_anomalies": [
+    {
+      "asset": "WIN",
+      "date": "2026-10-26",
+      "prev_date": "2026-10-23",
+      "prev_close": 208750.0,
+      "open_0900": 177215.0,
+      "median_wall": 180009.45
+    }
+  ],
+  "standalone_bt": {
+    "OPEN_0900": {
+      "WIN": {
+        "V1_W23_ADAPT": {
+          "FULL": {
+            "days": 230,
+            "trades": 117,
+            "win_rate_pct": 67.5,
+            "pf": 1.88,
+            "exp_brl": 22.66,
+            "total_pnl_brl": 2651.1,
+            "max_dd_brl": 381.6,
+            "sharpe_daily": 3.45,
+            "pnl_dd": 6.95
+          },
+          "IS_H1": {
+            "days": 122,
+            "trades": 66,
+            "win_rate_pct": 66.7,
+            "pf": 1.82,
+            "exp_brl": 21.54,
+            "total_pnl_brl": 1421.5,
+            "max_dd_brl": 371.0,
+            "sharpe_daily": 3.37,
+            "pnl_dd": 3.83
+          },
+          "OOS_H2": {
+            "days": 108,
+            "trades": 51,
+            "win_rate_pct": 68.6,
+            "pf": 1.97,
+            "exp_brl": 24.11,
+            "total_pnl_brl": 1229.5,
+            "max_dd_brl": 375.4,
+            "sharpe_daily": 3.53,
+            "pnl_dd": 3.27
+          },
+          "NOV_DEC": {
+            "days": 22,
+            "trades": 10,
+            "win_rate_pct": 40.0,
+            "pf": 0.45,
+            "exp_brl": -29.44,
+            "total_pnl_brl": -294.4,
+            "max_dd_brl": 375.4,
+            "sharpe_daily": -3.91,
+            "pnl_dd": -0.78
+          },
+          "GAP_NORMAL": {
+            "days": 197,
+            "trades": 97,
+            "win_rate_pct": 68.0,
+            "pf": 1.96,
+            "exp_brl": 23.72,
+            "total_pnl_brl": 2301.0,
+            "max_dd_brl": 366.4,
+            "sharpe_daily": 3.62,
+            "pnl_dd": 6.28
+          },
+          "GAP_BIG": {
+            "days": 33,
+            "trades": 20,
+            "win_rate_pct": 65.0,
+            "pf": 1.58,
+            "exp_brl": 17.5,
+            "total_pnl_brl": 350.0,
+            "max_dd_brl": 108.0,
+            "sharpe_daily": 2.63,
+            "pnl_dd": 3.24
+          }
+        },
+        "V2_W23_TOP_GEX": {
+          "FULL": {
+            "days": 230,
+            "trades": 177,
+            "win_rate_pct": 63.3,
+            "pf": 1.59,
+            "exp_brl": 16.5,
+            "total_pnl_brl": 2920.4,
+            "max_dd_brl": 539.4,
+            "sharpe_daily": 3.17,
+            "pnl_dd": 5.41
+          },
+          "IS_H1": {
+            "days": 122,
+            "trades": 94,
+            "win_rate_pct": 62.8,
+            "pf": 1.61,
+            "exp_brl": 16.98,
+            "total_pnl_brl": 1596.5,
+            "max_dd_brl": 371.0,
+            "sharpe_daily": 3.28,
+            "pnl_dd": 4.3
+          },
+          "OOS_H2": {
+            "days": 108,
+            "trades": 83,
+            "win_rate_pct": 63.9,
+            "pf": 1.56,
+            "exp_brl": 15.95,
+            "total_pnl_brl": 1324.0,
+            "max_dd_brl": 539.4,
+            "sharpe_daily": 3.04,
+            "pnl_dd": 2.45
+          },
+          "NOV_DEC": {
+            "days": 22,
+            "trades": 14,
+            "win_rate_pct": 42.9,
+            "pf": 0.57,
+            "exp_brl": -21.46,
+            "total_pnl_brl": -300.4,
+            "max_dd_brl": 539.4,
+            "sharpe_daily": -2.95,
+            "pnl_dd": -0.56
+          },
+          "GAP_NORMAL": {
+            "days": 197,
+            "trades": 149,
+            "win_rate_pct": 64.4,
+            "pf": 1.7,
+            "exp_brl": 18.51,
+            "total_pnl_brl": 2757.4,
+            "max_dd_brl": 451.4,
+            "sharpe_daily": 3.66,
+            "pnl_dd": 6.11
+          },
+          "GAP_BIG": {
+            "days": 33,
+            "trades": 28,
+            "win_rate_pct": 57.1,
+            "pf": 1.16,
+            "exp_brl": 5.82,
+            "total_pnl_brl": 163.0,
+            "max_dd_brl": 269.0,
+            "sharpe_daily": 0.99,
+            "pnl_dd": 0.61
+          }
+        },
+        "V3_FULL_ADAPT": {
+          "FULL": {
+            "days": 230,
+            "trades": 175,
+            "win_rate_pct": 62.3,
+            "pf": 1.52,
+            "exp_brl": 15.16,
+            "total_pnl_brl": 2652.5,
+            "max_dd_brl": 371.0,
+            "sharpe_daily": 2.88,
+            "pnl_dd": 7.15
+          },
+          "IS_H1": {
+            "days": 122,
+            "trades": 92,
+            "win_rate_pct": 60.9,
+            "pf": 1.48,
+            "exp_brl": 14.35,
+            "total_pnl_brl": 1320.5,
+            "max_dd_brl": 371.0,
+            "sharpe_daily": 2.71,
+            "pnl_dd": 3.56
+          },
+          "OOS_H2": {
+            "days": 108,
+            "trades": 83,
+            "win_rate_pct": 63.9,
+            "pf": 1.57,
+            "exp_brl": 16.05,
+            "total_pnl_brl": 1332.0,
+            "max_dd_brl": 357.4,
+            "sharpe_daily": 3.05,
+            "pnl_dd": 3.73
+          },
+          "NOV_DEC": {
+            "days": 22,
+            "trades": 14,
+            "win_rate_pct": 50.0,
+            "pf": 0.8,
+            "exp_brl": -8.46,
+            "total_pnl_brl": -118.4,
+            "max_dd_brl": 357.4,
+            "sharpe_daily": -1.14,
+            "pnl_dd": -0.33
+          },
+          "GAP_NORMAL": {
+            "days": 197,
+            "trades": 148,
+            "win_rate_pct": 63.5,
+            "pf": 1.62,
+            "exp_brl": 16.86,
+            "total_pnl_brl": 2495.4,
+            "max_dd_brl": 377.7,
+            "sharpe_daily": 3.31,
+            "pnl_dd": 6.61
+          },
+          "GAP_BIG": {
+            "days": 33,
+            "trades": 27,
+            "win_rate_pct": 55.6,
+            "pf": 1.15,
+            "exp_brl": 5.82,
+            "total_pnl_brl": 157.1,
+            "max_dd_brl": 269.0,
+            "sharpe_daily": 0.96,
+            "pnl_dd": 0.58
+          }
+        }
+      },
+      "WDO": {
+        "V1_W23_ADAPT": {
+          "FULL": {
+            "days": 227,
+            "trades": 102,
+            "win_rate_pct": 59.8,
+            "pf": 1.42,
+            "exp_brl": 15.98,
+            "total_pnl_brl": 1630.0,
+            "max_dd_brl": 525.0,
+            "sharpe_daily": 1.81,
+            "pnl_dd": 3.1
+          },
+          "IS_H1": {
+            "days": 122,
+            "trades": 61,
+            "win_rate_pct": 60.7,
+            "pf": 1.61,
+            "exp_brl": 20.57,
+            "total_pnl_brl": 1255.0,
+            "max_dd_brl": 350.0,
+            "sharpe_daily": 2.46,
+            "pnl_dd": 3.59
+          },
+          "OOS_H2": {
+            "days": 105,
+            "trades": 41,
+            "win_rate_pct": 58.5,
+            "pf": 1.2,
+            "exp_brl": 9.15,
+            "total_pnl_brl": 375.0,
+            "max_dd_brl": 525.0,
+            "sharpe_daily": 0.96,
+            "pnl_dd": 0.71
+          },
+          "NOV_DEC": {
+            "days": 19,
+            "trades": 17,
+            "win_rate_pct": 58.8,
+            "pf": 1.16,
+            "exp_brl": 8.24,
+            "total_pnl_brl": 140.0,
+            "max_dd_brl": 525.0,
+            "sharpe_daily": 1.11,
+            "pnl_dd": 0.27
+          },
+          "GAP_NORMAL": {
+            "days": 203,
+            "trades": 84,
+            "win_rate_pct": 59.5,
+            "pf": 1.46,
+            "exp_brl": 16.79,
+            "total_pnl_brl": 1410.0,
+            "max_dd_brl": 540.0,
+            "sharpe_daily": 1.89,
+            "pnl_dd": 2.61
+          },
+          "GAP_BIG": {
+            "days": 24,
+            "trades": 18,
+            "win_rate_pct": 61.1,
+            "pf": 1.27,
+            "exp_brl": 12.22,
+            "total_pnl_brl": 220.0,
+            "max_dd_brl": 390.0,
+            "sharpe_daily": 1.53,
+            "pnl_dd": 0.56
+          }
+        },
+        "V2_W23_TOP_GEX": {
+          "FULL": {
+            "days": 227,
+            "trades": 183,
+            "win_rate_pct": 55.2,
+            "pf": 1.18,
+            "exp_brl": 7.7,
+            "total_pnl_brl": 1410.0,
+            "max_dd_brl": 680.0,
+            "sharpe_daily": 1.18,
+            "pnl_dd": 2.07
+          },
+          "IS_H1": {
+            "days": 122,
+            "trades": 96,
+            "win_rate_pct": 50.0,
+            "pf": 0.99,
+            "exp_brl": -0.57,
+            "total_pnl_brl": -55.0,
+            "max_dd_brl": 680.0,
+            "sharpe_daily": -0.08,
+            "pnl_dd": -0.08
+          },
+          "OOS_H2": {
+            "days": 105,
+            "trades": 87,
+            "win_rate_pct": 60.9,
+            "pf": 1.45,
+            "exp_brl": 16.84,
+            "total_pnl_brl": 1465.0,
+            "max_dd_brl": 640.0,
+            "sharpe_daily": 2.68,
+            "pnl_dd": 2.29
+          },
+          "NOV_DEC": {
+            "days": 19,
+            "trades": 21,
+            "win_rate_pct": 61.9,
+            "pf": 1.32,
+            "exp_brl": 15.0,
+            "total_pnl_brl": 315.0,
+            "max_dd_brl": 640.0,
+            "sharpe_daily": 2.28,
+            "pnl_dd": 0.49
+          },
+          "GAP_NORMAL": {
+            "days": 203,
+            "trades": 158,
+            "win_rate_pct": 54.4,
+            "pf": 1.18,
+            "exp_brl": 7.25,
+            "total_pnl_brl": 1145.0,
+            "max_dd_brl": 855.0,
+            "sharpe_daily": 1.12,
+            "pnl_dd": 1.34
+          },
+          "GAP_BIG": {
+            "days": 24,
+            "trades": 25,
+            "win_rate_pct": 60.0,
+            "pf": 1.23,
+            "exp_brl": 10.6,
+            "total_pnl_brl": 265.0,
+            "max_dd_brl": 515.0,
+            "sharpe_daily": 1.54,
+            "pnl_dd": 0.51
+          }
+        },
+        "V3_FULL_ADAPT": {
+          "FULL": {
+            "days": 227,
+            "trades": 182,
+            "win_rate_pct": 55.5,
+            "pf": 1.21,
+            "exp_brl": 8.65,
+            "total_pnl_brl": 1575.0,
+            "max_dd_brl": 680.0,
+            "sharpe_daily": 1.34,
+            "pnl_dd": 2.32
+          },
+          "IS_H1": {
+            "days": 122,
+            "trades": 95,
+            "win_rate_pct": 49.5,
+            "pf": 0.96,
+            "exp_brl": -1.68,
+            "total_pnl_brl": -160.0,
+            "max_dd_brl": 680.0,
+            "sharpe_daily": -0.25,
+            "pnl_dd": -0.24
+          },
+          "OOS_H2": {
+            "days": 105,
+            "trades": 87,
+            "win_rate_pct": 62.1,
+            "pf": 1.56,
+            "exp_brl": 19.94,
+            "total_pnl_brl": 1735.0,
+            "max_dd_brl": 495.0,
+            "sharpe_daily": 3.34,
+            "pnl_dd": 3.51
+          },
+          "NOV_DEC": {
+            "days": 19,
+            "trades": 21,
+            "win_rate_pct": 66.7,
+            "pf": 1.7,
+            "exp_brl": 27.86,
+            "total_pnl_brl": 585.0,
+            "max_dd_brl": 390.0,
+            "sharpe_daily": 5.13,
+            "pnl_dd": 1.5
+          },
+          "GAP_NORMAL": {
+            "days": 203,
+            "trades": 157,
+            "win_rate_pct": 53.5,
+            "pf": 1.12,
+            "exp_brl": 5.16,
+            "total_pnl_brl": 810.0,
+            "max_dd_brl": 910.0,
+            "sharpe_daily": 0.79,
+            "pnl_dd": 0.89
+          },
+          "GAP_BIG": {
+            "days": 24,
+            "trades": 25,
+            "win_rate_pct": 68.0,
+            "pf": 1.85,
+            "exp_brl": 30.6,
+            "total_pnl_brl": 765.0,
+            "max_dd_brl": 210.0,
+            "sharpe_daily": 5.34,
+            "pnl_dd": 3.64
+          }
+        }
+      }
+    },
+    "PREV_CLOSE": {
+      "WIN": {
+        "V1_W23_ADAPT": {
+          "FULL": {
+            "days": 230,
+            "trades": 117,
+            "win_rate_pct": 67.5,
+            "pf": 1.88,
+            "exp_brl": 22.66,
+            "total_pnl_brl": 2651.1,
+            "max_dd_brl": 381.6,
+            "sharpe_daily": 3.45,
+            "pnl_dd": 6.95
+          },
+          "IS_H1": {
+            "days": 122,
+            "trades": 66,
+            "win_rate_pct": 66.7,
+            "pf": 1.82,
+            "exp_brl": 21.54,
+            "total_pnl_brl": 1421.5,
+            "max_dd_brl": 371.0,
+            "sharpe_daily": 3.37,
+            "pnl_dd": 3.83
+          },
+          "OOS_H2": {
+            "days": 108,
+            "trades": 51,
+            "win_rate_pct": 68.6,
+            "pf": 1.97,
+            "exp_brl": 24.11,
+            "total_pnl_brl": 1229.5,
+            "max_dd_brl": 375.4,
+            "sharpe_daily": 3.53,
+            "pnl_dd": 3.27
+          },
+          "NOV_DEC": {
+            "days": 22,
+            "trades": 10,
+            "win_rate_pct": 40.0,
+            "pf": 0.45,
+            "exp_brl": -29.44,
+            "total_pnl_brl": -294.4,
+            "max_dd_brl": 375.4,
+            "sharpe_daily": -3.91,
+            "pnl_dd": -0.78
+          },
+          "GAP_NORMAL": {
+            "days": 197,
+            "trades": 97,
+            "win_rate_pct": 68.0,
+            "pf": 1.96,
+            "exp_brl": 23.72,
+            "total_pnl_brl": 2301.0,
+            "max_dd_brl": 366.4,
+            "sharpe_daily": 3.62,
+            "pnl_dd": 6.28
+          },
+          "GAP_BIG": {
+            "days": 33,
+            "trades": 20,
+            "win_rate_pct": 65.0,
+            "pf": 1.58,
+            "exp_brl": 17.5,
+            "total_pnl_brl": 350.0,
+            "max_dd_brl": 108.0,
+            "sharpe_daily": 2.63,
+            "pnl_dd": 3.24
+          }
+        },
+        "V2_W23_TOP_GEX": {
+          "FULL": {
+            "days": 230,
+            "trades": 171,
+            "win_rate_pct": 64.3,
+            "pf": 1.66,
+            "exp_brl": 17.98,
+            "total_pnl_brl": 3075.4,
+            "max_dd_brl": 371.4,
+            "sharpe_daily": 3.32,
+            "pnl_dd": 8.28
+          },
+          "IS_H1": {
+            "days": 122,
+            "trades": 97,
+            "win_rate_pct": 62.9,
+            "pf": 1.58,
+            "exp_brl": 16.47,
+            "total_pnl_brl": 1597.4,
+            "max_dd_brl": 371.0,
+            "sharpe_daily": 3.21,
+            "pnl_dd": 4.31
+          },
+          "OOS_H2": {
+            "days": 108,
+            "trades": 74,
+            "win_rate_pct": 66.2,
+            "pf": 1.77,
+            "exp_brl": 19.97,
+            "total_pnl_brl": 1478.0,
+            "max_dd_brl": 371.4,
+            "sharpe_daily": 3.43,
+            "pnl_dd": 3.98
+          },
+          "NOV_DEC": {
+            "days": 22,
+            "trades": 14,
+            "win_rate_pct": 50.0,
+            "pf": 0.78,
+            "exp_brl": -9.46,
+            "total_pnl_brl": -132.4,
+            "max_dd_brl": 371.4,
+            "sharpe_daily": -1.28,
+            "pnl_dd": -0.36
+          },
+          "GAP_NORMAL": {
+            "days": 197,
+            "trades": 145,
+            "win_rate_pct": 65.5,
+            "pf": 1.77,
+            "exp_brl": 19.95,
+            "total_pnl_brl": 2893.4,
+            "max_dd_brl": 377.7,
+            "sharpe_daily": 3.75,
+            "pnl_dd": 7.66
+          },
+          "GAP_BIG": {
+            "days": 33,
+            "trades": 26,
+            "win_rate_pct": 57.7,
+            "pf": 1.2,
+            "exp_brl": 7.0,
+            "total_pnl_brl": 182.0,
+            "max_dd_brl": 180.0,
+            "sharpe_daily": 1.18,
+            "pnl_dd": 1.01
+          }
+        },
+        "V3_FULL_ADAPT": {
+          "FULL": {
+            "days": 230,
+            "trades": 169,
+            "win_rate_pct": 64.5,
+            "pf": 1.69,
+            "exp_brl": 18.78,
+            "total_pnl_brl": 3174.5,
+            "max_dd_brl": 371.0,
+            "sharpe_daily": 3.44,
+            "pnl_dd": 8.56
+          },
+          "IS_H1": {
+            "days": 122,
+            "trades": 94,
+            "win_rate_pct": 62.8,
+            "pf": 1.6,
+            "exp_brl": 17.03,
+            "total_pnl_brl": 1600.5,
+            "max_dd_brl": 371.0,
+            "sharpe_daily": 3.21,
+            "pnl_dd": 4.31
+          },
+          "OOS_H2": {
+            "days": 108,
+            "trades": 75,
+            "win_rate_pct": 66.7,
+            "pf": 1.82,
+            "exp_brl": 20.99,
+            "total_pnl_brl": 1574.0,
+            "max_dd_brl": 269.0,
+            "sharpe_daily": 3.7,
+            "pnl_dd": 5.85
+          },
+          "NOV_DEC": {
+            "days": 22,
+            "trades": 15,
+            "win_rate_pct": 60.0,
+            "pf": 1.26,
+            "exp_brl": 9.17,
+            "total_pnl_brl": 137.6,
+            "max_dd_brl": 182.0,
+            "sharpe_daily": 1.38,
+            "pnl_dd": 0.76
+          },
+          "GAP_NORMAL": {
+            "days": 197,
+            "trades": 144,
+            "win_rate_pct": 66.0,
+            "pf": 1.82,
+            "exp_brl": 20.75,
+            "total_pnl_brl": 2988.4,
+            "max_dd_brl": 373.7,
+            "sharpe_daily": 3.9,
+            "pnl_dd": 8.0
+          },
+          "GAP_BIG": {
+            "days": 33,
+            "trades": 25,
+            "win_rate_pct": 56.0,
+            "pf": 1.2,
+            "exp_brl": 7.44,
+            "total_pnl_brl": 186.1,
+            "max_dd_brl": 180.0,
+            "sharpe_daily": 1.2,
+            "pnl_dd": 1.03
+          }
+        }
+      },
+      "WDO": {
+        "V1_W23_ADAPT": {
+          "FULL": {
+            "days": 227,
+            "trades": 102,
+            "win_rate_pct": 59.8,
+            "pf": 1.42,
+            "exp_brl": 15.98,
+            "total_pnl_brl": 1630.0,
+            "max_dd_brl": 525.0,
+            "sharpe_daily": 1.81,
+            "pnl_dd": 3.1
+          },
+          "IS_H1": {
+            "days": 122,
+            "trades": 61,
+            "win_rate_pct": 60.7,
+            "pf": 1.61,
+            "exp_brl": 20.57,
+            "total_pnl_brl": 1255.0,
+            "max_dd_brl": 350.0,
+            "sharpe_daily": 2.46,
+            "pnl_dd": 3.59
+          },
+          "OOS_H2": {
+            "days": 105,
+            "trades": 41,
+            "win_rate_pct": 58.5,
+            "pf": 1.2,
+            "exp_brl": 9.15,
+            "total_pnl_brl": 375.0,
+            "max_dd_brl": 525.0,
+            "sharpe_daily": 0.96,
+            "pnl_dd": 0.71
+          },
+          "NOV_DEC": {
+            "days": 19,
+            "trades": 17,
+            "win_rate_pct": 58.8,
+            "pf": 1.16,
+            "exp_brl": 8.24,
+            "total_pnl_brl": 140.0,
+            "max_dd_brl": 525.0,
+            "sharpe_daily": 1.11,
+            "pnl_dd": 0.27
+          },
+          "GAP_NORMAL": {
+            "days": 203,
+            "trades": 84,
+            "win_rate_pct": 59.5,
+            "pf": 1.46,
+            "exp_brl": 16.79,
+            "total_pnl_brl": 1410.0,
+            "max_dd_brl": 540.0,
+            "sharpe_daily": 1.89,
+            "pnl_dd": 2.61
+          },
+          "GAP_BIG": {
+            "days": 24,
+            "trades": 18,
+            "win_rate_pct": 61.1,
+            "pf": 1.27,
+            "exp_brl": 12.22,
+            "total_pnl_brl": 220.0,
+            "max_dd_brl": 390.0,
+            "sharpe_daily": 1.53,
+            "pnl_dd": 0.56
+          }
+        },
+        "V2_W23_TOP_GEX": {
+          "FULL": {
+            "days": 227,
+            "trades": 169,
+            "win_rate_pct": 55.6,
+            "pf": 1.23,
+            "exp_brl": 9.41,
+            "total_pnl_brl": 1590.0,
+            "max_dd_brl": 535.0,
+            "sharpe_daily": 1.34,
+            "pnl_dd": 2.97
+          },
+          "IS_H1": {
+            "days": 122,
+            "trades": 93,
+            "win_rate_pct": 52.7,
+            "pf": 1.12,
+            "exp_brl": 5.11,
+            "total_pnl_brl": 475.0,
+            "max_dd_brl": 535.0,
+            "sharpe_daily": 0.7,
+            "pnl_dd": 0.89
+          },
+          "OOS_H2": {
+            "days": 105,
+            "trades": 76,
+            "win_rate_pct": 59.2,
+            "pf": 1.38,
+            "exp_brl": 14.67,
+            "total_pnl_brl": 1115.0,
+            "max_dd_brl": 525.0,
+            "sharpe_daily": 2.21,
+            "pnl_dd": 2.12
+          },
+          "NOV_DEC": {
+            "days": 19,
+            "trades": 17,
+            "win_rate_pct": 58.8,
+            "pf": 1.16,
+            "exp_brl": 8.24,
+            "total_pnl_brl": 140.0,
+            "max_dd_brl": 525.0,
+            "sharpe_daily": 1.11,
+            "pnl_dd": 0.27
+          },
+          "GAP_NORMAL": {
+            "days": 203,
+            "trades": 149,
+            "win_rate_pct": 54.4,
+            "pf": 1.2,
+            "exp_brl": 7.92,
+            "total_pnl_brl": 1180.0,
+            "max_dd_brl": 715.0,
+            "sharpe_daily": 1.15,
+            "pnl_dd": 1.65
+          },
+          "GAP_BIG": {
+            "days": 24,
+            "trades": 20,
+            "win_rate_pct": 65.0,
+            "pf": 1.5,
+            "exp_brl": 20.5,
+            "total_pnl_brl": 410.0,
+            "max_dd_brl": 390.0,
+            "sharpe_daily": 2.65,
+            "pnl_dd": 1.05
+          }
+        },
+        "V3_FULL_ADAPT": {
+          "FULL": {
+            "days": 227,
+            "trades": 169,
+            "win_rate_pct": 56.2,
+            "pf": 1.28,
+            "exp_brl": 11.01,
+            "total_pnl_brl": 1860.0,
+            "max_dd_brl": 535.0,
+            "sharpe_daily": 1.57,
+            "pnl_dd": 3.48
+          },
+          "IS_H1": {
+            "days": 122,
+            "trades": 94,
+            "win_rate_pct": 53.2,
+            "pf": 1.15,
+            "exp_brl": 6.33,
+            "total_pnl_brl": 595.0,
+            "max_dd_brl": 535.0,
+            "sharpe_daily": 0.87,
+            "pnl_dd": 1.11
+          },
+          "OOS_H2": {
+            "days": 105,
+            "trades": 75,
+            "win_rate_pct": 60.0,
+            "pf": 1.46,
+            "exp_brl": 16.87,
+            "total_pnl_brl": 1265.0,
+            "max_dd_brl": 435.0,
+            "sharpe_daily": 2.51,
+            "pnl_dd": 2.91
+          },
+          "NOV_DEC": {
+            "days": 19,
+            "trades": 16,
+            "win_rate_pct": 62.5,
+            "pf": 1.41,
+            "exp_brl": 18.12,
+            "total_pnl_brl": 290.0,
+            "max_dd_brl": 375.0,
+            "sharpe_daily": 2.29,
+            "pnl_dd": 0.77
+          },
+          "GAP_NORMAL": {
+            "days": 203,
+            "trades": 150,
+            "win_rate_pct": 53.3,
+            "pf": 1.13,
+            "exp_brl": 5.6,
+            "total_pnl_brl": 840.0,
+            "max_dd_brl": 775.0,
+            "sharpe_daily": 0.8,
+            "pnl_dd": 1.08
+          },
+          "GAP_BIG": {
+            "days": 24,
+            "trades": 19,
+            "win_rate_pct": 78.9,
+            "pf": 3.29,
+            "exp_brl": 53.68,
+            "total_pnl_brl": 1020.0,
+            "max_dd_brl": 130.0,
+            "sharpe_daily": 8.39,
+            "pnl_dd": 7.85
+          }
+        }
+      }
+    }
+  },
+  "portfolio_overlay": {
+    "OPEN_0900": {
+      "portfolio_div_2163": {
+        "WIN": {
+          "ZONA_W2_W3": {
+            "days": 30,
+            "trades": 122,
+            "win_rate_pct": 61.5,
+            "pf": 1.33,
+            "exp_brl": 7.33,
+            "total_pnl_brl": 894.0,
+            "max_dd_brl": 829.0,
+            "sharpe_daily": 2.5,
+            "pnl_dd": 1.08
+          },
+          "ZONA_TOP_GEX_LOCAL": {
+            "days": 29,
+            "trades": 78,
+            "win_rate_pct": 64.1,
+            "pf": 2.05,
+            "exp_brl": 16.81,
+            "total_pnl_brl": 1311.0,
+            "max_dd_brl": 261.0,
+            "sharpe_daily": 5.23,
+            "pnl_dd": 5.02
+          },
+          "FORA_OU_W1_COMUM": {
+            "days": 177,
+            "trades": 860,
+            "win_rate_pct": 61.6,
+            "pf": 1.74,
+            "exp_brl": 14.13,
+            "total_pnl_brl": 12155.0,
+            "max_dd_brl": 523.0,
+            "sharpe_daily": 5.15,
+            "pnl_dd": 23.24
+          }
+        },
+        "WDO": {
+          "ZONA_W2_W3": {
+            "days": 46,
+            "trades": 146,
+            "win_rate_pct": 58.9,
+            "pf": 1.64,
+            "exp_brl": 15.68,
+            "total_pnl_brl": 2290.0,
+            "max_dd_brl": 630.0,
+            "sharpe_daily": 3.0,
+            "pnl_dd": 3.63
+          },
+          "ZONA_TOP_GEX_LOCAL": {
+            "days": 37,
+            "trades": 131,
+            "win_rate_pct": 55.0,
+            "pf": 1.28,
+            "exp_brl": 7.86,
+            "total_pnl_brl": 1030.0,
+            "max_dd_brl": 830.0,
+            "sharpe_daily": 1.8,
+            "pnl_dd": 1.24
+          },
+          "FORA_OU_W1_COMUM": {
+            "days": 159,
+            "trades": 826,
+            "win_rate_pct": 59.0,
+            "pf": 1.38,
+            "exp_brl": 12.06,
+            "total_pnl_brl": 9960.0,
+            "max_dd_brl": 1435.0,
+            "sharpe_daily": 2.75,
+            "pnl_dd": 6.94
+          }
+        }
+      },
+      "oos_trades_24k": {
+        "WIN": {
+          "ZONA_W2_W3": {
+            "days": 65,
+            "trades": 1521,
+            "win_rate_pct": 59.6,
+            "pf": 1.32,
+            "exp_brl": 7.5,
+            "total_pnl_brl": 11412.0,
+            "max_dd_brl": 1532.0,
+            "sharpe_daily": 2.96,
+            "pnl_dd": 7.45
+          },
+          "ZONA_TOP_GEX_LOCAL": {
+            "days": 57,
+            "trades": 1287,
+            "win_rate_pct": 57.3,
+            "pf": 1.57,
+            "exp_brl": 10.7,
+            "total_pnl_brl": 13768.0,
+            "max_dd_brl": 722.0,
+            "sharpe_daily": 5.08,
+            "pnl_dd": 19.07
+          },
+          "FORA_OU_W1_COMUM": {
+            "days": 206,
+            "trades": 13229,
+            "win_rate_pct": 53.1,
+            "pf": 1.26,
+            "exp_brl": 5.65,
+            "total_pnl_brl": 74729.0,
+            "max_dd_brl": 2001.0,
+            "sharpe_daily": 5.18,
+            "pnl_dd": 37.35
+          }
+        },
+        "WDO": {
+          "ZONA_W2_W3": {
+            "days": 81,
+            "trades": 1138,
+            "win_rate_pct": 49.7,
+            "pf": 0.92,
+            "exp_brl": -3.21,
+            "total_pnl_brl": -3650.0,
+            "max_dd_brl": 5515.0,
+            "sharpe_daily": -0.7,
+            "pnl_dd": -0.66
+          },
+          "ZONA_TOP_GEX_LOCAL": {
+            "days": 63,
+            "trades": 937,
+            "win_rate_pct": 53.4,
+            "pf": 1.35,
+            "exp_brl": 10.11,
+            "total_pnl_brl": 9470.0,
+            "max_dd_brl": 1495.0,
+            "sharpe_daily": 3.14,
+            "pnl_dd": 6.33
+          },
+          "FORA_OU_W1_COMUM": {
+            "days": 208,
+            "trades": 6183,
+            "win_rate_pct": 58.0,
+            "pf": 1.28,
+            "exp_brl": 9.69,
+            "total_pnl_brl": 59900.0,
+            "max_dd_brl": 4105.0,
+            "sharpe_daily": 3.66,
+            "pnl_dd": 14.59
+          }
+        }
+      }
+    },
+    "PREV_CLOSE": {
+      "portfolio_div_2163": {
+        "WIN": {
+          "ZONA_W2_W3": {
+            "days": 30,
+            "trades": 122,
+            "win_rate_pct": 61.5,
+            "pf": 1.33,
+            "exp_brl": 7.33,
+            "total_pnl_brl": 894.0,
+            "max_dd_brl": 829.0,
+            "sharpe_daily": 2.5,
+            "pnl_dd": 1.08
+          },
+          "ZONA_TOP_GEX_LOCAL": {
+            "days": 25,
+            "trades": 78,
+            "win_rate_pct": 62.8,
+            "pf": 2.57,
+            "exp_brl": 20.97,
+            "total_pnl_brl": 1636.0,
+            "max_dd_brl": 171.0,
+            "sharpe_daily": 6.99,
+            "pnl_dd": 9.57
+          },
+          "FORA_OU_W1_COMUM": {
+            "days": 174,
+            "trades": 860,
+            "win_rate_pct": 61.7,
+            "pf": 1.71,
+            "exp_brl": 13.76,
+            "total_pnl_brl": 11830.0,
+            "max_dd_brl": 614.0,
+            "sharpe_daily": 5.03,
+            "pnl_dd": 19.27
+          }
+        },
+        "WDO": {
+          "ZONA_W2_W3": {
+            "days": 46,
+            "trades": 146,
+            "win_rate_pct": 58.9,
+            "pf": 1.64,
+            "exp_brl": 15.68,
+            "total_pnl_brl": 2290.0,
+            "max_dd_brl": 630.0,
+            "sharpe_daily": 3.0,
+            "pnl_dd": 3.63
+          },
+          "ZONA_TOP_GEX_LOCAL": {
+            "days": 37,
+            "trades": 138,
+            "win_rate_pct": 51.4,
+            "pf": 1.13,
+            "exp_brl": 3.99,
+            "total_pnl_brl": 550.0,
+            "max_dd_brl": 550.0,
+            "sharpe_daily": 0.92,
+            "pnl_dd": 1.0
+          },
+          "FORA_OU_W1_COMUM": {
+            "days": 157,
+            "trades": 819,
+            "win_rate_pct": 59.6,
+            "pf": 1.4,
+            "exp_brl": 12.75,
+            "total_pnl_brl": 10440.0,
+            "max_dd_brl": 1435.0,
+            "sharpe_daily": 2.87,
+            "pnl_dd": 7.28
+          }
+        }
+      },
+      "oos_trades_24k": {
+        "WIN": {
+          "ZONA_W2_W3": {
+            "days": 65,
+            "trades": 1521,
+            "win_rate_pct": 59.6,
+            "pf": 1.32,
+            "exp_brl": 7.5,
+            "total_pnl_brl": 11412.0,
+            "max_dd_brl": 1532.0,
+            "sharpe_daily": 2.96,
+            "pnl_dd": 7.45
+          },
+          "ZONA_TOP_GEX_LOCAL": {
+            "days": 55,
+            "trades": 1100,
+            "win_rate_pct": 56.8,
+            "pf": 1.5,
+            "exp_brl": 9.35,
+            "total_pnl_brl": 10282.0,
+            "max_dd_brl": 729.0,
+            "sharpe_daily": 4.25,
+            "pnl_dd": 14.1
+          },
+          "FORA_OU_W1_COMUM": {
+            "days": 205,
+            "trades": 13416,
+            "win_rate_pct": 53.2,
+            "pf": 1.26,
+            "exp_brl": 5.83,
+            "total_pnl_brl": 78215.0,
+            "max_dd_brl": 1737.0,
+            "sharpe_daily": 5.39,
+            "pnl_dd": 45.03
+          }
+        },
+        "WDO": {
+          "ZONA_W2_W3": {
+            "days": 81,
+            "trades": 1138,
+            "win_rate_pct": 49.7,
+            "pf": 0.92,
+            "exp_brl": -3.21,
+            "total_pnl_brl": -3650.0,
+            "max_dd_brl": 5515.0,
+            "sharpe_daily": -0.7,
+            "pnl_dd": -0.66
+          },
+          "ZONA_TOP_GEX_LOCAL": {
+            "days": 56,
+            "trades": 839,
+            "win_rate_pct": 55.1,
+            "pf": 1.52,
+            "exp_brl": 14.13,
+            "total_pnl_brl": 11855.0,
+            "max_dd_brl": 1085.0,
+            "sharpe_daily": 4.14,
+            "pnl_dd": 10.93
+          },
+          "FORA_OU_W1_COMUM": {
+            "days": 208,
+            "trades": 6281,
+            "win_rate_pct": 57.7,
+            "pf": 1.26,
+            "exp_brl": 9.16,
+            "total_pnl_brl": 57515.0,
+            "max_dd_brl": 4095.0,
+            "sharpe_daily": 3.39,
+            "pnl_dd": 14.05
+          }
+        }
+      }
+    }
+  }
+}

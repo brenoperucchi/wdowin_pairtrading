@@ -157,3 +157,35 @@ def align_series_by_time(closes_a, times_a, closes_b, times_b):
         return closes_a[idx_a], closes_b[idx_b], common_ts
     min_len = min(len(closes_a), len(closes_b))
     return closes_a[-min_len:], closes_b[-min_len:], times_a[-min_len:]
+
+
+def is_mt5_symbol_expired(symbol: str) -> bool:
+    """True se o contrato já venceu pelo MT5 (expiration_time no passado, com 1 h de folga).
+
+    O commit 81a4d8b do upstream importa esta função de core.mt5_client, mas ela não foi enviada ao repositório.
+    Sem dado de vencimento, devolve False (não bloqueia o contrato).
+    """
+    if not symbol:
+        return False
+    try:
+        info = mt5.symbol_info(symbol)
+    except Exception:
+        return False
+    exp = int(getattr(info, "expiration_time", 0) or 0) if info is not None else 0
+    return exp > 0 and exp < datetime.now().timestamp() - 3600
+
+
+def is_continuous_pointing_to_expired(continuous_symbol: str) -> bool:
+    """True se a série contínua (WIN$N, WDO$N) não tem tick novo: o MT5 ainda a liga ao contrato vencido.
+
+    Mesma origem da função acima (faltou no upstream). Critério: tick com mais de 3 dias.
+    """
+    if not continuous_symbol:
+        return False
+    try:
+        tk = mt5.symbol_info_tick(continuous_symbol)
+    except Exception:
+        return False
+    if tk is None or not getattr(tk, "time", 0):
+        return False
+    return (datetime.now().timestamp() - float(tk.time)) > 3 * 86400
