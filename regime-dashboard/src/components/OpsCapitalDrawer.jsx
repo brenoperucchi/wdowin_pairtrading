@@ -1,19 +1,58 @@
-import React, { useState } from "react";
+import React, { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { opsCapital } from "../utils/opsLedger.js";
+import { anchorMiddle } from "../utils/anchorMiddle.js";
+
+/** Liga a medição ao elemento: refaz no scroll (inclusive de contêineres), no resize e quando o elemento muda de tamanho. */
+function followAnchor(el, setTop) {
+    let raf = 0;
+    const place = () => {
+        raf = 0;
+        const v = anchorMiddle(el.getBoundingClientRect(), window.innerHeight);
+        setTop((prev) => (v === null || (prev !== null && Math.abs(prev - v) < 0.5) ? prev : v));
+    };
+    const schedule = () => { if (!raf) raf = window.requestAnimationFrame(place); };
+    place();
+    window.addEventListener("scroll", schedule, { passive: true, capture: true });
+    window.addEventListener("resize", schedule);
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(schedule) : null;
+    if (ro) ro.observe(el);
+    return () => {
+        if (raf) window.cancelAnimationFrame(raf);
+        window.removeEventListener("scroll", schedule, { capture: true });
+        window.removeEventListener("resize", schedule);
+        if (ro) ro.disconnect();
+    };
+}
+
+function useAnchorMiddle(anchorRef) {
+    const [top, setTop] = useState(null);
+    const bound = useRef({ el: null, off: null });
+    // o gráfico pode montar depois da gaveta (carregamento) ou ser trocado: confere o elemento a cada renderização
+    useLayoutEffect(() => {
+        const el = (typeof window !== "undefined" && anchorRef?.current) || null;
+        if (el === bound.current.el) return;
+        if (bound.current.off) bound.current.off();
+        bound.current = { el, off: el ? followAnchor(el, setTop) : null };
+    });
+    useLayoutEffect(() => () => { if (bound.current.off) bound.current.off(); }, []);
+    return top;
+}
 
 const fmt = (v, dec = 0) => Number(v || 0).toLocaleString("pt-BR", { minimumFractionDigits: dec, maximumFractionDigits: dec });
 const brlTxt = (v) => `${v >= 0 ? "+" : "−"}R$ ${fmt(Math.abs(v), 0)}`;
 const ptsTxt = (v, dec) => `${v >= 0 ? "+" : "−"}${fmt(Math.abs(v), dec)}p`;
 
 /**
- * Capital do dia em gaveta presa na borda direita do navegador (a aba fica na margem da página, fora do gráfico).
+ * Capital do dia em gaveta presa na borda direita do navegador (a aba fica na margem da página, fora do gráfico, na
+ * altura do meio do gráfico: `anchorRef`).
  * Renderizada em portal (`container`, padrão document.body): o cartão do gráfico tem transform da animação de entrada,
  * que prenderia um position: fixed dentro dele. Em tela cheia o container é o próprio elemento da tela cheia.
  * Tudo vem das operações do motor único (core/div_ops_ledger.py) na saída escolhida, as mesmas desenhadas no gráfico.
  */
-export default function OpsCapitalDrawer({ open, onToggle, asset, ops, bars, exitLabel, container }) {
+export default function OpsCapitalDrawer({ open, onToggle, asset, ops, bars, exitLabel, container, anchorRef }) {
     const [contracts, setContracts] = useState(1);
+    const tabTop = useAnchorMiddle(anchorRef);
     const dec = asset === "WDO" ? 1 : 0;
     const c = opsCapital(ops || [], bars || [], asset, contracts);
     const col = c.totalBrl >= 0 ? "var(--mw-pos)" : "var(--mw-neg)";
@@ -46,7 +85,7 @@ export default function OpsCapitalDrawer({ open, onToggle, asset, ops, bars, exi
                 className="mw-mono"
                 style={{
                     position: "fixed",
-                    top: "50%",
+                    top: tabTop ?? "50%",
                     right: open ? 332 : 0,
                     transform: "translateY(-50%)",
                     zIndex: 1101,

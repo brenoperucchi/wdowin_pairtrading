@@ -1798,6 +1798,7 @@ function FluxoRealAsgChart({
                     bars={m5RawSeries.filter((pt) => pt && !pt.is_prev_day)}
                     exitLabel={(opsExitsFor(symKey).find((e) => e.id === opsExitKey) || {}).label || ""}
                     container={isFull && !fullFallback ? chartBoxRef.current : undefined}
+                    anchorRef={svgRef}
                 />
             )}
 
@@ -1882,8 +1883,18 @@ function FluxoRealAsgChart({
                     alignItems: "center",
                     gap: isSideBySide ? 6 : 8,
                     flexWrap: "wrap",
-                    ...(isSideBySide ? { flex: "1 1 auto", minWidth: 0 } : {}),
+                    flex: "1 1 auto",
+                    minWidth: 0,
                 }}>
+                    {/* Linha do contrato e do M5/M1; a escolha da estratégia fica nela, à direita (pedido do Breno, 18/12/2026) */}
+                    <div style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: isSideBySide ? 6 : 8,
+                        flexWrap: "wrap",
+                        minWidth: 0,
+                        flex: isDivSignalsHost() ? "1 1 100%" : "0 1 auto",
+                    }}>
                     {!embeddedHeader && (
                         <span className="mw-mono" style={{
                             fontSize: 12,
@@ -1988,6 +1999,39 @@ function FluxoRealAsgChart({
                             })}
                         </div>
                     )}
+
+                    {/* Estratégia das operações: caixa própria, sempre visível. Escolher uma com as Operações desligadas liga as
+                        Operações (sem o gráfico das operações a escolha não mostraria nada). */}
+                    {isDivSignalsHost() && (
+                        <div className="mw-track" role="group" aria-label="Estratégia das operações" data-testid="ops-strategy"
+                            style={{ marginLeft: "auto" }}>
+                            {opsExitsFor(symKey).map((o) => {
+                                const active = divEngine !== "NENHUMA" && opsExitKey === o.id;
+                                const rebuilt = ledgerForDay?.source === "reconstruido";
+                                return (
+                                    <button
+                                        key={o.id}
+                                        type="button"
+                                        className="mw-btn"
+                                        data-active={active ? "true" : "false"}
+                                        data-testid={`ops-strategy-${o.id}`}
+                                        onClick={() => {
+                                            setSaidaParam(o.url);
+                                            if (divEngine === "NENHUMA") {
+                                                chooseDivEngine("v3.2");
+                                                setShowSwingDivLines(true);
+                                            }
+                                        }}
+                                        title={`${o.label}: ${o.rule}${active && rebuilt ? " · registro reconstruído barra a barra depois do pregão" : ""}`}
+                                    >
+                                        {active && <span className="mw-dot-accent" />}
+                                        <span>{o.label}</span>
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    )}
+                    </div>
 
                     {/* Camadas do gráfico */}
                     <div className="mw-track mw-track-wrap" role="group" aria-label={`Camadas ${symKey}`}>
@@ -2156,29 +2200,7 @@ function FluxoRealAsgChart({
                                         {on && <span className="mw-dot-accent" />}
                                         <span>Operações{on ? ` (${ledgerExit ? ledgerExit.ops.length : opsState.status === "erro_motor" ? "erro" : "…"})` : ""}</span>
                                     </button>
-                                    {on && ledgerExit && (() => {
-                                        // Sem resumo de pontos na barra (pedido do Breno, 18/12/2026): só a escolha da estratégia.
-                                        const rebuilt = ledgerForDay.source === "reconstruido";
-                                        return (
-                                            <>
-                                                <div className="mw-track" role="group" aria-label="Estratégia das operações">
-                                                    {opsExitsFor(symKey).map((o) => (
-                                                        <button
-                                                            key={o.id}
-                                                            type="button"
-                                                            className="mw-btn"
-                                                            data-active={opsExitKey === o.id ? "true" : "false"}
-                                                            onClick={() => setSaidaParam(o.url)}
-                                                            title={`${o.label}: ${o.rule}${rebuilt ? " · registro reconstruído barra a barra depois do pregão" : ""}`}
-                                                        >
-                                                            {opsExitKey === o.id && <span className="mw-dot-accent" />}
-                                                            <span>{o.label}</span>
-                                                        </button>
-                                                    ))}
-                                                </div>
-                                            </>
-                                        );
-                                    })()}
+                                    {/* a escolha da estratégia saiu daqui: fica na linha do M5/M1, à direita */}
                                     {on && (!simpleMode || showExtraLayers) && (
                                         <button
                                             type="button"
