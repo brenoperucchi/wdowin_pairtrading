@@ -8,6 +8,7 @@ import { exitKeyFromParam, opsExitsFor, useOpsLedger } from "../utils/opsLedger"
 import { parseEnum, useUrlParam } from "../utils/urlState";
 import { MT5_TOP6_SET, WALLS_FLOW_6_IDS, filterSignalsForHost } from "../utils/signalFilters";
 import FlashNumber from "./FlashNumber";
+import OpsCapitalDrawer from "./OpsCapitalDrawer";
 
 // Cor única das LINHAS de divergência (compra e venda, preço e fluxo). O NÚMERO da operação mantém a cor da direção
 // (verde compra, vermelho venda). Violeta não é usado em candles, paredes, fluxo nem AVWAP.
@@ -247,6 +248,7 @@ function FluxoRealAsgChart({
     // Saída mostrada nas operações registradas (?saida=fixa; sem parâmetro = stop do card + sinal oposto)
     const [saidaParam, setSaidaParam] = useUrlParam("saida");
     const opsExitKey = exitKeyFromParam(saidaParam, symKey);
+    const [capitalParam, setCapitalParam] = useUrlParam("capital");
     const setChartTf = useCallback((tf, opts) => setTfParam(tf === "M1" ? "m1" : "", opts), [setTfParam]);
     const [m1AssetData, setM1AssetData] = useState(null);
     const [m1Loading, setM1Loading] = useState(false);
@@ -1780,6 +1782,18 @@ function FluxoRealAsgChart({
             }}
         >
             {embeddedHeader}
+
+            {/* Capital do dia em gaveta sobre o gráfico, só com as operações do motor único (aba na borda direita) */}
+            {isDivSignalsHost() && divEngine !== "NENHUMA" && (
+                <OpsCapitalDrawer
+                    open={capitalParam === "1"}
+                    onToggle={() => setCapitalParam(capitalParam === "1" ? "" : "1")}
+                    asset={symKey === "WDO" ? "WDO" : "WIN"}
+                    ops={ledgerExit?.ops || []}
+                    bars={m5RawSeries.filter((pt) => pt && !pt.is_prev_day)}
+                    exitLabel={(opsExitsFor(symKey).find((e) => e.id === opsExitKey) || {}).label || ""}
+                />
+            )}
 
             {/* Botão de tela cheia: fica dentro da área do gráfico (canto superior direito, sobre a coluna de preços) */}
             <button
@@ -7905,6 +7919,8 @@ function SingleAssetCockpitView({ symKey, payload, manualMode = false, sessionDa
         dayNetBrl += (sig.brl_1c !== undefined && sig.brl_1c !== null) ? Number(sig.brl_1c) : (tPts * brlPerPt);
     });
     const drawerCollapsedActive = !manualMode && isWallsFlow && isCapitalCollapsed;
+    // Painel das divergências: um sistema só. Gráfico a 100%, capital em gaveta (motor único) e sem as estratégias EST.
+    const opsOnlyHost = isDivSignalsHost() && !isWallsFlow;
     const lotBaseTag = isWallsFlow ? (symKey === "WIN" ? "2L" : "1L") : "1c";
     const netCol = dayNetBrl >= 0 ? "#4cc38a" : "#e5484d";
 
@@ -8170,7 +8186,7 @@ function SingleAssetCockpitView({ symKey, payload, manualMode = false, sessionDa
         <div style={{ display: "flex", flexDirection: "column", gap: 10, minWidth: 0, width: "100%", height: "100%" }}>
             <div style={{
                 display: "grid",
-                gridTemplateColumns: manualMode ? "minmax(0, 1fr)" : (drawerCollapsedActive ? "minmax(0, 1fr) 44px" : "2.1fr 1fr"),
+                gridTemplateColumns: (manualMode || opsOnlyHost) ? "minmax(0, 1fr)" : (drawerCollapsedActive ? "minmax(0, 1fr) 44px" : "2.1fr 1fr"),
                 gap: drawerCollapsedActive ? 10 : 14,
                 alignItems: "stretch",
                 flex: 1,
@@ -8188,8 +8204,8 @@ function SingleAssetCockpitView({ symKey, payload, manualMode = false, sessionDa
                     volumeProfile={payload.volume_profile || null}
                     vwap={payload.vwap}
                     selectedSigId={manualMode ? null : selectedSigId}
-                    showSignalsMarkers={!manualMode}
-                    wideMode={manualMode || drawerCollapsedActive}
+                    showSignalsMarkers={!manualMode && !opsOnlyHost}
+                    wideMode={manualMode || drawerCollapsedActive || opsOnlyHost}
                     sessionDate={sessionDateOverride || payload.session_date || ca.ref_date || ""}
                     payloadDate={payload.session_date || ca.ref_date || ""}
                     opsLedger={ca.ops_ledger || null}
@@ -8197,7 +8213,7 @@ function SingleAssetCockpitView({ symKey, payload, manualMode = false, sessionDa
                     embeddedHeader={manualEmbeddedHeader}
                     isSideBySide={isSideBySide}
                     contractName={contractLabel}
-                    capitalDrawerInfo={!manualMode && isWallsFlow ? {
+                    capitalDrawerInfo={!manualMode && isWallsFlow && !opsOnlyHost ? {
                         isCollapsed: isCapitalCollapsed,
                         netBrl: dayNetBrl,
                         netPts: dayNetPts,
@@ -8210,7 +8226,7 @@ function SingleAssetCockpitView({ symKey, payload, manualMode = false, sessionDa
                 />
 
                 {/* Direita: Gaveta Retrátil (oculta no modo manual) */}
-                {!manualMode && (drawerCollapsedActive ? (
+                {!manualMode && !opsOnlyHost && (drawerCollapsedActive ? (
                     <div
                         className="mw-card"
                         onClick={() => setIsCapitalCollapsed(false)}

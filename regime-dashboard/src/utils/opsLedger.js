@@ -225,3 +225,48 @@ export function describeOpsRule(asset, exitKey) {
     const e = opsExitsFor(asset).find((x) => x.id === exitKey) || opsExitsFor(asset)[0];
     return `Regra: entrada no gatilho da divergência V3.2 (barra M5 fechada), uma operação por vez; ${e.rule}.`;
 }
+
+// R$ por ponto por contrato (B3): WIN R$ 0,20 · WDO R$ 10,00
+export const BRL_PER_PT = { WIN: 0.2, WDO: 10.0 };
+
+/**
+ * Capital do dia a partir das operações do motor único (uma saída do registro). Encerradas valem `pts`; a aberta é
+ * marcada no último fechamento. Pontos antes de custos, como o gráfico.
+ * @returns {{rows: object[], points: {time: string, brl: number, pts: number, win: boolean|null}[], totalPts: number,
+ *            totalBrl: number, profitFactor: number|null, maxDdBrl: number, count: number}}
+ */
+export function opsCapital(ops, bars, asset, contracts = 1) {
+    const k = (BRL_PER_PT[asset] ?? BRL_PER_PT.WIN) * contracts;
+    const last = (bars || []).filter((b) => b && b.time).slice(-1)[0];
+    const rows = (ops || []).map((op) => {
+        const open = op.status !== "ENCERRADA";
+        const pts = open
+            ? (last ? (Number(last.close) - Number(op.entry_price)) * (op.side > 0 ? 1 : -1) : 0)
+            : Number(op.pts || 0);
+        return {
+            label: op.label, side: op.side > 0 ? 1 : -1, entryTime: op.entry_time, entryPrice: Number(op.entry_price),
+            exitTime: open ? (last ? String(last.time).slice(0, 5) : op.entry_time) : op.exit_time,
+            exitReason: open ? null : op.exit_reason, open, pts, brl: pts * k,
+        };
+    });
+    const points = [{ time: "09:00", brl: 0, pts: 0, win: null }];
+    let cum = 0;
+    let peak = 0;
+    let maxDd = 0;
+    let gain = 0;
+    let loss = 0;
+    for (const r of rows) {
+        cum += r.pts;
+        if (!r.open) {
+            if (r.pts >= 0) gain += r.pts;
+            else loss += -r.pts;
+        }
+        peak = Math.max(peak, cum);
+        maxDd = Math.max(maxDd, peak - cum);
+        points.push({ time: r.exitTime, brl: cum * k, pts: cum, win: r.open ? null : r.pts >= 0 });
+    }
+    return {
+        rows, points, totalPts: cum, totalBrl: cum * k,
+        profitFactor: loss > 0 ? gain / loss : (gain > 0 ? null : 0), maxDdBrl: maxDd * k, count: rows.length,
+    };
+}
