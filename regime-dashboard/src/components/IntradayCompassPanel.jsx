@@ -4374,7 +4374,12 @@ function FluxoRealAsgChart({
                         taken.push({ x0: tx, x1: tx + tw, y0: y, y1: y + 17 });
                         return y;
                     };
-                    const divLines = showDivLines ? swingDivergences : [];
+                    // Operação em foco (clique ou mouse no V1/C2 do preço ou do fluxo): mostra a linha F1→F2 dela no preço,
+                    // sombreia a faixa da entrada à saída e apaga as outras.
+                    const focusLabel = focusedDiv?.label || null;
+                    const divIdByLabel = {};
+                    swingDivergences.forEach((dv) => { if (dv.label) divIdByLabel[dv.label] = dv.divId; });
+                    const divLines = showDivLines ? swingDivergences : (focusedDiv ? [focusedDiv] : []);
                     return (
                         <g data-testid="ops-ledger-layer">
                             {divLines.map((dv, dIdx) => {
@@ -4418,13 +4423,21 @@ function FluxoRealAsgChart({
                                 const tx = xX + 8 + tw > padL + plotW ? xX - 8 - tw : xX + 8;
                                 const ty = placeTag(tx, Math.max(p1Top + 2, Math.min(p1Bot - 18, yX - 9)), tw);
                                 const yBadge = badges[opIdx] ? badges[opIdx].y : yE;
+                                const isOpFocused = focusLabel === op.label;
+                                const isOpDimmed = Boolean(focusLabel) && !isOpFocused;
+                                const opDivId = divIdByLabel[op.label];
                                 return (
-                                    <g key={`ops-${op.label}`} data-op-label={op.label} data-op-status={op.status}>
+                                    <g key={`ops-${op.label}`} data-op-label={op.label} data-op-status={op.status} data-op-focused={isOpFocused ? "true" : "false"}
+                                        style={{ opacity: isOpDimmed ? 0.28 : 1, transition: "opacity 120ms ease" }}>
                                         <title>{tip}</title>
-                                        <line x1={xE} y1={ySl} x2={xX} y2={ySl} stroke="#e5484d" strokeWidth="1" strokeDasharray="2,3" strokeOpacity="0.75" />
-                                        {yTp != null && <line x1={xE} y1={yTp} x2={xX} y2={yTp} stroke="#4cc38a" strokeWidth="1" strokeDasharray="2,3" strokeOpacity="0.75" />}
-                                        <line x1={xE} y1={yE} x2={xX} y2={yE} stroke={col} strokeWidth="1.4" strokeDasharray="4,3" />
-                                        <line x1={xX} y1={yE} x2={xX} y2={yX} stroke={resCol} strokeWidth="2" />
+                                        {isOpFocused && (
+                                            <rect x={Math.min(xE, xX) - 4} y={p1Top} width={Math.max(8, Math.abs(xX - xE) + 8)} height={p1Bot - p1Top}
+                                                fill={col} fillOpacity="0.08" stroke={col} strokeOpacity="0.35" strokeDasharray="3,3" pointerEvents="none" />
+                                        )}
+                                        <line x1={xE} y1={ySl} x2={xX} y2={ySl} stroke="#e5484d" strokeWidth={isOpFocused ? "1.6" : "1"} strokeDasharray="2,3" strokeOpacity={isOpFocused ? "1" : "0.75"} />
+                                        {yTp != null && <line x1={xE} y1={yTp} x2={xX} y2={yTp} stroke="#4cc38a" strokeWidth={isOpFocused ? "1.6" : "1"} strokeDasharray="2,3" strokeOpacity={isOpFocused ? "1" : "0.75"} />}
+                                        <line x1={xE} y1={yE} x2={xX} y2={yE} stroke={col} strokeWidth={isOpFocused ? "2.6" : "1.4"} strokeDasharray="4,3" />
+                                        <line x1={xX} y1={yE} x2={xX} y2={yX} stroke={resCol} strokeWidth={isOpFocused ? "3" : "2"} />
                                         <circle cx={xE} cy={yE} r="3.5" fill={col} stroke="#0e1118" strokeWidth="1" />
                                         {isOpen ? (
                                             <circle cx={xX} cy={yX} r="5" fill="none" stroke={resCol} strokeWidth="2">
@@ -4442,7 +4455,18 @@ function FluxoRealAsgChart({
                                             <rect x={tx} y={ty} width={tw} height="17" rx="4" fill="#0e1118" stroke={resCol} strokeWidth="1.1" opacity="0.92" />
                                             <text x={tx + tw / 2} y={ty + 12} textAnchor="middle" fill={resCol} fontSize="10" fontWeight="600" fontFamily="var(--mono)">{tag}</text>
                                         </g>
-                                        <g>
+                                        <g
+                                            data-testid={`op-badge-${op.label}`}
+                                            style={{ cursor: opDivId ? "pointer" : "default" }}
+                                            onMouseEnter={() => opDivId && setHoveredDivId(opDivId)}
+                                            onMouseLeave={() => setHoveredDivId((cur) => (cur === opDivId ? null : cur))}
+                                            onClick={(e) => {
+                                                if (!opDivId) return;
+                                                e.stopPropagation();
+                                                setSelectedDivId((cur) => (cur === opDivId ? null : opDivId));
+                                            }}
+                                        >
+                                            {isOpFocused && <circle cx={xE} cy={yBadge} r={r + 3.5} fill="none" stroke={col} strokeWidth="1.2" strokeOpacity="0.6" />}
                                             <circle cx={xE} cy={yBadge} r={r} fill={op.side > 0 ? "#10231b" : "#261316"} stroke={col} strokeWidth="1.6" />
                                             <text x={xE} y={yBadge + 3.5} textAnchor="middle" fill={col} fontSize={isNarrow ? 8.5 : 9.5} fontWeight="700" fontFamily="var(--mono)">{op.label}</text>
                                         </g>
