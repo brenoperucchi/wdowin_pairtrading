@@ -706,9 +706,35 @@ void RebuildTodayStateFromHistory()
                   restored_in, restored_out, g_sl_day_cnt, g_day_pnl_brl);
   }
 
+bool MaybeAutoRollL3Chart(const datetime ref_t)
+  {
+   if(MQLInfoInteger(MQL_TESTER))
+      return false;
+   datetime use_t = (TimeLocal() >= D'2025.01.01') ? TimeLocal() : ref_t;
+   string active_win = MW_GetActiveB3WinSymbol(use_t);
+   SymbolSelect(active_win, true);
+   if(StringFind(_Symbol, "$") >= 0 || (MW_IsIndividualWinContract(_Symbol) && _Symbol != active_win))
+     {
+      ulong tk = 0, p_tk = 0;
+      int dir = 0;
+      double op = 0.0, sl = 0.0, tp = 0.0, prof = 0.0, p_px = 0.0;
+      datetime tm = 0;
+      bool has_pos = GetOpenPosition(tk, dir, op, tm, sl, tp, prof);
+      int pend_cnt = CountMyPendingsForDir(0, p_tk, p_px);
+      if(!has_pos && pend_cnt == 0 && SymbolInfoInteger(active_win, SYMBOL_EXIST) != 0)
+        {
+         PrintFormat("[L3-WIN v1.20] Rolagem B3: migrando grafico de %s para %s", _Symbol, active_win);
+         ChartSetSymbolPeriod(0, active_win, _Period);
+         return true;
+        }
+     }
+   return false;
+  }
+
 void StartNewTradingDay(const int today_dk, const datetime now_t)
   {
    CancelAllMyPendings();
+   MaybeAutoRollL3Chart(now_t);
    g_day_key            = today_dk;
    g_day_open_time      = now_t;
    g_anchor_px          = 0.0;
@@ -916,6 +942,7 @@ int OnInit()
    PreloadAdaptiveHistoryCsv();
 
    g_day_key = 0;
+   MaybeAutoRollL3Chart(TimeLocal());
    PrintFormat("[L3-WIN v1.20] Inicializado | Magic=%I64u | HistWalls=%d | HistAdapt=%d",
                InpMagicNumber, ArraySize(g_hist_walls), ArraySize(g_hist_adapt));
    return INIT_SUCCEEDED;
@@ -1098,6 +1125,19 @@ void OnTick()
       CancelAllMyPendings();
       RenderHud();
       return;
+     }
+
+   if(!MQLInfoInteger(MQL_TESTER))
+     {
+      datetime t_chk = (TimeLocal() >= D'2025.01.01') ? TimeLocal() : now_t;
+      string exp_win = MW_GetActiveB3WinSymbol(t_chk);
+      if(MW_IsIndividualWinContract(_Symbol) && _Symbol != exp_win)
+        {
+         CancelAllMyPendings();
+         MaybeAutoRollL3Chart(t_chk);
+         RenderHud();
+         return;
+        }
      }
 
    double bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);

@@ -10,6 +10,7 @@
 #include <Trade\Trade.mqh>
 #include <Trade\PositionInfo.mqh>
 #include <MagicWalls_SafetyGuard.mqh>
+#include <MagicWalls_MT5Flow_Lib.mqh>
 
 enum ENUM_PORTFOLIO_PRESET
   {
@@ -126,6 +127,7 @@ private:
    datetime          m_last_m5_bar_time;
    bool              m_state_reconciled;
    ulong             m_last_order_ms[17];
+   ulong             m_last_l2_ms[17];
    double            m_last_sent_lots[17];
    ulong             m_last_net_sync_ms;
    double            m_n50_c_1, m_n50_u_1, m_n50_l_1, m_n50_s_1;
@@ -149,6 +151,12 @@ private:
    int               m_entry_cutoff_min;    // Corte anti-furia (minutos do dia, ex: 960 = 16:00; 0=desativado)
    bool              m_show_hud;            // Mostrar painel HUD via Comment() no grafico
 
+   // ULTRA_CLEAN Causal Filter (100% MT5 Puro)
+   bool              m_use_uc_filter;
+   CMWFlowHistory    m_uc_flow;
+   CMWSessionEngine  m_uc_eng;
+   datetime          m_uc_last_bar_time;
+
    SVirtualSlot      m_slots[17]; // Index 1..16
 
 public:
@@ -169,6 +177,7 @@ public:
       for(int k=0; k<=16; k++)
         {
          m_last_order_ms[k] = 0;
+         m_last_l2_ms[k] = 0;
          m_last_sent_lots[k] = 0.0;
         }
       m_gamma_flip = 0.0;
@@ -186,6 +195,8 @@ public:
       m_flow_cache_delta_5m = 0.0;
       m_entry_cutoff_min = 960; // Padrao B3 validado: WIN sem novas entradas a partir das 16:00
       m_show_hud = true;
+      m_use_uc_filter = false;
+      m_uc_last_bar_time = 0;
      }
 
    int               ParseEntryCutoffMinutes(string hhmm)
@@ -230,6 +241,39 @@ public:
       m_use_flow_filter = use_flow;
       if(!MQLInfoInteger(MQL_TESTER))
          RenderHudComment();
+     }
+
+   void              SetUseUCFilter(bool use_uc)
+     {
+      m_use_uc_filter = use_uc;
+      if(m_use_uc_filter && !MQLInfoInteger(MQL_TESTER))
+        {
+         bool need_flow = (m_single_id == 7);
+         m_uc_eng.ReplayTodayClosedBars(_Symbol, m_uc_flow, need_flow);
+         if(m_uc_eng.m_nb > 0)
+            m_uc_last_bar_time = m_uc_eng.m_bars[m_uc_eng.m_nb - 1].bar_time;
+        }
+     }
+
+   bool              PassUCFilter(int k, int dir)
+     {
+      if(!m_use_uc_filter)
+         return true;
+      if(m_uc_eng.m_nb <= 0)
+         return true;
+      SMWBarState st = m_uc_eng.m_bars[m_uc_eng.m_nb - 1];
+      if(k == 4)
+        {
+         if(st.atr14 <= 0.0)
+            return false;
+         double dist_nwe = (double)dir * (st.close - st.nwe_c) / st.atr14;
+         return (dist_nwe >= 0.25);
+        }
+      if(k == 7)
+        {
+         return ((double)dir * st.imp3 >= 0.0);
+        }
+      return true;
      }
 
    bool              PassNativeFlowFilter(int k, int sig_dir, const MqlRates &b1)
@@ -334,6 +378,7 @@ public:
       for(int k=0; k<=16; k++)
         {
          m_last_order_ms[k] = 0;
+         m_last_l2_ms[k] = 0;
          m_last_sent_lots[k] = 0.0;
         }
       m_max_daily_loss_brl = max_daily_loss_brl;
@@ -342,6 +387,9 @@ public:
       m_trade.SetExpertMagicNumber(m_base_magic);
       m_trade.SetDeviationInPoints(50);
       m_trade.SetTypeFillingBySymbol(_Symbol);
+      m_uc_flow.Load(true);
+      m_uc_eng.Init(true);
+      m_uc_last_bar_time = 0;
 
       string names[17] =
         {
@@ -468,23 +516,21 @@ public:
       m_state_reconciled = MQLInfoInteger(MQL_TESTER) ? true : false;
       if(!MQLInfoInteger(MQL_TESTER))
         {
-         SymbolSelect("WINZ26", true);
-         if(m_single_id == 3 || m_single_id == 5)
-           {
-            if(_Period != PERIOD_M15)
-               ChartSetSymbolPeriod(0, _Symbol, PERIOD_M15);
-           }
-         else
-           {
-            if(StringFind(_Symbol, "$") >= 0)
-               ChartSetSymbolPeriod(0, "WINZ26", PERIOD_M5);
-            else if(_Period != PERIOD_M5)
-               ChartSetSymbolPeriod(0, _Symbol, PERIOD_M5);
-           }
+         datetime t_ref = (TimeLocal() >= D'2025.01.01') ? TimeLocal() : SafeTime();
+         string active_win = MW_GetActiveB3WinSymbol(t_ref);
+         string active_wdo = MW_GetActiveB3WdoSymbol(t_ref);
+         SymbolSelect(active_win, true);
+         SymbolSelect(active_wdo, true);
+         if(MW_IsIndividualWdoContract(m_wdo_symbol) && m_wdo_symbol != active_wdo)
+            m_wdo_symbol = active_wdo;
+
+         ENUM_TIMEFRAMES target_tf = (m_single_id == 3 || m_single_id == 5) ? PERIOD_M15 : PERIOD_M5;
+         MaybeAutoRollWinChart(target_tf);
+         if(_Period != target_tf)
+            ChartSetSymbolPeriod(0, _Symbol, target_tf);
+
          SymbolSelect(_Symbol, true);
          SymbolSelect(m_wdo_symbol, true);
-         SymbolSelect("WDOX26", true);
-         SymbolSelect("WDOZ26", true);
          MqlRates r_init[];
          if(CopyRates(_Symbol, PERIOD_M5, 0, 2, r_init) >= 2)
             m_last_m5_bar_time = r_init[1].time;
@@ -814,7 +860,7 @@ public:
                   if(!IsPendingOrderType(otype))
                      continue;
                   found_ord = true;
-                  if(m_slots[k].pend_dir == 0)
+                  if(m_slots[k].dir == 0 && m_slots[k].pend_dir == 0)
                     {
                      double op = OrderGetDouble(ORDER_PRICE_OPEN);
                      double osl = OrderGetDouble(ORDER_SL);
@@ -860,6 +906,7 @@ public:
       m_slots[k].opened_intrabar = false;
       m_slots[k].real_synced = false;
       m_last_sent_lots[k] = 0.0;
+      m_last_l2_ms[k] = 0;
       m_slots[k].bars_held = 0;
       m_slots[k].entry_bar_time = 0;
       m_slots[k].def_wall = 0.0;
@@ -1278,11 +1325,13 @@ public:
      {
       m_wdo_ret3_1 = 0.0;
       m_wdo_z_1 = 0.0;
+      string act_wdo = MW_GetActiveB3WdoSymbol(SafeTime());
       double wdo_c[];
       int copied = CopyClose(m_wdo_symbol, PERIOD_M5, 1, 25, wdo_c);
-      if(copied < 25) copied = CopyClose("WDOX26", PERIOD_M5, 1, 25, wdo_c);
-      if(copied < 25) copied = CopyClose("WDOZ26", PERIOD_M5, 1, 25, wdo_c);
-      if(copied < 25) copied = CopyClose("WDO$N",  PERIOD_M5, 1, 25, wdo_c);
+      if(copied < 25 && act_wdo != "" && act_wdo != m_wdo_symbol)
+         copied = CopyClose(act_wdo, PERIOD_M5, 1, 25, wdo_c);
+      if(copied < 25)
+         copied = CopyClose("WDO$N", PERIOD_M5, 1, 25, wdo_c);
       if(copied < 25)
          return;
       int last = copied - 1;
@@ -1686,6 +1735,8 @@ public:
      {
       if(m_use_flow_filter && m_flow_gate_active && !PassNativeFlowFilter(k, dir, m_flow_gate_b1))
          return;
+      if(m_use_uc_filter && m_flow_gate_active && !PassUCFilter(k, dir))
+         return;
       double p5 = Round5(entry_p);
       m_slots[k].dir = dir;
       m_slots[k].lots = MathMax(1, init_lots);
@@ -1740,6 +1791,8 @@ public:
      {
       if(m_use_flow_filter && m_flow_gate_active && !PassNativeFlowFilter(k, dir, m_flow_gate_b1))
          return;
+      if(m_use_uc_filter && m_flow_gate_active && !PassUCFilter(k, dir))
+         return;
       double p5 = Round5(entry_p);
       m_slots[k].dir = dir;
       m_slots[k].lots = l1;
@@ -1760,6 +1813,7 @@ public:
       m_slots[k].opened_intrabar = false;
       m_slots[k].real_synced = false;
       m_last_sent_lots[k] = 0.0;
+      m_last_l2_ms[k] = 0;
       m_slots[k].bars_held = 0;
       m_slots[k].entry_bar_time = bar_t;
       m_slots[k].step2_dist = step2;
@@ -1810,6 +1864,7 @@ public:
       PrintFormat("[MAGIC WALLS %s] FECHADO (%s) | Dir=%d | Lotes=%d | PM=%.0f -> Saida=%.0f | PnL=R$ %.2f",
                   m_slots[k].name, reason, m_slots[k].dir, m_slots[k].lots, m_slots[k].avg_price, exit_price, pnl_brl);
       AppendWinTradeAudit(k, exit_price, pnl_brl, reason);
+      DeletePendingOrdersForSlot(k);
       ResetSlotPosition(k);
       SaveVirtualStateToDisk();
      }
@@ -2137,6 +2192,53 @@ public:
         }
      }
 
+   bool              HasOwnOpenOrPendingOnSymbol()
+     {
+      for(int i=PositionsTotal()-1; i>=0; i--)
+        {
+         if(m_pos.SelectByIndex(i) && m_pos.Symbol() == _Symbol)
+           {
+            if(m_exec_mode != EXEC_HEDGING_DIRECT_MAGIC)
+               return true;
+            ulong mg = m_pos.Magic();
+            if(mg >= m_base_magic && mg <= m_base_magic + 16)
+               return true;
+           }
+        }
+      for(int i=OrdersTotal()-1; i>=0; i--)
+        {
+         ulong ot = OrderGetTicket(i);
+         if(ot > 0 && OrderGetString(ORDER_SYMBOL) == _Symbol)
+           {
+            if(m_exec_mode != EXEC_HEDGING_DIRECT_MAGIC)
+               return true;
+            ulong mg = (ulong)OrderGetInteger(ORDER_MAGIC);
+            if(mg >= m_base_magic && mg <= m_base_magic + 16)
+               return true;
+           }
+        }
+      return false;
+     }
+
+   bool              MaybeAutoRollWinChart(ENUM_TIMEFRAMES target_tf)
+     {
+      if(MQLInfoInteger(MQL_TESTER))
+         return false;
+      datetime t_ref = (TimeLocal() >= D'2025.01.01') ? TimeLocal() : SafeTime();
+      string active_win = MW_GetActiveB3WinSymbol(t_ref);
+      SymbolSelect(active_win, true);
+      if(StringFind(_Symbol, "$") >= 0 || (MW_IsIndividualWinContract(_Symbol) && _Symbol != active_win))
+        {
+         if(!HasOwnOpenOrPendingOnSymbol() && SymbolInfoInteger(active_win, SYMBOL_EXIST) != 0)
+           {
+            PrintFormat("[MAGIC WALLS WIN] Rolagem B3: migrando grafico de %s para %s", _Symbol, active_win);
+            ChartSetSymbolPeriod(0, active_win, target_tf);
+            return true;
+           }
+        }
+      return false;
+     }
+
    //+------------------------------------------------------------------+
    //| Processamento Tick a Tick (Ordens Nativas + Saídas SL/TP/Parcial)|
    //+------------------------------------------------------------------+
@@ -2173,6 +2275,22 @@ public:
          if(m_show_hud)
             Comment("[MAGIC WALLS WIN] KILL-SWITCH ATIVO: " + m_guard.Reason());
          return;
+        }
+
+      if(!MQLInfoInteger(MQL_TESTER))
+        {
+         if(today_str != m_loaded_date && MaybeAutoRollWinChart(eval_tf))
+            return;
+         datetime t_chk = (TimeLocal() >= D'2025.01.01') ? TimeLocal() : SafeTime();
+         string exp_win = MW_GetActiveB3WinSymbol(t_chk);
+         if(MW_IsIndividualWinContract(_Symbol) && _Symbol != exp_win && !HasOwnOpenOrPendingOnSymbol())
+           {
+            if(MaybeAutoRollWinChart(eval_tf))
+               return;
+            if(m_show_hud)
+               Comment(StringFormat("[MAGIC WALLS WIN] CONTRATO EXPIRADO (%s != %s). Novas entradas bloqueadas.", _Symbol, exp_win));
+            return;
+           }
         }
 
       LoadDailyGexWalls(today_str);
@@ -2248,7 +2366,31 @@ public:
                     }
                  }
               }
-            // B. Posição Aberta foi encerrada nativamente pelo SL ou TP no Servidor da Corretora / Tester!
+            // B. SmartGrid Perna 2 LIMIT Nativa acabou de executar no servidor MT5!
+            else if(m_slots[k].dir != 0 && m_slots[k].real_synced && (k >= 13 && k <= 16) &&
+                    m_slots[k].leg_stage == 1 && m_slots[k].lot2 > 0 && m_slots[k].step2_dist > 0.0 &&
+                    MathAbs(actual_lots) >= MathRound((double)(m_slots[k].lot1 + m_slots[k].lot2) * m_lot_mult) - 0.01)
+              {
+               int d = m_slots[k].dir;
+               double p2_lvl = (d == 1) ? Round5(m_slots[k].p1_entry - m_slots[k].step2_dist) : Round5(m_slots[k].p1_entry + m_slots[k].step2_dist);
+               int new_lots = m_slots[k].lot1 + m_slots[k].lot2;
+               m_slots[k].avg_price = Round5((m_slots[k].p1_entry * m_slots[k].lot1 + p2_lvl * m_slots[k].lot2) / (double)new_lots);
+               m_slots[k].lots = new_lots;
+               m_slots[k].leg_stage = 2;
+               m_slots[k].be_active = false;
+               m_slots[k].max_fav_pts = 0.0;
+               m_slots[k].be_trig = 90.0;
+               m_slots[k].be_lock = 15.0;
+               m_slots[k].be_mode = 0;
+               m_slots[k].curr_tp = (d == 1) ? Round5(m_slots[k].avg_price + m_slots[k].tp_avg_pts) : Round5(m_slots[k].avg_price - m_slots[k].tp_avg_pts);
+               m_slots[k].curr_sl = (d == 1) ? Round5(p2_lvl - m_slots[k].max_sl_pts) : Round5(p2_lvl + m_slots[k].max_sl_pts);
+               m_last_sent_lots[k] = MathRound((double)(d * new_lots) * m_lot_mult);
+               DeletePendingOrdersForSlot(k);
+               PrintFormat("[MAGIC WALLS %s] SMART GRID PERNA 2 LIMIT EXECUTADA @ %.0f | Lotes=%d | PM=%.0f | Novo TP=%.0f | Novo SL=%.0f",
+                           m_slots[k].name, p2_lvl, m_slots[k].lots, m_slots[k].avg_price, m_slots[k].curr_tp, m_slots[k].curr_sl);
+               SaveVirtualStateToDisk();
+              }
+            // C. Posição Aberta foi encerrada nativamente pelo SL ou TP no Servidor da Corretora / Tester!
             else if(m_slots[k].dir != 0 && m_slots[k].real_synced && MathAbs(actual_lots) < 0.01)
               {
                if(!MQLInfoInteger(MQL_TESTER) && m_last_order_ms[k] > 0 && (GetTickCount64() - m_last_order_ms[k]) < 5000)
@@ -2355,31 +2497,82 @@ public:
            {
             int d = m_slots[k].dir;
 
-            // Smart Grid Ancorado na Proxima Wall (EST-13 e EST-14: Perna 2 de +2 lotes na 2a Wall GEX)
-            if((k >= 13 && k <= 16) && m_slots[k].leg_stage == 1 && !m_slots[k].be_active && m_slots[k].lot2 > 0 && m_slots[k].step2_dist > 0.0)
+            // Smart Grid Ancorado na Proxima Wall (EST-13..16: Perna 2 de +2 lotes na NextWall como LIMIT nativa)
+            if((k >= 13 && k <= 16) && m_slots[k].leg_stage == 1 && m_slots[k].lot2 > 0 && m_slots[k].step2_dist > 0.0)
               {
-               double p2_lvl = (d == 1) ? Round5(m_slots[k].p1_entry - m_slots[k].step2_dist) : Round5(m_slots[k].p1_entry + m_slots[k].step2_dist);
-               if((d == 1 && last_px <= p2_lvl) || (d == -1 && last_px >= p2_lvl))
+               if(m_slots[k].be_active)
                  {
+                  if(m_exec_mode == EXEC_HEDGING_DIRECT_MAGIC && HasPendingOrderForSlot(k))
+                     DeletePendingOrdersForSlot(k);
+                 }
+               else
+                 {
+                  double p2_lvl = (d == 1) ? Round5(m_slots[k].p1_entry - m_slots[k].step2_dist) : Round5(m_slots[k].p1_entry + m_slots[k].step2_dist);
                   int new_lots = m_slots[k].lot1 + m_slots[k].lot2;
-                  m_slots[k].avg_price = Round5((m_slots[k].p1_entry * m_slots[k].lot1 + p2_lvl * m_slots[k].lot2) / (double)new_lots);
-                  m_slots[k].lots = new_lots;
-                  m_slots[k].leg_stage = 2;
-                  m_slots[k].be_active = false;
-                  m_slots[k].max_fav_pts = 0.0;
-                  m_slots[k].be_trig = 90.0;
-                  m_slots[k].be_lock = 15.0;
-                  m_slots[k].be_mode = 0;
-                  m_slots[k].curr_tp = (d == 1) ? Round5(m_slots[k].avg_price + m_slots[k].tp_avg_pts) : Round5(m_slots[k].avg_price - m_slots[k].tp_avg_pts);
-                  m_slots[k].curr_sl = (d == 1) ? Round5(p2_lvl - m_slots[k].max_sl_pts) : Round5(p2_lvl + m_slots[k].max_sl_pts);
-                  PrintFormat("[MAGIC WALLS %s] SMART GRID PERNA 2 NA NEXT_WALL EXECUTADA @ %.0f | Lotes=%d | PM=%.0f | Novo TP=%.0f | Novo SL=%.0f",
-                              m_slots[k].name, p2_lvl, m_slots[k].lots, m_slots[k].avg_price, m_slots[k].curr_tp, m_slots[k].curr_sl);
-                  SaveVirtualStateToDisk();
+                  double new_avg = Round5((m_slots[k].p1_entry * m_slots[k].lot1 + p2_lvl * m_slots[k].lot2) / (double)new_lots);
+                  double new_tp = (d == 1) ? Round5(new_avg + m_slots[k].tp_avg_pts) : Round5(new_avg - m_slots[k].tp_avg_pts);
+                  double new_sl = (d == 1) ? Round5(p2_lvl - m_slots[k].max_sl_pts) : Round5(p2_lvl + m_slots[k].max_sl_pts);
+
+                  bool placed_l2_limit = false;
+                  if(m_exec_mode == EXEC_HEDGING_DIRECT_MAGIC && m_slots[k].real_synced)
+                    {
+                     if(HasPendingOrderForSlot(k))
+                       {
+                        placed_l2_limit = true; // Ja existe ordem LIMIT da Perna 2 apregoada no book
+                       }
+                     else if(!HasInFlightMarketOrderForSlot(k))
+                       {
+                        ulong now_l2_ms = GetTickCount64();
+                        bool throttle_ok = (MQLInfoInteger(MQL_TESTER) || m_last_l2_ms[k] == 0 || (now_l2_ms - m_last_l2_ms[k]) >= 3000);
+                        double live_bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
+                        double live_ask = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
+                        bool can_place_lim = (d == 1 && live_ask >= p2_lvl + 5.0) || (d == -1 && live_bid > 0.0 && live_bid <= p2_lvl - 5.0);
+                        if(throttle_ok && can_place_lim)
+                          {
+                           double vol2 = MathRound((double)m_slots[k].lot2 * m_lot_mult);
+                           if(vol2 >= 1.0 && m_guard.AllowOrder(vol2))
+                             {
+                              ulong slot_magic = m_base_magic + (ulong)k;
+                              m_trade.SetExpertMagicNumber(slot_magic);
+                              ENUM_ORDER_TYPE_TIME ttype = GetValidOrderTimeType();
+                              bool ok_lim = (d == 1)
+                                            ? m_trade.BuyLimit(vol2, p2_lvl, _Symbol, new_sl, new_tp, ttype, 0, m_slots[k].name + " L2")
+                                            : m_trade.SellLimit(vol2, p2_lvl, _Symbol, new_sl, new_tp, ttype, 0, m_slots[k].name + " L2");
+                              m_last_l2_ms[k] = GetTickCount64();
+                              if(ok_lim)
+                                {
+                                 placed_l2_limit = true;
+                                 PrintFormat("[MAGIC WALLS %s] PERNA 2 LIMIT APREGOADA @ %.0f (Lotes=%.0f | SL=%.0f | TP=%.0f)",
+                                             m_slots[k].name, p2_lvl, vol2, new_sl, new_tp);
+                                }
+                             }
+                          }
+                       }
+                    }
+
+                  // Fallback (Netting ou gap imediato acima/abaixo de p2_lvl sem Limit apregoada)
+                  if(!placed_l2_limit && ((d == 1 && last_px <= p2_lvl) || (d == -1 && last_px >= p2_lvl)))
+                    {
+                     m_slots[k].avg_price = new_avg;
+                     m_slots[k].lots = new_lots;
+                     m_slots[k].leg_stage = 2;
+                     m_slots[k].be_active = false;
+                     m_slots[k].max_fav_pts = 0.0;
+                     m_slots[k].be_trig = 90.0;
+                     m_slots[k].be_lock = 15.0;
+                     m_slots[k].be_mode = 0;
+                     m_slots[k].curr_tp = new_tp;
+                     m_slots[k].curr_sl = new_sl;
+                     PrintFormat("[MAGIC WALLS %s] SMART GRID PERNA 2 NA NEXT_WALL EXECUTADA @ %.0f | Lotes=%d | PM=%.0f | Novo TP=%.0f | Novo SL=%.0f",
+                                 m_slots[k].name, p2_lvl, m_slots[k].lots, m_slots[k].avg_price, m_slots[k].curr_tp, m_slots[k].curr_sl);
+                     SaveVirtualStateToDisk();
+                    }
                  }
               }
 
-            // Break-Even Intrabar / 1m Imediato em Live/Demo (e para M15 no Tester)
-            if((!MQLInfoInteger(MQL_TESTER) || k == 3 || k == 5) && !m_slots[k].be_active && m_slots[k].be_trig > 0.0)
+            // Paridade 100% Live = Backtest: robôs M5 ativam BE exclusivamente no fechamento da barra M5 (OnNewM5Bar).
+            // Somente slots M15 legados (k == 3 || k == 5) mantêm checagem intrabar.
+            if((k == 3 || k == 5) && !m_slots[k].be_active && m_slots[k].be_trig > 0.0)
               {
                double fav_intrabar = (d == 1) ? (last_px - m_slots[k].avg_price) : (m_slots[k].avg_price - last_px);
                if(fav_intrabar > m_slots[k].max_fav_pts)
@@ -2451,6 +2644,12 @@ public:
       // Barra que acabou de fechar é rates[copied-1], e a anterior a ela é rates[copied-2]
       MqlRates b1 = rates[copied - 1];
       MqlRates b2 = rates[copied - 2];
+      if(m_use_uc_filter && bar_tf == PERIOD_M5 && b1.time != m_uc_last_bar_time)
+        {
+         bool need_flow = (m_single_id == 7);
+         m_uc_eng.OnClosedBar(_Symbol, b1, m_uc_flow, need_flow);
+         m_uc_last_bar_time = b1.time;
+        }
       string b1_date = DateStr(b1.time);
       int b1_tmin = TimeMinutes(b1.time);
       int new_tmin = TimeMinutes(new_bar_time);
@@ -2540,6 +2739,7 @@ public:
                     {
                      m_slots[k].curr_sl = (d == 1) ? MathMax(m_slots[k].curr_sl, cand_sl) : MathMin(m_slots[k].curr_sl, cand_sl);
                      m_slots[k].be_active = true;
+                     SaveVirtualStateToDisk();
                     }
                  }
                if(m_slots[k].be_mode == 2 && !m_slots[k].be_stage2_active)
@@ -2574,6 +2774,7 @@ public:
                     {
                      m_slots[k].curr_sl = (d == 1) ? MathMax(m_slots[k].curr_sl, cand_sl) : MathMin(m_slots[k].curr_sl, cand_sl);
                      m_slots[k].be_active = true;
+                     SaveVirtualStateToDisk();
                     }
                  }
 
@@ -3222,6 +3423,8 @@ public:
                                      int valid_bars=1, bool rolling_stop=false)
      {
       if(m_use_flow_filter && m_flow_gate_active && !PassNativeFlowFilter(k, dir, m_flow_gate_b1))
+         return;
+      if(m_use_uc_filter && m_flow_gate_active && !PassUCFilter(k, dir))
          return;
       double p5 = Round5(price);
 

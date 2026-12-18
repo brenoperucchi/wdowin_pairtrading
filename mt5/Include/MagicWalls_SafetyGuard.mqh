@@ -270,4 +270,178 @@ public:
      }
   };
 
+//+------------------------------------------------------------------+
+//| Calendario Deterministico de Rolagem B3 (WIN e WDO)              |
+//+------------------------------------------------------------------+
+datetime MW_NormalizeNoon(const datetime t)
+  {
+   MqlDateTime dt;
+   TimeToStruct(t, dt);
+   dt.hour = 12;
+   dt.min  = 0;
+   dt.sec  = 0;
+   return StructToTime(dt);
+  }
+
+bool MW_IsB3BusinessDay(const datetime t)
+  {
+   MqlDateTime dt;
+   TimeToStruct(t, dt);
+   if(dt.day_of_week == 0 || dt.day_of_week == 6)
+      return false;
+   int m = dt.mon;
+   int d = dt.day;
+   if((m == 1  && d == 1)  ||
+      (m == 4  && d == 21) ||
+      (m == 5  && d == 1)  ||
+      (m == 9  && d == 7)  ||
+      (m == 10 && d == 12) ||
+      (m == 11 && d == 2)  ||
+      (m == 11 && d == 15) ||
+      (m == 11 && d == 20) ||
+      (m == 12 && d == 25))
+      return false;
+   return true;
+  }
+
+datetime MW_NextB3BusinessDay(const datetime t)
+  {
+   datetime d = MW_NormalizeNoon(t) + 86400;
+   while(!MW_IsB3BusinessDay(d))
+      d += 86400;
+   return d;
+  }
+
+datetime MW_GetB3WinExpiryNoon(const int year, const int month)
+  {
+   MqlDateTime dt15;
+   ZeroMemory(dt15);
+   dt15.year = year;
+   dt15.mon  = month;
+   dt15.day  = 15;
+   dt15.hour = 12;
+   dt15.min  = 0;
+   dt15.sec  = 0;
+   datetime t15 = StructToTime(dt15);
+   TimeToStruct(t15, dt15);
+
+   // MQL5 day_of_week: 0=Dom, 1=Seg, 2=Ter, 3=Qua, 4=Qui, 5=Sex, 6=Sab
+   int days_to_wed = 3 - dt15.day_of_week;
+   datetime wed = t15 + days_to_wed * 86400;
+   datetime cands[3];
+   cands[0] = wed - 7 * 86400;
+   cands[1] = wed;
+   cands[2] = wed + 7 * 86400;
+
+   datetime expiry = cands[0];
+   double best_abs = MathAbs((double)(cands[0] - t15));
+   for(int i = 1; i < 3; i++)
+     {
+      double dist = MathAbs((double)(cands[i] - t15));
+      if(dist < best_abs)
+        {
+         best_abs = dist;
+         expiry = cands[i];
+        }
+     }
+   while(!MW_IsB3BusinessDay(expiry))
+      expiry += 86400;
+   return expiry;
+  }
+
+string MW_GetActiveB3WinSymbol(const datetime ref_t)
+  {
+   datetime use_t = (ref_t >= D'2025.01.01') ? ref_t : TimeLocal();
+   datetime eff_t = MW_NormalizeNoon(use_t);
+   if(!MW_IsB3BusinessDay(eff_t))
+      eff_t = MW_NextB3BusinessDay(eff_t);
+
+   MqlDateTime dt;
+   TimeToStruct(eff_t, dt);
+   int y = dt.year;
+   int m = dt.mon;
+   int active_m = m;
+   int active_y = y;
+
+   if((m % 2) == 1)
+     {
+      active_m = m + 1;
+      active_y = y;
+     }
+   else
+     {
+      datetime exp_this = MW_GetB3WinExpiryNoon(y, m);
+      if(eff_t >= exp_this)
+        {
+         if(m == 12)
+           {
+            active_m = 2;
+            active_y = y + 1;
+           }
+         else
+           {
+            active_m = m + 2;
+            active_y = y;
+           }
+        }
+      else
+        {
+         active_m = m;
+         active_y = y;
+        }
+     }
+
+   string code = "G";
+   if(active_m == 4)       code = "J";
+   else if(active_m == 6)  code = "M";
+   else if(active_m == 8)  code = "Q";
+   else if(active_m == 10) code = "V";
+   else if(active_m == 12) code = "Z";
+   return StringFormat("WIN%s%02d", code, active_y % 100);
+  }
+
+string MW_GetActiveB3WdoSymbol(const datetime ref_t)
+  {
+   datetime use_t = (ref_t >= D'2025.01.01') ? ref_t : TimeLocal();
+   datetime eff_t = MW_NormalizeNoon(use_t);
+   if(!MW_IsB3BusinessDay(eff_t))
+      eff_t = MW_NextB3BusinessDay(eff_t);
+   datetime nxt_t = MW_NextB3BusinessDay(eff_t);
+
+   MqlDateTime dt_eff, dt_nxt;
+   TimeToStruct(eff_t, dt_eff);
+   TimeToStruct(nxt_t, dt_nxt);
+
+   int act_y = dt_eff.year;
+   int act_m = (dt_nxt.mon != dt_eff.mon) ? (dt_eff.mon + 2) : (dt_eff.mon + 1);
+   if(act_m > 12)
+     {
+      act_m -= 12;
+      act_y += 1;
+     }
+
+   string codes[13] = {"", "F", "G", "H", "J", "K", "M", "N", "Q", "U", "V", "X", "Z"};
+   return StringFormat("WDO%s%02d", codes[act_m], act_y % 100);
+  }
+
+bool MW_IsIndividualWinContract(const string sym)
+  {
+   if(StringLen(sym) != 6 || StringSubstr(sym, 0, 3) != "WIN")
+      return false;
+   ushort c3 = StringGetCharacter(sym, 3);
+   ushort c4 = StringGetCharacter(sym, 4);
+   ushort c5 = StringGetCharacter(sym, 5);
+   return (c3 >= 'A' && c3 <= 'Z' && c4 >= '0' && c4 <= '9' && c5 >= '0' && c5 <= '9');
+  }
+
+bool MW_IsIndividualWdoContract(const string sym)
+  {
+   if(StringLen(sym) != 6 || StringSubstr(sym, 0, 3) != "WDO")
+      return false;
+   ushort c3 = StringGetCharacter(sym, 3);
+   ushort c4 = StringGetCharacter(sym, 4);
+   ushort c5 = StringGetCharacter(sym, 5);
+   return (c3 >= 'A' && c3 <= 'Z' && c4 >= '0' && c4 <= '9' && c5 >= '0' && c5 <= '9');
+  }
+
 #endif
