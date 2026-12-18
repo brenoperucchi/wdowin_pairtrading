@@ -305,6 +305,7 @@ function FluxoRealAsgChart({
     sessionDate = "",
     payloadDate = "",
     precomputedDivs = null,
+    opsLedger = null,
     compassData = null,
     embeddedHeader = null,
     isSideBySide = false,
@@ -314,6 +315,9 @@ function FluxoRealAsgChart({
     // M5 ou M1 vem da URL, um parâmetro por ativo (?tf_win=m1, ?tf_wdo=m1; sem o parâmetro = M5).
     const [tfParam, setTfParam] = useUrlParam(`tf_${String(symKey).toLowerCase()}`);
     const chartTf = parseEnum(tfParam, ["m1"], "") === "m1" ? "M1" : "M5"; // "M5" | "M1"
+    // Saída mostrada nas operações registradas (?saida=fixa; sem parâmetro = stop do card + sinal oposto)
+    const [saidaParam, setSaidaParam] = useUrlParam("saida");
+    const opsExitKey = parseEnum(saidaParam, ["fixa"], "") === "fixa" ? "fixo" : "card_op";
     const setChartTf = useCallback((tf, opts) => setTfParam(tf === "M1" ? "m1" : "", opts), [setTfParam]);
     const [m1AssetData, setM1AssetData] = useState(null);
     const [m1Loading, setM1Loading] = useState(false);
@@ -649,6 +653,13 @@ function FluxoRealAsgChart({
         engineBars.length >= 5 &&
         Array.isArray(precomputedDivs)
     ) ? precomputedDivs : null;
+    // Operações congeladas (core/div_ops_ledger.py, gravadas pelo publicador barra a barra): quando existem para o
+    // pregão e ativo da tela, são elas que o gráfico desenha; nada é recalculado no navegador.
+    const ledgerForDay = (
+        opsLedger && String(symKey || "").toUpperCase() === "WIN" &&
+        (!targetDateIso || String(opsLedger.date || "") === targetDateIso)
+    ) ? opsLedger : null;
+    const ledgerExit = ledgerForDay?.exits?.[opsExitKey] || null;
     const engineReqKey = (isDivSignalsHost() && ["v2.1", "v2.2", "v3.1", "v3.2"].includes(divEngine) && engineBars.length >= 5)
         ? `${engineScopeKey}|${engineBars.length}|${lastEngineBar.time}|${lastEngineBar.high}|${lastEngineBar.low}|${(allWalls || []).length}|${engineTradesKey}`
         : "";
@@ -2567,8 +2578,43 @@ function FluxoRealAsgChart({
                                         title="Exibir ou ocultar os sinais numerados (1, 2, 3...) no gráfico"
                                     >
                                         {on && <span className="mw-dot-accent" />}
-                                        <span>Sinais{on ? ` (${busy ? "…" : err ? "erro" : totalDayDivCount})` : ""}</span>
+                                        <span>Sinais{on ? ` (${ledgerExit ? ledgerExit.ops.length : busy ? "…" : err ? "erro" : totalDayDivCount})` : ""}</span>
                                     </button>
+                                    {on && ledgerExit && (() => {
+                                        const done = ledgerExit.ops.filter((o) => o.status === "ENCERRADA");
+                                        const nOpen = ledgerExit.ops.length - done.length;
+                                        const tot = done.reduce((a, o) => a + Number(o.pts || 0), 0);
+                                        const rebuilt = ledgerForDay.source === "reconstruido";
+                                        return (
+                                            <>
+                                                <div className="mw-track" role="group" aria-label="Saída das operações">
+                                                    {[{ id: "card_op", label: "Stop card + oposto", url: "" }, { id: "fixo", label: "Fixa 280/240", url: "fixa" }].map((o) => (
+                                                        <button
+                                                            key={o.id}
+                                                            type="button"
+                                                            className="mw-btn"
+                                                            data-active={opsExitKey === o.id ? "true" : "false"}
+                                                            onClick={() => setSaidaParam(o.url)}
+                                                            title="Regra de saída usada nas operações registradas"
+                                                        >
+                                                            {opsExitKey === o.id && <span className="mw-dot-accent" />}
+                                                            <span>{o.label}</span>
+                                                        </button>
+                                                    ))}
+                                                </div>
+                                                <span
+                                                    className="mw-mono"
+                                                    data-testid="ops-ledger-summary"
+                                                    style={{ fontSize: 11, alignSelf: "center", color: tot >= 0 ? "var(--mw-pos)" : "var(--mw-neg)" }}
+                                                    title={rebuilt
+                                                        ? "Registro reconstruído barra a barra depois do pregão (mesma regra, mas não foi visto ao vivo)."
+                                                        : "Registro ao vivo: cada operação foi gravada no momento em que aconteceu e não muda depois."}
+                                                >
+                                                    {`${ledgerExit.ops.length} op · ${formatPtsLabel(tot, false)}${nOpen ? ` · ${nOpen} em operação` : ""}${rebuilt ? " · reconstruído" : ""}`}
+                                                </span>
+                                            </>
+                                        );
+                                    })()}
                                     {on && (
                                         <button
                                             type="button"
@@ -2993,17 +3039,30 @@ function FluxoRealAsgChart({
                         </g>
                     );
                 })()}
-                {isDivSignalsHost() && showSwingDivLines && swingDivergences.length > 0 && !isNarrow && (() => {
+                {isDivSignalsHost() && showSwingDivLines && (swingDivergences.length > 0 || ledgerExit) && !isNarrow && (() => {
                     const legEnd = isWallsHost ? padL + (useM1Active ? 276 : 156) + 300 : padL + 170;
                     const lx = padL + plotW - 165;
                     if (lx < legEnd + 10) return null;
                     return (
                         <g fontSize="10.5" fontFamily="var(--sans)" fill="#848da2" pointerEvents="none">
                             <polygon points={`${lx},6.5 ${lx + 5.5},12 ${lx},17.5 ${lx - 5.5},12`} fill="#0e1118" stroke="#d4a259" strokeWidth="1.6" />
-                            <text x={lx + 10} y="15.5">maior mov. a favor</text>
-                            <line x1={lx + 92 - 4} y1="8" x2={lx + 92 + 4} y2="16" stroke="#e5484d" strokeWidth="1.9" strokeLinecap="round" />
-                            <line x1={lx + 92 - 4} y1="16" x2={lx + 92 + 4} y2="8" stroke="#e5484d" strokeWidth="1.9" strokeLinecap="round" />
-                            <text x={lx + 102} y="15.5">stop</text>
+                            <text x={lx + 10} y="15.5">{ledgerExit ? "saída" : "maior mov. a favor"}</text>
+                            {(() => {
+                                const sx = lx + (ledgerExit ? 48 : 92);
+                                return (
+                                    <>
+                                        <line x1={sx - 4} y1="8" x2={sx + 4} y2="16" stroke="#e5484d" strokeWidth="1.9" strokeLinecap="round" />
+                                        <line x1={sx - 4} y1="16" x2={sx + 4} y2="8" stroke="#e5484d" strokeWidth="1.9" strokeLinecap="round" />
+                                        <text x={sx + 10} y="15.5">stop</text>
+                                        {ledgerExit && (
+                                            <>
+                                                <circle cx={sx + 46} cy="12" r="4.5" fill="none" stroke="#4cc38a" strokeWidth="1.8" />
+                                                <text x={sx + 56} y="15.5">em operação</text>
+                                            </>
+                                        )}
+                                    </>
+                                );
+                            })()}
                         </g>
                     );
                 })()}
@@ -4544,7 +4603,106 @@ function FluxoRealAsgChart({
                 })()}
 
                 {/* ── SINAIS NUMERADOS (1, 2, 3...) ESTILO CARD IG + LINHAS DE DIVERGÊNCIA OPCIONAIS / NO HOVER ── */}
-                {isDivSignalsHost() && showSwingDivLines && (() => {
+                {isDivSignalsHost() && showSwingDivLines && ledgerExit && (() => {
+                    // ── OPERAÇÕES CONGELADAS (registro ao vivo): entrada no gatilho, stop/alvo e saída como aconteceram ──
+                    const idxAtTime = (t) => {
+                        const k = String(t || "").slice(0, 5);
+                        return k ? series.findIndex((pt) => pt && !pt.is_prev_day && String(pt.time || "").slice(0, 5) === k) : -1;
+                    };
+                    const clampY = (price) => Math.max(p1Top + 4, Math.min(p1Bot - 4, toY1(price)));
+                    const todayPts = series.filter((pt) => pt && !pt.is_prev_day && pt.time);
+                    const lastPt = todayPts[todayPts.length - 1];
+                    const lastIdx = lastPt ? series.indexOf(lastPt) : -1;
+                    const lastClose = lastPt ? Number(lastPt.close) : NaN;
+                    const r = isNarrow ? 9 : 10;
+                    const reasonTxt = { stop: "stop", alvo: "alvo", oposto: "sinal oposto", tempo: "tempo máximo", fim: "fim do dia" };
+                    const hhmm = (iso) => String(iso || "").slice(11, 16);
+                    // Marcadores de entrada (C1, V2...) primeiro; as etiquetas de resultado desviam deles e umas das outras.
+                    const badges = ledgerExit.ops.map((op) => {
+                        const iE = idxAtTime(op.entry_time);
+                        if (iE < 0) return null;
+                        const yE0 = clampY(op.entry_price);
+                        return { x: toX(iE), y: op.side > 0 ? Math.min(p1Bot - r, yE0 + r + 8) : Math.max(p1Top + r, yE0 - r - 8) };
+                    });
+                    const taken = badges.filter(Boolean).map((b) => ({ x0: b.x - r - 2, x1: b.x + r + 2, y0: b.y - r - 2, y1: b.y + r + 2 }));
+                    const placeTag = (tx, ty, tw) => {
+                        const hit = (y) => taken.some((t) => tx < t.x1 && tx + tw > t.x0 && y < t.y1 && y + 17 > t.y0);
+                        let y = ty;
+                        for (let step = 1; step <= 8 && hit(y); step += 1) {
+                            const cand = [ty - step * 19, ty + step * 19].filter((c) => c >= p1Top + 2 && c <= p1Bot - 18);
+                            const free = cand.find((c) => !hit(c));
+                            if (free !== undefined) { y = free; break; }
+                        }
+                        taken.push({ x0: tx, x1: tx + tw, y0: y, y1: y + 17 });
+                        return y;
+                    };
+                    return (
+                        <g data-testid="ops-ledger-layer">
+                            {ledgerExit.ops.map((op, opIdx) => {
+                                const iE = idxAtTime(op.entry_time);
+                                if (iE < 0) return null;
+                                const isOpen = op.status === "EM_OPERACAO";
+                                const iX = isOpen ? lastIdx : idxAtTime(op.exit_time);
+                                const xE = toX(iE);
+                                const yE = clampY(op.entry_price);
+                                const xX = iX >= 0 ? toX(iX) : xE;
+                                const col = op.side > 0 ? "#4cc38a" : "#e5484d";
+                                const pts = isOpen ? (Number.isFinite(lastClose) ? op.side * (lastClose - op.entry_price) : 0) : Number(op.pts || 0);
+                                const resCol = pts >= 0 ? "#4cc38a" : "#e5484d";
+                                const yX = isOpen ? clampY(lastClose) : clampY(op.exit_price);
+                                const ySl = clampY(op.stop_price);
+                                const yTp = op.target_price != null ? clampY(op.target_price) : null;
+                                const k = 4.5;
+                                const tip = [
+                                    `${op.label} ${op.direction === "COMPRA" ? "Compra" : "Venda"}`,
+                                    `gatilho ${op.trigger_time} · entrada ${op.entry_time} a ${fmtNum(op.entry_price, dec)}`,
+                                    `stop ${fmtNum(op.stop_price, dec)}${op.target_price != null ? ` · alvo ${fmtNum(op.target_price, dec)}` : ""}`,
+                                    isOpen
+                                        ? `EM OPERAÇÃO · agora ${formatPtsLabel(pts, false)}`
+                                        : `saída ${op.exit_time} (${reasonTxt[op.exit_reason] || op.exit_reason}) a ${fmtNum(op.exit_price, dec)} · ${formatPtsLabel(pts, false)}`,
+                                    `registrada às ${hhmm(op.opened_at)}${op.catchup ? " (em atraso)" : ""}`,
+                                ].join("\n");
+                                const tag = isOpen ? `${op.label} ${formatPtsLabel(pts, false)} ●` : `${op.label} ${formatPtsLabel(pts, false)}`;
+                                const tw = tag.length * 6.2 + 10;
+                                const tx = xX + 8 + tw > padL + plotW ? xX - 8 - tw : xX + 8;
+                                const ty = placeTag(tx, Math.max(p1Top + 2, Math.min(p1Bot - 18, yX - 9)), tw);
+                                const yBadge = badges[opIdx] ? badges[opIdx].y : yE;
+                                return (
+                                    <g key={`ops-${op.label}`} data-op-label={op.label} data-op-status={op.status}>
+                                        <title>{tip}</title>
+                                        <line x1={xE} y1={ySl} x2={xX} y2={ySl} stroke="#e5484d" strokeWidth="1" strokeDasharray="2,3" strokeOpacity="0.75" />
+                                        {yTp != null && <line x1={xE} y1={yTp} x2={xX} y2={yTp} stroke="#4cc38a" strokeWidth="1" strokeDasharray="2,3" strokeOpacity="0.75" />}
+                                        <line x1={xE} y1={yE} x2={xX} y2={yE} stroke={col} strokeWidth="1.4" strokeDasharray="4,3" />
+                                        <line x1={xX} y1={yE} x2={xX} y2={yX} stroke={resCol} strokeWidth="2" />
+                                        <circle cx={xE} cy={yE} r="3.5" fill={col} stroke="#0e1118" strokeWidth="1" />
+                                        {isOpen ? (
+                                            <circle cx={xX} cy={yX} r="5" fill="none" stroke={resCol} strokeWidth="2">
+                                                <animate attributeName="r" values="4;7;4" dur="1.6s" repeatCount="indefinite" />
+                                            </circle>
+                                        ) : op.exit_reason === "stop" ? (
+                                            <g>
+                                                <line x1={xX - k} y1={yX - k} x2={xX + k} y2={yX + k} stroke="#e5484d" strokeWidth="2.2" strokeLinecap="round" />
+                                                <line x1={xX - k} y1={yX + k} x2={xX + k} y2={yX - k} stroke="#e5484d" strokeWidth="2.2" strokeLinecap="round" />
+                                            </g>
+                                        ) : (
+                                            <polygon points={`${xX},${yX - 5.5} ${xX + 5.5},${yX} ${xX},${yX + 5.5} ${xX - 5.5},${yX}`} fill="#0e1118" stroke={resCol} strokeWidth="1.8" />
+                                        )}
+                                        <g pointerEvents="none">
+                                            <rect x={tx} y={ty} width={tw} height="17" rx="4" fill="#0e1118" stroke={resCol} strokeWidth="1.1" opacity="0.92" />
+                                            <text x={tx + tw / 2} y={ty + 12} textAnchor="middle" fill={resCol} fontSize="10" fontWeight="600" fontFamily="var(--mono)">{tag}</text>
+                                        </g>
+                                        <g>
+                                            <circle cx={xE} cy={yBadge} r={r} fill={op.side > 0 ? "#10231b" : "#261316"} stroke={col} strokeWidth="1.6" />
+                                            <text x={xE} y={yBadge + 3.5} textAnchor="middle" fill={col} fontSize={isNarrow ? 8.5 : 9.5} fontWeight="700" fontFamily="var(--mono)">{op.label}</text>
+                                        </g>
+                                    </g>
+                                );
+                            })}
+                        </g>
+                    );
+                })()}
+
+                {isDivSignalsHost() && showSwingDivLines && !ledgerExit && (() => {
                     const linesToShow = showDivLines
                         ? swingDivergences
                         : activeFocusDivId
@@ -8674,6 +8832,7 @@ function SingleAssetCockpitView({ symKey, payload, manualMode = false, sessionDa
                     sessionDate={sessionDateOverride || payload.session_date || ca.ref_date || ""}
                     payloadDate={payload.session_date || ca.ref_date || ""}
                     precomputedDivs={ca.engine_divs_v32}
+                    opsLedger={ca.ops_ledger || null}
                     compassData={compassData}
                     embeddedHeader={manualEmbeddedHeader}
                     isSideBySide={isSideBySide}
