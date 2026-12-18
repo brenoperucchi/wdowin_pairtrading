@@ -21,7 +21,9 @@ from pathlib import Path
 
 # Arquivos do motor que rodam no mt5-a (um nível de pasta, só .py) e o server.py (a porta de dados do pregão: a rota
 # /api/eod-walls-audit e o morning-brief dependem dele; em 14/12/2026 o do ks4 estava parado em 23/11).
-ENGINE_GLOBS = ("gex/engine/*.py", "core/*.py", "server.py")
+# scripts/cloud_publisher.py: é ele que grava o registro das operações do motor único (core/div_ops_ledger.py); em
+# 18/12/2026 o do ks4 ainda era o de antes do registro e a produção só mostrava operações reconstruídas.
+ENGINE_GLOBS = ("gex/engine/*.py", "core/*.py", "server.py", "scripts/cloud_publisher.py")
 REMOTE_ROOT = "/home/app/mt5-wine-lab/prefix-a/drive_c/magicwalls"
 
 

@@ -133,3 +133,10 @@ def test_server_py_is_part_of_what_the_engine_deploy_syncs():
     assert "server.py" in ed.ENGINE_GLOBS
     assert ed._matches("server.py")
     assert not ed._matches("scripts/server.py")
+
+
+def test_publisher_is_part_of_what_the_engine_deploy_syncs():
+    """Em 18/12/2026 o publicador do ks4 era o de antes do registro de operações (sem OpsLedger): o motor único estava
+    no ks4, mas ninguém gravava as operações ao vivo. O deploy do motor precisa levar o publicador junto."""
+    assert ed._matches("scripts/cloud_publisher.py")
+    assert not ed._matches("scripts/painel_publico.py")
