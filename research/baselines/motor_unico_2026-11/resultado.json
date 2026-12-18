@@ -1,0 +1,1584 @@
+{
+ "meta": {
+  "capturado_em": "2026-12-18T13:38:14",
+  "commit": "c604e9e",
+  "base": "http://127.0.0.1:8081",
+  "dias": [
+   "2026-11-13",
+   "2026-11-16",
+   "2026-11-17",
+   "2026-11-18",
+   "2026-11-19",
+   "2026-11-23",
+   "2026-11-24",
+   "2026-11-25",
+   "2026-11-26",
+   "2026-11-27",
+   "2026-11-30"
+  ],
+  "totais": {
+   "WIN/card_op": {
+    "ops": 47,
+    "pos": 14,
+    "neg": 33,
+    "pts": -780.0
+   },
+   "WIN/fixo": {
+    "ops": 56,
+    "pos": 29,
+    "neg": 27,
+    "pts": -600.0
+   },
+   "WDO/card_op": {
+    "ops": 38,
+    "pos": 16,
+    "neg": 22,
+    "pts": 150.5
+   }
+  }
+ },
+ "resultado": {
+  "2026-11-13": {
+   "WIN": {
+    "card_op": [
+     {
+      "side": -1,
+      "entry_time": "11:15",
+      "entry_price": 173425.0,
+      "exit_time": "11:35",
+      "exit_price": 173740.0,
+      "exit_reason": "oposto",
+      "pts": -315.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": -1,
+      "entry_time": "12:05",
+      "entry_price": 174115.0,
+      "exit_time": "12:05",
+      "exit_price": 174245.0,
+      "exit_reason": "stop",
+      "pts": -130.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": -1,
+      "entry_time": "13:25",
+      "entry_price": 174145.0,
+      "exit_time": "17:55",
+      "exit_price": 174280.0,
+      "exit_reason": "fim",
+      "pts": -135.0,
+      "status": "ENCERRADA"
+     }
+    ],
+    "fixo": [
+     {
+      "side": -1,
+      "entry_time": "11:15",
+      "entry_price": 173425.0,
+      "exit_time": "11:20",
+      "exit_price": 173185.0,
+      "exit_reason": "alvo",
+      "pts": 240.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": 1,
+      "entry_time": "11:35",
+      "entry_price": 173695.0,
+      "exit_time": "11:40",
+      "exit_price": 173935.0,
+      "exit_reason": "alvo",
+      "pts": 240.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": -1,
+      "entry_time": "12:05",
+      "entry_price": 174115.0,
+      "exit_time": "12:15",
+      "exit_price": 173875.0,
+      "exit_reason": "alvo",
+      "pts": 240.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": -1,
+      "entry_time": "13:25",
+      "entry_price": 174145.0,
+      "exit_time": "13:50",
+      "exit_price": 173905.0,
+      "exit_reason": "alvo",
+      "pts": 240.0,
+      "status": "ENCERRADA"
+     }
+    ]
+   },
+   "WDO": {
+    "card_op": [
+     {
+      "side": -1,
+      "entry_time": "11:20",
+      "entry_price": 5672.5,
+      "exit_time": "12:15",
+      "exit_price": 5651.5,
+      "exit_reason": "oposto",
+      "pts": 21.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": 1,
+      "entry_time": "12:25",
+      "entry_price": 5654.0,
+      "exit_time": "12:45",
+      "exit_price": 5649.0,
+      "exit_reason": "stop",
+      "pts": -5.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": 1,
+      "entry_time": "13:25",
+      "entry_price": 5654.0,
+      "exit_time": "17:55",
+      "exit_price": 5676.5,
+      "exit_reason": "fim",
+      "pts": 22.5,
+      "status": "ENCERRADA"
+     }
+    ]
+   }
+  },
+  "2026-11-16": {
+   "WIN": {
+    "card_op": [
+     {
+      "side": -1,
+      "entry_time": "10:10",
+      "entry_price": 173395.0,
+      "exit_time": "11:05",
+      "exit_price": 172320.0,
+      "exit_reason": "oposto",
+      "pts": 1075.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": 1,
+      "entry_time": "11:50",
+      "entry_price": 171840.0,
+      "exit_time": "12:35",
+      "exit_price": 171155.0,
+      "exit_reason": "stop",
+      "pts": -685.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": 1,
+      "entry_time": "13:50",
+      "entry_price": 171200.0,
+      "exit_time": "14:05",
+      "exit_price": 170870.0,
+      "exit_reason": "stop",
+      "pts": -330.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": 1,
+      "entry_time": "14:25",
+      "entry_price": 171115.0,
+      "exit_time": "14:35",
+      "exit_price": 170820.0,
+      "exit_reason": "stop",
+      "pts": -295.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": 1,
+      "entry_time": "15:50",
+      "entry_price": 170365.0,
+      "exit_time": "17:55",
+      "exit_price": 170835.0,
+      "exit_reason": "fim",
+      "pts": 470.0,
+      "status": "ENCERRADA"
+     }
+    ],
+    "fixo": [
+     {
+      "side": -1,
+      "entry_time": "10:10",
+      "entry_price": 173395.0,
+      "exit_time": "10:15",
+      "exit_price": 173155.0,
+      "exit_reason": "alvo",
+      "pts": 240.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": 1,
+      "entry_time": "11:50",
+      "entry_price": 171840.0,
+      "exit_time": "11:50",
+      "exit_price": 172080.0,
+      "exit_reason": "alvo",
+      "pts": 240.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": 1,
+      "entry_time": "13:50",
+      "entry_price": 171200.0,
+      "exit_time": "14:05",
+      "exit_price": 170920.0,
+      "exit_reason": "stop",
+      "pts": -280.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": 1,
+      "entry_time": "14:25",
+      "entry_price": 171115.0,
+      "exit_time": "14:35",
+      "exit_price": 170835.0,
+      "exit_reason": "stop",
+      "pts": -280.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": 1,
+      "entry_time": "15:50",
+      "entry_price": 170365.0,
+      "exit_time": "16:20",
+      "exit_price": 170605.0,
+      "exit_reason": "alvo",
+      "pts": 240.0,
+      "status": "ENCERRADA"
+     }
+    ]
+   },
+   "WDO": {
+    "card_op": [
+     {
+      "side": -1,
+      "entry_time": "09:40",
+      "entry_price": 5701.5,
+      "exit_time": "10:00",
+      "exit_price": 5711.0,
+      "exit_reason": "stop",
+      "pts": -9.5,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": -1,
+      "entry_time": "10:45",
+      "entry_price": 5738.0,
+      "exit_time": "11:30",
+      "exit_price": 5751.0,
+      "exit_reason": "stop",
+      "pts": -13.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": 1,
+      "entry_time": "12:00",
+      "entry_price": 5761.5,
+      "exit_time": "15:15",
+      "exit_price": 5802.5,
+      "exit_reason": "oposto",
+      "pts": 41.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": -1,
+      "entry_time": "15:25",
+      "entry_price": 5800.0,
+      "exit_time": "15:55",
+      "exit_price": 5810.0,
+      "exit_reason": "stop",
+      "pts": -10.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": -1,
+      "entry_time": "16:05",
+      "entry_price": 5799.5,
+      "exit_time": "17:55",
+      "exit_price": 5803.0,
+      "exit_reason": "fim",
+      "pts": -3.5,
+      "status": "ENCERRADA"
+     }
+    ]
+   }
+  },
+  "2026-11-17": {
+   "WIN": {
+    "card_op": [
+     {
+      "side": -1,
+      "entry_time": "10:55",
+      "entry_price": 171820.0,
+      "exit_time": "10:55",
+      "exit_price": 172110.0,
+      "exit_reason": "stop",
+      "pts": -290.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": -1,
+      "entry_time": "11:10",
+      "entry_price": 172265.0,
+      "exit_time": "11:30",
+      "exit_price": 172545.0,
+      "exit_reason": "stop",
+      "pts": -280.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": -1,
+      "entry_time": "11:55",
+      "entry_price": 172645.0,
+      "exit_time": "12:25",
+      "exit_price": 173405.0,
+      "exit_reason": "stop",
+      "pts": -760.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": 1,
+      "entry_time": "13:05",
+      "entry_price": 172945.0,
+      "exit_time": "13:20",
+      "exit_price": 172570.0,
+      "exit_reason": "stop",
+      "pts": -375.0,
+      "status": "ENCERRADA"
+     }
+    ],
+    "fixo": [
+     {
+      "side": -1,
+      "entry_time": "10:55",
+      "entry_price": 171820.0,
+      "exit_time": "10:55",
+      "exit_price": 172100.0,
+      "exit_reason": "stop",
+      "pts": -280.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": -1,
+      "entry_time": "11:10",
+      "entry_price": 172265.0,
+      "exit_time": "11:30",
+      "exit_price": 172545.0,
+      "exit_reason": "stop",
+      "pts": -280.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": -1,
+      "entry_time": "11:55",
+      "entry_price": 172645.0,
+      "exit_time": "11:55",
+      "exit_price": 172925.0,
+      "exit_reason": "stop",
+      "pts": -280.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": 1,
+      "entry_time": "13:05",
+      "entry_price": 172945.0,
+      "exit_time": "13:20",
+      "exit_price": 172665.0,
+      "exit_reason": "stop",
+      "pts": -280.0,
+      "status": "ENCERRADA"
+     }
+    ]
+   },
+   "WDO": {
+    "card_op": [
+     {
+      "side": -1,
+      "entry_time": "10:50",
+      "entry_price": 5809.0,
+      "exit_time": "11:10",
+      "exit_price": 5787.0,
+      "exit_reason": "oposto",
+      "pts": 22.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": 1,
+      "entry_time": "11:20",
+      "entry_price": 5791.0,
+      "exit_time": "17:55",
+      "exit_price": 5786.0,
+      "exit_reason": "fim",
+      "pts": -5.0,
+      "status": "ENCERRADA"
+     }
+    ]
+   }
+  },
+  "2026-11-18": {
+   "WIN": {
+    "card_op": [
+     {
+      "side": -1,
+      "entry_time": "11:15",
+      "entry_price": 170970.0,
+      "exit_time": "11:25",
+      "exit_price": 171455.0,
+      "exit_reason": "stop",
+      "pts": -485.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": -1,
+      "entry_time": "11:45",
+      "entry_price": 170835.0,
+      "exit_time": "14:05",
+      "exit_price": 168630.0,
+      "exit_reason": "oposto",
+      "pts": 2205.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": 1,
+      "entry_time": "14:20",
+      "entry_price": 168885.0,
+      "exit_time": "17:55",
+      "exit_price": 169005.0,
+      "exit_reason": "fim",
+      "pts": 120.0,
+      "status": "ENCERRADA"
+     }
+    ],
+    "fixo": [
+     {
+      "side": -1,
+      "entry_time": "11:15",
+      "entry_price": 170970.0,
+      "exit_time": "11:20",
+      "exit_price": 171250.0,
+      "exit_reason": "stop",
+      "pts": -280.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": -1,
+      "entry_time": "11:45",
+      "entry_price": 170835.0,
+      "exit_time": "12:00",
+      "exit_price": 170595.0,
+      "exit_reason": "alvo",
+      "pts": 240.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": 1,
+      "entry_time": "14:20",
+      "entry_price": 168885.0,
+      "exit_time": "14:25",
+      "exit_price": 169125.0,
+      "exit_reason": "alvo",
+      "pts": 240.0,
+      "status": "ENCERRADA"
+     }
+    ]
+   },
+   "WDO": {
+    "card_op": [
+     {
+      "side": 1,
+      "entry_time": "11:15",
+      "entry_price": 5818.0,
+      "exit_time": "11:25",
+      "exit_price": 5806.0,
+      "exit_reason": "stop",
+      "pts": -12.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": 1,
+      "entry_time": "11:45",
+      "entry_price": 5808.0,
+      "exit_time": "11:50",
+      "exit_price": 5800.0,
+      "exit_reason": "stop",
+      "pts": -8.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": 1,
+      "entry_time": "12:05",
+      "entry_price": 5805.0,
+      "exit_time": "13:35",
+      "exit_price": 5840.0,
+      "exit_reason": "oposto",
+      "pts": 35.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": -1,
+      "entry_time": "14:20",
+      "entry_price": 5845.0,
+      "exit_time": "15:15",
+      "exit_price": 5855.5,
+      "exit_reason": "stop",
+      "pts": -10.5,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": -1,
+      "entry_time": "15:25",
+      "entry_price": 5851.0,
+      "exit_time": "15:40",
+      "exit_price": 5858.5,
+      "exit_reason": "stop",
+      "pts": -7.5,
+      "status": "ENCERRADA"
+     }
+    ]
+   }
+  },
+  "2026-11-19": {
+   "WIN": {
+    "card_op": [
+     {
+      "side": -1,
+      "entry_time": "10:10",
+      "entry_price": 169230.0,
+      "exit_time": "10:15",
+      "exit_price": 169350.0,
+      "exit_reason": "oposto",
+      "pts": -120.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": 1,
+      "entry_time": "10:20",
+      "entry_price": 169355.0,
+      "exit_time": "11:00",
+      "exit_price": 168985.0,
+      "exit_reason": "stop",
+      "pts": -370.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": 1,
+      "entry_time": "11:10",
+      "entry_price": 169370.0,
+      "exit_time": "11:45",
+      "exit_price": 169500.0,
+      "exit_reason": "oposto",
+      "pts": 130.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": -1,
+      "entry_time": "11:50",
+      "entry_price": 169505.0,
+      "exit_time": "13:20",
+      "exit_price": 168085.0,
+      "exit_reason": "oposto",
+      "pts": 1420.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": 1,
+      "entry_time": "13:50",
+      "entry_price": 168130.0,
+      "exit_time": "13:50",
+      "exit_price": 167720.0,
+      "exit_reason": "stop",
+      "pts": -410.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": 1,
+      "entry_time": "14:25",
+      "entry_price": 168020.0,
+      "exit_time": "17:55",
+      "exit_price": 167620.0,
+      "exit_reason": "fim",
+      "pts": -400.0,
+      "status": "ENCERRADA"
+     }
+    ],
+    "fixo": [
+     {
+      "side": -1,
+      "entry_time": "10:10",
+      "entry_price": 169230.0,
+      "exit_time": "10:20",
+      "exit_price": 169510.0,
+      "exit_reason": "stop",
+      "pts": -280.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": 1,
+      "entry_time": "10:25",
+      "entry_price": 169580.0,
+      "exit_time": "10:30",
+      "exit_price": 169300.0,
+      "exit_reason": "stop",
+      "pts": -280.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": -1,
+      "entry_time": "11:00",
+      "entry_price": 169425.0,
+      "exit_time": "11:00",
+      "exit_price": 169185.0,
+      "exit_reason": "alvo",
+      "pts": 240.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": 1,
+      "entry_time": "11:10",
+      "entry_price": 169370.0,
+      "exit_time": "11:10",
+      "exit_price": 169610.0,
+      "exit_reason": "alvo",
+      "pts": 240.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": -1,
+      "entry_time": "11:50",
+      "entry_price": 169505.0,
+      "exit_time": "11:50",
+      "exit_price": 169265.0,
+      "exit_reason": "alvo",
+      "pts": 240.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": 1,
+      "entry_time": "13:20",
+      "entry_price": 168195.0,
+      "exit_time": "13:25",
+      "exit_price": 167915.0,
+      "exit_reason": "stop",
+      "pts": -280.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": 1,
+      "entry_time": "13:50",
+      "entry_price": 168130.0,
+      "exit_time": "13:50",
+      "exit_price": 167850.0,
+      "exit_reason": "stop",
+      "pts": -280.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": 1,
+      "entry_time": "14:25",
+      "entry_price": 168020.0,
+      "exit_time": "14:50",
+      "exit_price": 168260.0,
+      "exit_reason": "alvo",
+      "pts": 240.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": 1,
+      "entry_time": "16:30",
+      "entry_price": 167420.0,
+      "exit_time": "16:30",
+      "exit_price": 167660.0,
+      "exit_reason": "alvo",
+      "pts": 240.0,
+      "status": "ENCERRADA"
+     }
+    ]
+   },
+   "WDO": {
+    "card_op": [
+     {
+      "side": 1,
+      "entry_time": "10:40",
+      "entry_price": 5888.5,
+      "exit_time": "11:15",
+      "exit_price": 5877.0,
+      "exit_reason": "stop",
+      "pts": -11.5,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": 1,
+      "entry_time": "11:30",
+      "entry_price": 5914.0,
+      "exit_time": "12:05",
+      "exit_price": 5874.0,
+      "exit_reason": "stop",
+      "pts": -40.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": -1,
+      "entry_time": "12:10",
+      "entry_price": 5881.5,
+      "exit_time": "13:30",
+      "exit_price": 5939.5,
+      "exit_reason": "stop",
+      "pts": -58.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": -1,
+      "entry_time": "13:40",
+      "entry_price": 5922.5,
+      "exit_time": "16:45",
+      "exit_price": 5942.5,
+      "exit_reason": "stop",
+      "pts": -20.0,
+      "status": "ENCERRADA"
+     }
+    ]
+   }
+  },
+  "2026-11-23": {
+   "WIN": {
+    "card_op": [
+     {
+      "side": 1,
+      "entry_time": "10:35",
+      "entry_price": 165810.0,
+      "exit_time": "11:05",
+      "exit_price": 166525.0,
+      "exit_reason": "oposto",
+      "pts": 715.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": -1,
+      "entry_time": "11:10",
+      "entry_price": 166530.0,
+      "exit_time": "11:15",
+      "exit_price": 166865.0,
+      "exit_reason": "stop",
+      "pts": -335.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": -1,
+      "entry_time": "11:35",
+      "entry_price": 166410.0,
+      "exit_time": "17:55",
+      "exit_price": 166145.0,
+      "exit_reason": "fim",
+      "pts": 265.0,
+      "status": "ENCERRADA"
+     }
+    ],
+    "fixo": [
+     {
+      "side": 1,
+      "entry_time": "10:35",
+      "entry_price": 165810.0,
+      "exit_time": "10:45",
+      "exit_price": 166050.0,
+      "exit_reason": "alvo",
+      "pts": 240.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": -1,
+      "entry_time": "11:10",
+      "entry_price": 166530.0,
+      "exit_time": "11:10",
+      "exit_price": 166810.0,
+      "exit_reason": "stop",
+      "pts": -280.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": -1,
+      "entry_time": "11:35",
+      "entry_price": 166410.0,
+      "exit_time": "11:35",
+      "exit_price": 166170.0,
+      "exit_reason": "alvo",
+      "pts": 240.0,
+      "status": "ENCERRADA"
+     }
+    ]
+   },
+   "WDO": {
+    "card_op": [
+     {
+      "side": 1,
+      "entry_time": "09:30",
+      "entry_price": 5982.0,
+      "exit_time": "09:35",
+      "exit_price": 5991.0,
+      "exit_reason": "oposto",
+      "pts": 9.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": -1,
+      "entry_time": "09:45",
+      "entry_price": 5986.0,
+      "exit_time": "09:50",
+      "exit_price": 5999.5,
+      "exit_reason": "stop",
+      "pts": -13.5,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": 1,
+      "entry_time": "12:10",
+      "entry_price": 5975.5,
+      "exit_time": "14:05",
+      "exit_price": 5993.5,
+      "exit_reason": "oposto",
+      "pts": 18.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": -1,
+      "entry_time": "14:10",
+      "entry_price": 5993.5,
+      "exit_time": "14:40",
+      "exit_price": 6001.0,
+      "exit_reason": "stop",
+      "pts": -7.5,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": 1,
+      "entry_time": "16:10",
+      "entry_price": 5937.5,
+      "exit_time": "16:20",
+      "exit_price": 5930.5,
+      "exit_reason": "stop",
+      "pts": -7.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": 1,
+      "entry_time": "16:35",
+      "entry_price": 5938.5,
+      "exit_time": "17:55",
+      "exit_price": 5940.0,
+      "exit_reason": "fim",
+      "pts": 1.5,
+      "status": "ENCERRADA"
+     }
+    ]
+   }
+  },
+  "2026-11-24": {
+   "WIN": {
+    "card_op": [
+     {
+      "side": -1,
+      "entry_time": "10:05",
+      "entry_price": 166670.0,
+      "exit_time": "10:05",
+      "exit_price": 167175.0,
+      "exit_reason": "stop",
+      "pts": -505.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": -1,
+      "entry_time": "10:15",
+      "entry_price": 166850.0,
+      "exit_time": "10:25",
+      "exit_price": 166705.0,
+      "exit_reason": "oposto",
+      "pts": 145.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": -1,
+      "entry_time": "11:05",
+      "entry_price": 167540.0,
+      "exit_time": "11:35",
+      "exit_price": 168210.0,
+      "exit_reason": "stop",
+      "pts": -670.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": -1,
+      "entry_time": "11:55",
+      "entry_price": 168080.0,
+      "exit_time": "13:25",
+      "exit_price": 166760.0,
+      "exit_reason": "oposto",
+      "pts": 1320.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": 1,
+      "entry_time": "14:30",
+      "entry_price": 166245.0,
+      "exit_time": "15:10",
+      "exit_price": 166055.0,
+      "exit_reason": "stop",
+      "pts": -190.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": 1,
+      "entry_time": "15:45",
+      "entry_price": 166045.0,
+      "exit_time": "17:35",
+      "exit_price": 165795.0,
+      "exit_reason": "stop",
+      "pts": -250.0,
+      "status": "ENCERRADA"
+     }
+    ],
+    "fixo": [
+     {
+      "side": -1,
+      "entry_time": "10:05",
+      "entry_price": 166670.0,
+      "exit_time": "10:05",
+      "exit_price": 166950.0,
+      "exit_reason": "stop",
+      "pts": -280.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": -1,
+      "entry_time": "10:15",
+      "entry_price": 166850.0,
+      "exit_time": "10:15",
+      "exit_price": 166610.0,
+      "exit_reason": "alvo",
+      "pts": 240.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": 1,
+      "entry_time": "10:25",
+      "entry_price": 166830.0,
+      "exit_time": "10:30",
+      "exit_price": 166550.0,
+      "exit_reason": "stop",
+      "pts": -280.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": -1,
+      "entry_time": "11:05",
+      "entry_price": 167540.0,
+      "exit_time": "11:05",
+      "exit_price": 167820.0,
+      "exit_reason": "stop",
+      "pts": -280.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": -1,
+      "entry_time": "11:55",
+      "entry_price": 168080.0,
+      "exit_time": "12:00",
+      "exit_price": 168360.0,
+      "exit_reason": "stop",
+      "pts": -280.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": 1,
+      "entry_time": "13:25",
+      "entry_price": 166865.0,
+      "exit_time": "13:35",
+      "exit_price": 166585.0,
+      "exit_reason": "stop",
+      "pts": -280.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": 1,
+      "entry_time": "14:30",
+      "entry_price": 166245.0,
+      "exit_time": "14:30",
+      "exit_price": 166485.0,
+      "exit_reason": "alvo",
+      "pts": 240.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": 1,
+      "entry_time": "15:45",
+      "entry_price": 166045.0,
+      "exit_time": "16:20",
+      "exit_price": 166285.0,
+      "exit_reason": "alvo",
+      "pts": 240.0,
+      "status": "ENCERRADA"
+     }
+    ]
+   },
+   "WDO": {
+    "card_op": [
+     {
+      "side": 1,
+      "entry_time": "11:00",
+      "entry_price": 5829.5,
+      "exit_time": "14:10",
+      "exit_price": 5895.5,
+      "exit_reason": "oposto",
+      "pts": 66.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": -1,
+      "entry_time": "14:30",
+      "entry_price": 5908.0,
+      "exit_time": "17:35",
+      "exit_price": 5922.5,
+      "exit_reason": "stop",
+      "pts": -14.5,
+      "status": "ENCERRADA"
+     }
+    ]
+   }
+  },
+  "2026-11-25": {
+   "WIN": {
+    "card_op": [
+     {
+      "side": -1,
+      "entry_time": "10:20",
+      "entry_price": 165440.0,
+      "exit_time": "10:30",
+      "exit_price": 166060.0,
+      "exit_reason": "stop",
+      "pts": -620.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": 1,
+      "entry_time": "10:40",
+      "entry_price": 166120.0,
+      "exit_time": "11:45",
+      "exit_price": 165270.0,
+      "exit_reason": "stop",
+      "pts": -850.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": -1,
+      "entry_time": "12:10",
+      "entry_price": 166125.0,
+      "exit_time": "12:10",
+      "exit_price": 166395.0,
+      "exit_reason": "stop",
+      "pts": -270.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": -1,
+      "entry_time": "12:25",
+      "entry_price": 165940.0,
+      "exit_time": "12:35",
+      "exit_price": 166520.0,
+      "exit_reason": "stop",
+      "pts": -580.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": -1,
+      "entry_time": "12:45",
+      "entry_price": 166180.0,
+      "exit_time": "13:55",
+      "exit_price": 166665.0,
+      "exit_reason": "stop",
+      "pts": -485.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": -1,
+      "entry_time": "16:00",
+      "entry_price": 167930.0,
+      "exit_time": "16:25",
+      "exit_price": 168260.0,
+      "exit_reason": "stop",
+      "pts": -330.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": -1,
+      "entry_time": "16:45",
+      "entry_price": 167955.0,
+      "exit_time": "17:55",
+      "exit_price": 167990.0,
+      "exit_reason": "fim",
+      "pts": -35.0,
+      "status": "ENCERRADA"
+     }
+    ],
+    "fixo": [
+     {
+      "side": -1,
+      "entry_time": "10:20",
+      "entry_price": 165440.0,
+      "exit_time": "10:20",
+      "exit_price": 165200.0,
+      "exit_reason": "alvo",
+      "pts": 240.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": 1,
+      "entry_time": "10:40",
+      "entry_price": 166120.0,
+      "exit_time": "10:50",
+      "exit_price": 165840.0,
+      "exit_reason": "stop",
+      "pts": -280.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": -1,
+      "entry_time": "10:55",
+      "entry_price": 165750.0,
+      "exit_time": "11:05",
+      "exit_price": 166030.0,
+      "exit_reason": "stop",
+      "pts": -280.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": -1,
+      "entry_time": "12:10",
+      "entry_price": 166125.0,
+      "exit_time": "12:10",
+      "exit_price": 166405.0,
+      "exit_reason": "stop",
+      "pts": -280.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": -1,
+      "entry_time": "12:25",
+      "entry_price": 165940.0,
+      "exit_time": "12:30",
+      "exit_price": 166220.0,
+      "exit_reason": "stop",
+      "pts": -280.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": -1,
+      "entry_time": "12:45",
+      "entry_price": 166180.0,
+      "exit_time": "12:45",
+      "exit_price": 166460.0,
+      "exit_reason": "stop",
+      "pts": -280.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": -1,
+      "entry_time": "16:00",
+      "entry_price": 167930.0,
+      "exit_time": "16:15",
+      "exit_price": 167690.0,
+      "exit_reason": "alvo",
+      "pts": 240.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": -1,
+      "entry_time": "16:45",
+      "entry_price": 167955.0,
+      "exit_time": "17:00",
+      "exit_price": 167715.0,
+      "exit_reason": "alvo",
+      "pts": 240.0,
+      "status": "ENCERRADA"
+     }
+    ]
+   },
+   "WDO": {
+    "card_op": [
+     {
+      "side": 1,
+      "entry_time": "10:45",
+      "entry_price": 5893.0,
+      "exit_time": "11:20",
+      "exit_price": 5897.0,
+      "exit_reason": "oposto",
+      "pts": 4.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": -1,
+      "entry_time": "11:25",
+      "entry_price": 5897.5,
+      "exit_time": "12:30",
+      "exit_price": 5864.0,
+      "exit_reason": "oposto",
+      "pts": 33.5,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": 1,
+      "entry_time": "15:20",
+      "entry_price": 5819.5,
+      "exit_time": "17:55",
+      "exit_price": 5821.5,
+      "exit_reason": "fim",
+      "pts": 2.0,
+      "status": "ENCERRADA"
+     }
+    ]
+   }
+  },
+  "2026-11-26": {
+   "WIN": {
+    "card_op": [
+     {
+      "side": -1,
+      "entry_time": "11:40",
+      "entry_price": 175100.0,
+      "exit_time": "12:25",
+      "exit_price": 174385.0,
+      "exit_reason": "oposto",
+      "pts": 715.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": 1,
+      "entry_time": "14:00",
+      "entry_price": 174085.0,
+      "exit_time": "14:25",
+      "exit_price": 173515.0,
+      "exit_reason": "stop",
+      "pts": -570.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": 1,
+      "entry_time": "15:10",
+      "entry_price": 173895.0,
+      "exit_time": "17:30",
+      "exit_price": 176810.0,
+      "exit_reason": "oposto",
+      "pts": 2915.0,
+      "status": "ENCERRADA"
+     }
+    ],
+    "fixo": [
+     {
+      "side": -1,
+      "entry_time": "11:40",
+      "entry_price": 175100.0,
+      "exit_time": "11:40",
+      "exit_price": 174860.0,
+      "exit_reason": "alvo",
+      "pts": 240.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": 1,
+      "entry_time": "12:25",
+      "entry_price": 174350.0,
+      "exit_time": "12:35",
+      "exit_price": 174590.0,
+      "exit_reason": "alvo",
+      "pts": 240.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": 1,
+      "entry_time": "14:00",
+      "entry_price": 174085.0,
+      "exit_time": "14:10",
+      "exit_price": 173805.0,
+      "exit_reason": "stop",
+      "pts": -280.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": 1,
+      "entry_time": "15:10",
+      "entry_price": 173895.0,
+      "exit_time": "15:15",
+      "exit_price": 174135.0,
+      "exit_reason": "alvo",
+      "pts": 240.0,
+      "status": "ENCERRADA"
+     }
+    ]
+   },
+   "WDO": {
+    "card_op": [
+     {
+      "side": 1,
+      "entry_time": "10:55",
+      "entry_price": 5734.0,
+      "exit_time": "11:05",
+      "exit_price": 5726.0,
+      "exit_reason": "stop",
+      "pts": -8.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": 1,
+      "entry_time": "11:45",
+      "entry_price": 5731.0,
+      "exit_time": "13:45",
+      "exit_price": 5748.5,
+      "exit_reason": "oposto",
+      "pts": 17.5,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": -1,
+      "entry_time": "14:00",
+      "entry_price": 5739.0,
+      "exit_time": "14:10",
+      "exit_price": 5754.0,
+      "exit_reason": "stop",
+      "pts": -15.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": -1,
+      "entry_time": "15:45",
+      "entry_price": 5747.0,
+      "exit_time": "16:25",
+      "exit_price": 5755.0,
+      "exit_reason": "stop",
+      "pts": -8.0,
+      "status": "ENCERRADA"
+     }
+    ]
+   }
+  },
+  "2026-11-27": {
+   "WIN": {
+    "card_op": [
+     {
+      "side": 1,
+      "entry_time": "12:30",
+      "entry_price": 179845.0,
+      "exit_time": "12:30",
+      "exit_price": 179205.0,
+      "exit_reason": "stop",
+      "pts": -640.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": 1,
+      "entry_time": "13:35",
+      "entry_price": 178275.0,
+      "exit_time": "13:50",
+      "exit_price": 177745.0,
+      "exit_reason": "stop",
+      "pts": -530.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": 1,
+      "entry_time": "14:45",
+      "entry_price": 177310.0,
+      "exit_time": "14:45",
+      "exit_price": 177110.0,
+      "exit_reason": "stop",
+      "pts": -200.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": 1,
+      "entry_time": "15:00",
+      "entry_price": 177640.0,
+      "exit_time": "17:00",
+      "exit_price": 178800.0,
+      "exit_reason": "oposto",
+      "pts": 1160.0,
+      "status": "ENCERRADA"
+     }
+    ],
+    "fixo": [
+     {
+      "side": 1,
+      "entry_time": "12:30",
+      "entry_price": 179845.0,
+      "exit_time": "12:30",
+      "exit_price": 179565.0,
+      "exit_reason": "stop",
+      "pts": -280.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": 1,
+      "entry_time": "13:35",
+      "entry_price": 178275.0,
+      "exit_time": "13:35",
+      "exit_price": 178515.0,
+      "exit_reason": "alvo",
+      "pts": 240.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": 1,
+      "entry_time": "14:45",
+      "entry_price": 177310.0,
+      "exit_time": "14:55",
+      "exit_price": 177550.0,
+      "exit_reason": "alvo",
+      "pts": 240.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": 1,
+      "entry_time": "15:00",
+      "entry_price": 177640.0,
+      "exit_time": "15:00",
+      "exit_price": 177880.0,
+      "exit_reason": "alvo",
+      "pts": 240.0,
+      "status": "ENCERRADA"
+     }
+    ]
+   },
+   "WDO": {
+    "card_op": [
+     {
+      "side": 1,
+      "entry_time": "10:15",
+      "entry_price": 5504.5,
+      "exit_time": "11:50",
+      "exit_price": 5585.5,
+      "exit_reason": "oposto",
+      "pts": 81.0,
+      "status": "ENCERRADA"
+     }
+    ]
+   }
+  },
+  "2026-11-30": {
+   "WIN": {
+    "card_op": [
+     {
+      "side": 1,
+      "entry_time": "10:20",
+      "entry_price": 178380.0,
+      "exit_time": "10:30",
+      "exit_price": 177810.0,
+      "exit_reason": "stop",
+      "pts": -570.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": -1,
+      "entry_time": "10:55",
+      "entry_price": 178730.0,
+      "exit_time": "12:15",
+      "exit_price": 179170.0,
+      "exit_reason": "stop",
+      "pts": -440.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": -1,
+      "entry_time": "12:45",
+      "entry_price": 179505.0,
+      "exit_time": "17:55",
+      "exit_price": 179490.0,
+      "exit_reason": "fim",
+      "pts": 15.0,
+      "status": "ENCERRADA"
+     }
+    ],
+    "fixo": [
+     {
+      "side": 1,
+      "entry_time": "10:20",
+      "entry_price": 178380.0,
+      "exit_time": "10:20",
+      "exit_price": 178620.0,
+      "exit_reason": "alvo",
+      "pts": 240.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": -1,
+      "entry_time": "10:30",
+      "entry_price": 177965.0,
+      "exit_time": "10:30",
+      "exit_price": 178245.0,
+      "exit_reason": "stop",
+      "pts": -280.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": -1,
+      "entry_time": "10:55",
+      "entry_price": 178730.0,
+      "exit_time": "11:00",
+      "exit_price": 179010.0,
+      "exit_reason": "stop",
+      "pts": -280.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": -1,
+      "entry_time": "12:45",
+      "entry_price": 179505.0,
+      "exit_time": "12:50",
+      "exit_price": 179785.0,
+      "exit_reason": "stop",
+      "pts": -280.0,
+      "status": "ENCERRADA"
+     }
+    ]
+   },
+   "WDO": {
+    "card_op": [
+     {
+      "side": 1,
+      "entry_time": "09:40",
+      "entry_price": 5572.0,
+      "exit_time": "10:40",
+      "exit_price": 5593.0,
+      "exit_reason": "oposto",
+      "pts": 21.0,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": 1,
+      "entry_time": "12:00",
+      "entry_price": 5553.5,
+      "exit_time": "14:15",
+      "exit_price": 5603.0,
+      "exit_reason": "oposto",
+      "pts": 49.5,
+      "status": "ENCERRADA"
+     },
+     {
+      "side": -1,
+      "entry_time": "14:40",
+      "entry_price": 5605.0,
+      "exit_time": "14:45",
+      "exit_price": 5612.0,
+      "exit_reason": "stop",
+      "pts": -7.0,
+      "status": "ENCERRADA"
+     }
+    ]
+   }
+  }
+ }
+}

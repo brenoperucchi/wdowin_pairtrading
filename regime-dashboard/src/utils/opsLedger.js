@@ -7,14 +7,15 @@
 import { useEffect, useState } from "react";
 import { getAnchorCode, parseTimeToMinutes } from "./instagramSignalMetrics.js";
 
-/** Saídas disponíveis por ativo. A da URL é ?saida=fixa (sem parâmetro = stop do card + sinal oposto). */
+/** Saídas disponíveis por ativo. A da URL é ?saida=fixa (sem parâmetro = stop do card + sinal oposto).
+ * Na tela: Estratégia 1 = stop do card + sinal oposto; Estratégia 2 = fixa 280/240 (pedido do Breno, 18/12/2026). */
 export const OPS_EXITS = {
     WIN: [
-        { id: "card_op", label: "Stop card + oposto", url: "", rule: "stop atrás do pivô (+15 pts, mínimo 100 da entrada); sai no sinal oposto ou às 17:55" },
-        { id: "fixo", label: "Fixa 280/240", url: "fixa", rule: "stop 280 pts, alvo 240 pts, no máximo 2 horas; sai às 17:55" },
+        { id: "card_op", label: "Estratégia 1", url: "", rule: "stop atrás do pivô (+15 pts, mínimo 100 da entrada); sai no sinal oposto ou às 17:55" },
+        { id: "fixo", label: "Estratégia 2", url: "fixa", rule: "stop 280 pts, alvo 240 pts, no máximo 2 horas; sai às 17:55" },
     ],
     WDO: [
-        { id: "card_op", label: "Stop card + oposto", url: "", rule: "stop atrás do pivô (+1,0 pt, mínimo 3,0 da entrada); sai no sinal oposto ou às 17:55" },
+        { id: "card_op", label: "Estratégia 1", url: "", rule: "stop atrás do pivô (+1,0 pt, mínimo 3,0 da entrada); sai no sinal oposto ou às 17:55" },
     ],
 };
 

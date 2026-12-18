@@ -2157,13 +2157,11 @@ function FluxoRealAsgChart({
                                         <span>Operações{on ? ` (${ledgerExit ? ledgerExit.ops.length : opsState.status === "erro_motor" ? "erro" : "…"})` : ""}</span>
                                     </button>
                                     {on && ledgerExit && (() => {
-                                        const done = ledgerExit.ops.filter((o) => o.status === "ENCERRADA");
-                                        const nOpen = ledgerExit.ops.length - done.length;
-                                        const tot = done.reduce((a, o) => a + Number(o.pts || 0), 0);
+                                        // Sem resumo de pontos na barra (pedido do Breno, 18/12/2026): só a escolha da estratégia.
                                         const rebuilt = ledgerForDay.source === "reconstruido";
                                         return (
                                             <>
-                                                <div className="mw-track" role="group" aria-label="Saída das operações">
+                                                <div className="mw-track" role="group" aria-label="Estratégia das operações">
                                                     {opsExitsFor(symKey).map((o) => (
                                                         <button
                                                             key={o.id}
@@ -2171,23 +2169,13 @@ function FluxoRealAsgChart({
                                                             className="mw-btn"
                                                             data-active={opsExitKey === o.id ? "true" : "false"}
                                                             onClick={() => setSaidaParam(o.url)}
-                                                            title="Regra de saída usada nas operações registradas"
+                                                            title={`${o.label}: ${o.rule}${rebuilt ? " · registro reconstruído barra a barra depois do pregão" : ""}`}
                                                         >
                                                             {opsExitKey === o.id && <span className="mw-dot-accent" />}
                                                             <span>{o.label}</span>
                                                         </button>
                                                     ))}
                                                 </div>
-                                                <span
-                                                    className="mw-mono"
-                                                    data-testid="ops-ledger-summary"
-                                                    style={{ fontSize: 11, alignSelf: "center", color: tot >= 0 ? "var(--mw-pos)" : "var(--mw-neg)" }}
-                                                    title={rebuilt
-                                                        ? "Registro reconstruído barra a barra depois do pregão (mesma regra, mas não foi visto ao vivo)."
-                                                        : "Registro ao vivo: cada operação foi gravada no momento em que aconteceu e não muda depois."}
-                                                >
-                                                    {`${ledgerExit.ops.length} op · ${formatPtsLabel(tot, false)}${nOpen ? ` · ${nOpen} em operação` : ""}${rebuilt ? " · reconstruído" : ""}`}
-                                                </span>
                                             </>
                                         );
                                     })()}
