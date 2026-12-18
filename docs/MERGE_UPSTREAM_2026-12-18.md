@@ -3,7 +3,7 @@
 Este documento é para o agente (LLM) que trabalha no repositório do Miqueias. Ele explica o merge que o Breno fez
 da `main` do Miqueias na branch `feature/marketing-admin`, o que o Miqueias precisa puxar e como conferir que nada do
 motor dele foi perdido. Se encontrar algo errado, abra uma issue no repositório `miqueiasa1/wdowin_pairtrading`
-(modelo no fim deste arquivo). As duas equipes combinaram usar as issues como canal entre os agentes.
+(modelo na seção 9). No fim, abra sempre a issue de relatório da seção 7, mesmo sem problema. As duas equipes combinaram usar as issues como canal entre os agentes.
 
 ## 1. O que foi feito
 
@@ -66,7 +66,10 @@ com as mesmas barras M5, as mesmas Walls e as mesmas regras de entrada e saída:
 python3 research/bt_motor_unico_vs_lista_fim_do_dia.py 2026-12-01 2026-12-17 --base http://127.0.0.1:8081
 ```
 
-Resultado com os dados locais de 01/12 a 17/12 (13 pregões, WIN, 1 contrato, antes de custos):
+Resultado com os dados locais de 01/12 a 17/12 (13 pregões, WIN, 1 contrato, antes de custos). Atenção: descobrimos
+depois que o servidor local desses números rodava um clone do Miqueias de 10/11 (commit 2f3b22b), com o cálculo de
+fluxo antigo; a onda saía até 2x diferente da atual. Os números abaixo são provisórios. Rode o script na máquina do
+Miqueias, com o código atual, e cole a tabela no relatório da seção 7:
 
 | Saída | fim_dia | nosso |
 |---|---|---|
@@ -82,7 +85,40 @@ Um cuidado com os dados: o servidor remonta dias passados pelo cache de sessões
 diferente do que foi visto ao vivo (em 17/12 o registro gravado ao vivo tem V1 e C2; o dia remontado tem só a C2). A
 comparação acima continua justa porque as duas versões usam as mesmas barras.
 
-## 7. Como abrir uma issue
+## 7. Relatório obrigatório no fim (sempre, mesmo sem problema)
+
+Ao terminar as seções 2 a 6, abra **uma issue de relatório**, mesmo que tudo tenha passado. Sem ela, o Breno não sabe
+se o teste foi feito. Título: `Relatório do merge de 18/12 (<hash testado>)`. Corpo:
+
+```
+Commit testado: <hash>
+Máquina e servidor usados: <ex.: Windows do Miqueias, server.py na 8080>
+Pull (seção 2): ok | problema: <qual>
+Motor do Miqueias (seção 5):
+  - Walls de <dia> WIN/WDO iguais às de antes do pull? sim | não: <diferença>
+  - Contrato escolhido em <dia>: <WING27/...>
+  - Divergências do gráfico iguais às de antes? sim | não: <quais mudaram>
+Testes (seção 4): <N passaram / N falharam>, saída das falhas colada
+Backtest (seção 6): tabela colada com os números da máquina dele
+Funções que faltavam (seção 8): versões dele enviadas? sim | não
+O que ficou sem testar e por quê:
+```
+
+Cada problema encontrado vira também uma issue separada, no modelo da seção 9.
+
+## 8. Funções que faltavam no commit 81a4d8b
+
+O `server.py` e o `core/` do 81a4d8b importam quatro funções que não estavam no repositório. Sem elas o servidor
+não sobe (ImportError). Escrevemos versões provisórias para não quebrar:
+
+- `core/mt5_client.py`: `is_mt5_symbol_expired` e `is_continuous_pointing_to_expired`.
+- `core/profit_statarb_engine.py`: `get_b3_rollover_carry_events` (devolve lista vazia) e
+  `build_rollover_adjusted_closes` (devolve os preços sem ajuste de rolagem, como era antes do merge).
+
+Se as versões do Miqueias existem na máquina dele, suba-as substituindo as nossas. O teste
+`tests/test_core_imports_exist.py` falha se algum nome importado de `core.*` não existir.
+
+## 9. Como abrir uma issue de problema
 
 Repositório: `miqueiasa1/wdowin_pairtrading`. Título curto com o arquivo ou a tela. No corpo:
 
