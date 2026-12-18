@@ -42,7 +42,7 @@ export default function OpsCapitalDrawer({ open, onToggle, asset, ops, bars, exi
                 data-testid="ops-capital-tab"
                 onClick={onToggle}
                 aria-expanded={open}
-                title={open ? "Fechar o capital do dia" : "Abrir o capital do dia (operações do motor)"}
+                title={open ? "Fechar as negociações do dia" : "Abrir as negociações do dia"}
                 className="mw-mono"
                 style={{
                     position: "fixed",
@@ -52,12 +52,13 @@ export default function OpsCapitalDrawer({ open, onToggle, asset, ops, bars, exi
                     zIndex: 1101,
                     width: 22,
                     padding: "10px 0",
-                    border: "1px solid var(--mw-hairline)",
-                    borderRight: open ? "1px solid var(--mw-hairline)" : "none",
-                    borderLeft: `2px solid ${col}`,
+                    border: "none",
                     borderRadius: "6px 0 0 6px",
-                    background: "var(--mw-card)",
-                    color: "var(--mw-text-2)",
+                    // cor de destaque: a aba tem que parecer um botão, não a margem da página (no claro sumia no creme)
+                    background: "var(--mw-accent)",
+                    color: "var(--mw-accent-on)",
+                    boxShadow: "-2px 0 8px rgba(0,0,0,0.18)",
+                    fontWeight: 600,
                     cursor: "pointer",
                     display: "flex",
                     flexDirection: "column",
@@ -67,8 +68,8 @@ export default function OpsCapitalDrawer({ open, onToggle, asset, ops, bars, exi
                 }}
             >
                 <span style={{ fontSize: 11 }}>{open ? "›" : "‹"}</span>
-                <span style={{ writingMode: "vertical-rl", transform: "rotate(180deg)", fontSize: 10.5, whiteSpace: "nowrap" }}>
-                    Capital <span style={{ color: col, fontWeight: 600 }}>{brlTxt(c.totalBrl)}</span>
+                <span style={{ writingMode: "vertical-rl", transform: "rotate(180deg)", fontSize: 10.5, whiteSpace: "nowrap", letterSpacing: 0.3 }}>
+                    Negociações
                 </span>
             </button>
 
