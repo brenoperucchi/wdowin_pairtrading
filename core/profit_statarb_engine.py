@@ -1094,3 +1094,21 @@ def format_iaf_for_frontend(bundle: dict) -> List[dict]:
             "color": pt["color"],
         })
     return history
+
+
+# ── Ajuste de rolagem (B3) ────────────────────────────────────────────────────────────────────────────────────
+# O server.py do upstream (commit 81a4d8b) importa estas duas funções, mas o core/profit_statarb_engine.py com elas
+# não foi enviado ao repositório. Sem elas o server.py do ks4 não subia (ImportError em 18/12/2026). Estas versões
+# são neutras e repetem o comportamento de antes do merge: nenhum evento de rolagem e preços sem ajuste.
+# Quando o Miqueias enviar as versões dele, elas substituem estas.
+
+def get_b3_rollover_carry_events(symbol: str):
+    """Eventos de rolagem [(timestamp_da_rolagem, gap_de_preço), ...] do ativo contínuo. Versão neutra: nenhum."""
+    return []
+
+
+def build_rollover_adjusted_closes(closes, times, symbol: str, anchor_to_latest: bool = False, events=None):
+    """Fechamentos ajustados pelos gaps de rolagem. Versão neutra: devolve os fechamentos sem ajuste (cópia float)."""
+    if closes is None:
+        return closes
+    return np.asarray(closes, dtype=float).copy()
