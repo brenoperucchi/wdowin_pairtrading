@@ -12,6 +12,9 @@ Estratégia 1 (a Estratégia 2, fixa 280/240, não muda):
   Z-meio   A + alvo no meio da zona (o preço da Wall)
   Z-max    A + alvo no extremo da zona (borda de cima p/ compra, de baixo p/ venda)
   B+Z-meio B e Z-meio juntos
+  S2       A + a Estratégia 2 entrou na direção contrária (só WIN, que tem Estratégia 2)
+  B+Z-borda / S2+Z-borda  as combinações do pedido de 18/12: sai no que vier primeiro (stop, zona contrária,
+           divergência contrária nova, sinal contrário, 17:55)
 
 Zonas: as mesmas caixas do gráfico (regime-dashboard/src/utils/reversalZones.js): Walls de largura 2 e 3, ±200 pts
 no WIN e ±4 no WDO (meia-largura padrão; o gráfico usa a mesma quando a auditoria não responde). Para compra, a zona
@@ -46,6 +49,9 @@ VARIANTS = {
     "Z-meio": {"zone": "meio"},
     "Z-max": {"zone": "max"},
     "B + Z-meio": {"opp": "gatilho", "zone": "meio"},
+    "S2": {"opp": "estrategia2"},
+    "B + Z-borda": {"opp": "gatilho", "zone": "borda"},
+    "S2 + Z-borda": {"opp": "estrategia2", "zone": "borda"},
 }
 _orig_open_op = L._open_op
 _orig_process_entries = L._process_entries
@@ -83,8 +89,13 @@ def patched_open_op(st, mode, ev, entry_bar, entry_idx, at, catchup):
 
 
 def patched_opp_bars(st, side):
-    kinds = ("emissao", "gatilho") if CTX["variant"].get("opp") == "gatilho" else ("emissao",)
-    return {e["idx"] + 1 for e in st["events"] if e["kind"] in kinds and e["dir"] == -side}
+    opp = CTX["variant"].get("opp")
+    kinds = ("emissao", "gatilho") if opp == "gatilho" else ("emissao",)
+    bars = {e["idx"] + 1 for e in st["events"] if e["kind"] in kinds and e["dir"] == -side}
+    if opp == "estrategia2" and "fixo" in st["modes"]:
+        # a Estratégia 2 entrou na direção contrária: fecha no fechamento da barra de entrada dela
+        bars |= {o["entry_idx"] for o in st["modes"]["fixo"]["ops"] if o["side"] == -side}
+    return bars
 
 
 def patched_process_entries(st, mode, allbars, n_closed, at, catchup):
@@ -135,38 +146,77 @@ def fetch_walls_w(base: str, d: str, cache: str) -> dict:
     return out
 
 
+COST = {"WIN": 10.0, "WDO": 0.5}
+_DAYS: list = []
+
+
+def _run_one(job):
+    name, k, asset = job
+    d, inp, ww = _DAYS[k]
+    CTX["variant"] = VARIANTS[name]
+    CTX["zones"] = zones_for(ww.get(asset) or [], asset)
+    st = replay_live(d, inp[asset]["bars"], inp[asset]["walls"], asset)
+    return name, d, [(o["pts"], o["exit_reason"]) for o in st["modes"]["card_op"]["ops"] if o["status"] == "ENCERRADA"]
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("dirs", nargs="+")
     ap.add_argument("--base", default="http://127.0.0.1:8081")
+    ap.add_argument("--variants", default="", help="nomes separados por vírgula (padrão: todas)")
+    ap.add_argument("--assets", default="WIN,WDO")
+    ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 4))
     a = ap.parse_args()
+    names = [n.strip() for n in a.variants.split(",") if n.strip()] or list(VARIANTS)
     days = []
     for dd in a.dirs:
         for f in sorted(glob.glob(os.path.join(dd, "entradas", "*.json"))):
             d = os.path.basename(f)[:10]
             days.append((d, json.load(open(f, encoding="utf-8")), fetch_walls_w(a.base, d, os.path.join(dd, "walls_largura"))))
+    days.sort(key=lambda x: x[0])
+    _DAYS[:] = days
     print(f"{len(days)} pregões: {days[0][0]} a {days[-1][0]}\n")
-    for asset in ("WIN", "WDO"):
-        print(f"== {asset} · Estratégia 1 (1 contrato, pontos antes de custos)")
-        print(f"  {'variante':22s} {'op':>4s} {'pos':>4s} {'neg':>4s} {'pontos':>8s} {'média':>7s}  saídas")
-        for name, v in VARIANTS.items():
-            CTX["variant"] = v
+    for asset in [x.strip() for x in a.assets.split(",")]:
+        cost = COST[asset]
+        print(f"== {asset} · Estratégia 1 (1 contrato; 'líquido' desconta {cost:g} pts por operação)")
+        print(f"  {'variante':16s} {'op':>4s} {'pos':>4s} {'bruto':>8s} {'líquido':>8s} {'drawdown':>9s} {'meses+':>7s}  saídas")
+        monthly: dict = {}
+        jobs = [(nm, k, asset) for nm in names for k, (d, inp, _) in enumerate(days) if asset in inp]
+        import multiprocessing
+        from concurrent.futures import ProcessPoolExecutor
+        # fork: os processos herdam _DAYS e os remendos no motor (o padrão do Python 3.14 é forkserver)
+        with ProcessPoolExecutor(max_workers=a.jobs, mp_context=multiprocessing.get_context("fork")) as ex:
+            got = list(ex.map(_run_one, jobs, chunksize=4))
+        res: dict = {}
+        for nm, d, ops in got:
+            res.setdefault(nm, {})[d] = ops
+        for name in names:
             n = pos = 0
             pts = 0.0
             why: dict = {}
-            for d, inp, ww in days:
-                if asset not in inp:
-                    continue
-                CTX["zones"] = zones_for(ww.get(asset) or [], asset)
-                st = replay_live(d, inp[asset]["bars"], inp[asset]["walls"], asset)
-                for o in st["modes"]["card_op"]["ops"]:
-                    if o["status"] != "ENCERRADA":
-                        continue
+            by_day: list = []
+            for d in sorted(res.get(name, {})):
+                dp = 0.0
+                for p, r in res[name][d]:
                     n += 1
-                    pos += o["pts"] > 0
-                    pts += o["pts"]
-                    why[o["exit_reason"]] = why.get(o["exit_reason"], 0) + 1
-            print(f"  {name:22s} {n:4d} {pos:4d} {n - pos:4d} {pts:+8.0f} {pts / max(n, 1):+7.1f}  {why}")
+                    pos += p > 0
+                    pts += p
+                    dp += p - cost
+                    why[r] = why.get(r, 0) + 1
+                by_day.append((d, dp))
+                m = monthly.setdefault(d[:7], {})
+                m[name] = m.get(name, 0.0) + dp
+            eq = peak = dd = 0.0
+            for _, dp in by_day:
+                eq += dp
+                peak = max(peak, eq)
+                dd = min(dd, eq - peak)
+            mpos = sum(1 for mm in monthly.values() if mm.get(name, 0) > 0)
+            print(f"  {name:16s} {n:4d} {pos:4d} {pts:+8.0f} {pts - n * cost:+8.0f} {dd:+9.0f} {mpos:>3d}/{len(monthly):<3d}  {why}")
+        print(f"\n  por mês (líquido, pts):")
+        print("  " + f"{'mês':8s}" + "".join(f"{nm[:16]:>18s}" for nm in names))
+        for mo in sorted(monthly):
+            print("  " + f"{mo:8s}" + "".join(f"{monthly[mo].get(nm, 0):+18.0f}" for nm in names))
         print()
     return 0
 
