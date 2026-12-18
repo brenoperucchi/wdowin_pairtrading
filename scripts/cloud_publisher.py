@@ -85,6 +85,18 @@ def _attach_ops_ledger(objs: list[Any], views: dict[str, dict[str, Any]]) -> Non
                 ca["ops_ledger"] = view
 
 
+# Teto da espera depois de erros seguidos. O registro das operações é gravado a cada ciclo e a demo 72033102 só
+# aceita sinal com até 90 s: com o teto de 300 s do upstream, uma falha curta da 8081/8100 atrasava a entrada.
+RETRY_MAX_S = 10.0
+
+
+def _retry_interval(interval: float, consecutive_errors: int) -> float:
+    """Intervalo do próximo ciclo: o normal sem erro; dobra a cada erro seguido, até RETRY_MAX_S."""
+    if consecutive_errors <= 0:
+        return float(interval)
+    return min(RETRY_MAX_S, max(float(interval), float(interval) * (2 ** min(consecutive_errors, 7))))
+
+
 def _is_b3_session_now(now_dt: Optional[datetime] = None) -> bool:
     dt = now_dt or datetime.now()
     if dt.weekday() >= 5:
@@ -592,10 +604,7 @@ def main() -> int:
 
             monitor.check(args.producer_id, last_error=last_err)
             elapsed = time.monotonic() - t0
-            if ok:
-                target_interval = args.interval
-            else:
-                target_interval = min(300.0, args.interval * (2 ** min(consecutive_errors, 7)))
+            target_interval = _retry_interval(args.interval, 0 if ok else consecutive_errors)
             sleep_s = max(0.2, target_interval - elapsed)
             time.sleep(sleep_s)
     finally:
