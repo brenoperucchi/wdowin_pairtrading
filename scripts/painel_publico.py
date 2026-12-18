@@ -6,7 +6,7 @@ Intermediário SOMENTE-LEITURA para o link público do painel 5176 (túnel cloud
 - Repassa ao server.py (127.0.0.1:8080) APENAS as consultas que o painel faz para mostrar dados:
     GET  /api/v2/regime · /api/performance · /api/di-regime · /api/history · /api/gex-walls · /api/flow
          /api/compass/etapa1 · /api/compass/m1_series
-    POST /api/compass/divergencias_motor (só cálculo de divergência sobre as barras enviadas; corpo ≤ 2 MB)
+    POST /api/compass/operacoes (operações do motor único sobre as barras enviadas; corpo ≤ 2 MB)
 - Todo o resto é 404: /api/restart, /api/flow/inject-history, /api/flow/update, /api/live-calendar (conta MT5),
   /docs, /openapi.json, e qualquer outro caminho.
 - Respostas GET em cache por alguns segundos (vários visitantes não multiplicam a carga no server.py).
@@ -49,7 +49,7 @@ GET_OK_5176 = GET_OK_5178 | {
     "/api/history",
     "/api/gex-walls",
 }
-POST_OK = {"/api/compass/divergencias_motor"}
+POST_OK = {"/api/compass/operacoes"}
 MAX_BODY = 2 * 1024 * 1024
 TTL = {
     "/api/compass/m1_series": 20.0,

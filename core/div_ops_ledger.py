@@ -345,3 +345,22 @@ def bars_from_series(series: list[dict]) -> list[dict]:
     for b in out[:-1]:
         b["closed"] = True
     return out
+
+
+def replay_from_request(body: dict) -> dict:
+    """Corpo de POST /api/compass/operacoes ({asset, date, bars, walls}) -> registro reconstruído barra a barra.
+
+    Usado pelas duas APIs (cloud_saas/app.py e server.py), para nenhuma ter regra própria. ValueError = pedido inválido.
+    """
+    asset = str((body or {}).get("asset", "WIN")).upper()
+    if asset not in ASSETS:
+        raise ValueError("Ativo deve ser WIN ou WDO.")
+    date = str(body.get("date") or "")[:10]
+    bars = [
+        {"time": str(b.get("time", ""))[:5], "open": float(b.get("open") or 0), "high": float(b.get("high") or 0),
+         "low": float(b.get("low") or 0), "close": float(b.get("close") or 0), "wave": float(b.get("wave") or 0)}
+        for b in (body.get("bars") or []) if isinstance(b, dict) and b.get("time")
+    ]
+    walls = [{"type": w.get("type"), "price": float(w["price"])}
+             for w in (body.get("walls") or []) if isinstance(w, dict) and w.get("price") is not None]
+    return replay_view(date, bars, walls, asset=asset)

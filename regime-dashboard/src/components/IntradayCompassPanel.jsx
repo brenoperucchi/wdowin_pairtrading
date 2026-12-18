@@ -234,7 +234,6 @@ function FluxoRealAsgChart({
     capitalDrawerInfo = null,
     sessionDate = "",
     payloadDate = "",
-    precomputedDivs = null,
     opsLedger = null,
     compassData = null,
     embeddedHeader = null,
@@ -349,7 +348,6 @@ function FluxoRealAsgChart({
             return "v3.2";
         }
     });
-    const [engineDivs, setEngineDivs] = useState({ key: "", list: [], status: "idle" });
     const [wallColorMode, setWallColorMode] = useState("POLARIDADE"); // "POLARIDADE" (Smart Money) | "PINE" (#ffffff)
     const [candleColorMode, setCandleColorMode] = useState("TRADICIONAL"); // "TRADICIONAL" (padrão) | "JANELA" (fluxo Smart Money)
     const [flowSubMode, setFlowSubMode] = useState(() => (isDivSignalsHost() ? "SWING_DIVERGENCIA" : "JANELA_ASG"));
@@ -565,24 +563,7 @@ function FluxoRealAsgChart({
     })();
     const flowWindows = useM1Active ? (m1AssetData.flow_windows || []) : m5FlowWindows;
 
-    // ── Divergências dos motores V2.1 / V3.1 / V3.2 sempre sobre a série oficial M5 da sessão (mesmas divergências em M5 e M1) ──
-    const engineBars = (m5RawSeries || []).filter(pt => pt && !pt.is_prev_day && pt.time);
-    const lastEngineBar = engineBars[engineBars.length - 1] || {};
-    // Trades do dia: o backend devolve também a divergência que liberou cada um (mesmo se depois foi estendida)
-    const engineTrades = filterSignalsForHost(signalsLog, isDivSignalsHost())
-        .filter(s => s && !s.is_prev_day && s.time)
-        .map(s => ({ strategy_id: s.strategy_id, time: String(s.time).slice(0, 5), direction: s.direction }));
-    const engineTradesKey = engineTrades.map(t => `${t.strategy_id}@${t.time}@${t.direction}`).join(",");
-    const engineScopeKey = `${divEngine}|${symKey}|${sessionDate}`;
-    const payloadDateIso = String(payloadDate || sessionDate || "").slice(0, 10);
     const targetDateIso = String(sessionDate || payloadDate || "").slice(0, 10);
-    const isPrecomputedSameDate = !payloadDateIso || !targetDateIso || payloadDateIso === targetDateIso;
-    const precomputedV32 = (
-        divEngine === "v3.2" &&
-        isPrecomputedSameDate &&
-        engineBars.length >= 5 &&
-        Array.isArray(precomputedDivs)
-    ) ? precomputedDivs : null;
     // Operações congeladas (core/div_ops_ledger.py, gravadas pelo publicador barra a barra): quando existem para o
     // pregão e ativo da tela, são elas que o gráfico desenha; nada é recalculado no navegador.
     // Sem registro gravado para o dia, o servidor roda o mesmo motor (POST /api/compass/operacoes).
@@ -600,72 +581,6 @@ function FluxoRealAsgChart({
     });
     const ledgerForDay = opsState.ledger;
     const ledgerExit = ledgerForDay?.exits?.[opsExitKey] || null;
-    const engineReqKey = (isDivSignalsHost() && ["v2.1", "v2.2", "v3.1", "v3.2"].includes(divEngine) && engineBars.length >= 5)
-        ? `${engineScopeKey}|${engineBars.length}|${lastEngineBar.time}|${lastEngineBar.high}|${lastEngineBar.low}|${(allWalls || []).length}|${engineTradesKey}`
-        : "";
-    useEffect(() => {
-        if (!engineReqKey) return undefined;
-        if (precomputedV32 !== null) {
-            setEngineDivs({
-                key: engineReqKey,
-                scopeKey: engineScopeKey,
-                list: precomputedV32,
-                status: "ok",
-            });
-            return undefined;
-        }
-        let cancelled = false;
-        setEngineDivs(prev => ({ ...prev, status: "loading" }));
-        const postDivs = () => authFetch(`${API_BASE}/api/compass/divergencias_motor`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-                asset: symKey === "WDO" ? "WDO" : "WIN",
-                engine: divEngine,
-                bars: engineBars.map(pt => ({
-                    time: String(pt.time).slice(0, 5), open: Number(pt.open), high: Number(pt.high),
-                    low: Number(pt.low), close: Number(pt.close), wave: Number(pt.smart_swing_wave || 0),
-                })),
-                walls: (allWalls || []).map(w => ({ type: w.type, price: Number(w.price) })),
-                trades: engineTrades,
-            }),
-        }).then(r => r.json());
-        const applyDivs = (d) => {
-            if (cancelled) return;
-            const apiList = (d && d.ok && Array.isArray(d.divergences)) ? d.divergences : [];
-            const fallbackList = (apiList.length === 0 && precomputedV32 && precomputedV32.length > 0) ? precomputedV32 : apiList;
-            setEngineDivs({
-                key: engineReqKey,
-                scopeKey: engineScopeKey,
-                list: fallbackList,
-                status: (d && d.ok) || fallbackList.length > 0 ? "ok" : "erro",
-            });
-        };
-        postDivs().then(applyDivs).catch(() => {
-            if (cancelled) return;
-            postDivs().then(applyDivs).catch(() => {
-                if (cancelled) return;
-                if (precomputedV32 && precomputedV32.length > 0) {
-                    setEngineDivs({
-                        key: engineReqKey,
-                        scopeKey: engineScopeKey,
-                        list: precomputedV32,
-                        status: "ok",
-                    });
-                    return;
-                }
-                // Falha de rede/túnel: não apaga as linhas já desenhadas nem trava o botão em "erro"
-                setEngineDivs(prev => {
-                    if (prev.scopeKey === engineScopeKey && Array.isArray(prev.list) && prev.list.length) {
-                        return { ...prev, status: "ok" };
-                    }
-                    return { ...prev, status: "erro" };
-                });
-            });
-        });
-        return () => { cancelled = true; };
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [engineReqKey, precomputedV32]);
     const chooseDivEngine = (v) => {
         setDivEngine(v);
         try { window.localStorage.setItem("div_v32_5176", v === "NENHUMA" ? "0" : "1"); } catch (e) { /* armazenamento indisponível */ }
@@ -1143,356 +1058,78 @@ function FluxoRealAsgChart({
         if (absWave > maxSwingWaveAbs) maxSwingWaveAbs = absWave;
     });
 
-    // ── Detector Causal de Divergências de Topo e Fundo (F1 -> F2 e T1 -> T2) sincronizado na Janela Visível ──
+    // ── Divergências do gráfico = as das operações do motor único (core/div_ops_ledger.py) ──
+    // Cada operação do registro traz a divergência que a gerou (F1 → F2 e o gatilho). Não existe outro detector no
+    // navegador: linhas, marcadores numerados e AVWAP saem daqui.
     const swingDivergences = [];
     {
-        const isWallsFlow = isWallsFlowLocalhost();
-        const pTolDiv = isWinSym ? 50.0 : 1.5;
-        const maxExtDiv = isWinSym ? 360.0 : 8.5;
-        const wRadDiv = isWinSym ? 130.0 : 3.0;
-        const wallPricesArr = [
-            ...((Array.isArray(allWalls) ? allWalls : []).map(w => Number(w.price || 0))),
-            ...((wallsRadar?.resistance_walls || []).map(w => Number(w.price || 0))),
-            ...((wallsRadar?.support_walls || []).map(w => Number(w.price || 0))),
-        ].filter(p => p > 0);
-
-        const todayIdxByTime = {};
-        series.forEach((pt, idxS) => {
-            if (!pt?.is_prev_day && pt?.time) todayIdxByTime[String(pt.time)] = idxS;
-        });
-
-        const sniperTrades = isWallsFlow
-            ? (hostSignalsLog || [])
-                .filter(s => s && !s.is_prev_day && todayIdxByTime[String(s.time)] !== undefined)
-                .map(s => ({
-                    tradeIdx: todayIdxByTime[String(s.time)],
-                    dir: s.direction === "COMPRA" ? 1 : -1,
-                    time: String(s.time),
-                    exitTime: String(s.exit_time || "23:59"),
-                    brl: Number(s.brl_1c || 0),
-                    isClosed: s.is_valid !== null && s.is_valid !== undefined && String(s.validation_status || "").toUpperCase() !== "EM_ANDAMENTO",
-                }))
-            : [];
-
-        let dailyCapHitTime = null;
-        let dailyRealizedSum = 0;
-        if (isWallsFlow) {
-            const capTarget = isWinSym ? 180.0 : 120.0;
-            const allDayClosedSorted = (hostSignalsLog || [])
-                .filter(s => s && !s.is_prev_day && s.is_valid !== null && s.is_valid !== undefined && String(s.validation_status || "").toUpperCase() !== "EM_ANDAMENTO")
-                .map(s => ({ exitTime: String(s.exit_time || "23:59"), brl: Number(s.brl_1c || 0) }))
-                .sort((a, b) => a.exitTime.localeCompare(b.exitTime));
-            for (const ct of allDayClosedSorted) {
-                dailyRealizedSum += ct.brl;
-                if (dailyRealizedSum >= capTarget && !dailyCapHitTime) {
-                    dailyCapHitTime = ct.exitTime;
-                }
-            }
-        }
-
-        const isInSniperHours = (tStr) => {
-            if (!tStr) return false;
-            if (isWinSym) {
-                return tStr >= "09:05" && tStr <= "16:45" && !(tStr >= "12:00" && tStr <= "12:55");
-            }
-            return tStr >= "09:00" && tStr <= "17:00" && !(tStr >= "11:00" && tStr <= "11:55");
+        const parseMin = (t) => {
+            const [hh, mm] = String(t || "").slice(0, 5).split(":");
+            const h = parseInt(hh, 10);
+            const m = parseInt(mm, 10);
+            return (Number.isNaN(h) || Number.isNaN(m)) ? -1 : (h * 60 + m);
         };
-
-        if (isWallsFlow) {
-            subPanelBars.forEach((sb, idxS) => {
-                const ptS = series[idxS];
-                if (!ptS || ptS.is_prev_day) return;
-                const tS = String(ptS.time || "");
-                if (dailyCapHitTime && tS > dailyCapHitTime) {
-                    sb.divType = null;
-                    sb.divColor = "#38bdf8";
-                    sb.divLabel = `Meta diária atingida (+R$ ${fmtNum(dailyRealizedSum, 0)}) · novas entradas bloqueadas`;
-                } else if (!isInSniperHours(tS)) {
-                    sb.divType = null;
-                    sb.divColor = "#848da2";
-                    sb.divLabel = `Fora do horário operacional (${isWinSym ? "09:05–16:45 s/ 12h" : "09:00–17:00 s/ 11h NY"})`;
-                } else if (sb.divType === "BULL_DIV" || sb.divType === "BEAR_DIV") {
-                    // Evita exibir divergência de 1 barra no HUD se não for divergência F1->F2 / T1->T2 confirmada
-                    sb.divType = null;
-                    sb.divColor = "#848da2";
-                    sb.divLabel = "Monitorando fluxo na Wall";
+        const idxByTime = {};
+        series.forEach((pt, ix) => { if (pt && !pt.is_prev_day && pt.time) idxByTime[String(pt.time).slice(0, 5)] = ix; });
+        const firstVisMin = series.length > 0 ? parseMin(series[0]?.time) : -1;
+        const findBarIdxForM5Time = (tStr, dir) => {
+            const k = String(tStr || "").slice(0, 5);
+            if (!useM1Active) return idxByTime[k];
+            const m0 = parseMin(k);
+            if (m0 < 0) return idxByTime[k];
+            let bestIdx = idxByTime[k];
+            let bestExtreme = dir === 1 ? Infinity : -Infinity;
+            series.forEach((pt, ix) => {
+                if (!pt || pt.is_prev_day || !pt.time) return;
+                const m = parseMin(pt.time);
+                if (m >= m0 && m <= m0 + 4) {
+                    const px = dir === 1 ? Number(pt.low) : Number(pt.high);
+                    if ((dir === 1 && px <= bestExtreme) || (dir !== 1 && px >= bestExtreme)) {
+                        bestExtreme = px;
+                        bestIdx = ix;
+                    }
                 }
             });
-        }
-
-        let lastBullIdx = -12;
-        let lastBearIdx = -12;
-
-        for (let i = 4; i < subPanelBars.length; i++) {
-            const pt = series[i];
-            if (pt?.is_prev_day) continue;
-            const sb = subPanelBars[i];
-            const prevSb = subPanelBars[i - 1];
-            const prev2Sb = subPanelBars[i - 2];
-
-            const l2 = Math.min(sb.l, prevSb.l);
-            const h2 = Math.max(sb.h, prevSb.h);
-            const wLow2 = Math.min(sb.smartSwingWave, prevSb.smartSwingWave, prev2Sb.smartSwingWave);
-            const wHigh2 = Math.max(sb.smartSwingWave, prevSb.smartSwingWave, prev2Sb.smartSwingWave);
-
-            const isLocalBottom = (
-                l2 <= Math.min(prev2Sb.l, subPanelBars[i - 3].l) + (isWinSym ? 20.0 : 0.5)
-                && (sb.c >= sb.l + (sb.h - sb.l) * 0.35 || sb.c >= prevSb.c || sb.wyckoffAbs > 0)
-                && (sb.effForce > 0 || sb.wyckoffAbs > 0 || sb.smartSwingWave > 0)
-            );
-            const isLocalTop = (
-                h2 >= Math.max(prev2Sb.h, subPanelBars[i - 3].h) - (isWinSym ? 20.0 : 0.5)
-                && (sb.c <= sb.h - (sb.h - sb.l) * 0.35 || sb.c <= prevSb.c || sb.wyckoffAbs < 0)
-                && (sb.effForce < 0 || sb.wyckoffAbs < 0 || sb.smartSwingWave < 0)
-            );
-
-            // 1. Divergência de Fundo Compradora (F1 -> F2)
-            if (isLocalBottom) {
-                let bestP1 = null;
-                const jStart = Math.max(1, i - 16);
-                const jEnd = i - 3;
-                for (let j = jStart; j <= jEnd; j++) {
-                    if (series[j]?.is_prev_day) continue;
-                    const lj = subPanelBars[j].l;
-                    const lPrev = subPanelBars[Math.max(0, j - 1)].l;
-                    const lNext = subPanelBars[Math.min(i - 1, j + 1)].l;
-                    if (lj <= lPrev && lj <= lNext) {
-                        const wj = Math.min(
-                            subPanelBars[j].smartSwingWave,
-                            subPanelBars[Math.max(0, j - 1)].smartSwingWave,
-                            subPanelBars[Math.min(i - 1, j + 1)].smartSwingWave,
-                        );
-                        if (!bestP1 || lj < bestP1.price) {
-                            bestP1 = { idx: j, price: lj, wave: wj, sv: subPanelBars[j].sv, time: series[j]?.time };
-                        }
-                    }
-                }
-                if (bestP1) {
-                    const priceLowerOrDouble = (l2 >= bestP1.price - maxExtDiv) && (l2 <= bestP1.price + pTolDiv);
-                    const waveHigherLow = (
-                        wLow2 > bestP1.wave + Math.max(isWinSym ? 1500.0 : 180.0, Math.abs(bestP1.wave) * 0.18)
-                        || (bestP1.wave < 0 && sb.smartSwingWave > 0)
-                    );
-                    const svExhausted = (sb.sv < bestP1.sv * 0.90) || (sb.wyckoffAbs > 0) || (sb.abl >= sb.asl);
-                    if (priceLowerOrDouble && waveHigherLow && svExhausted) {
-                        const nearW = wallPricesArr.some(wp => Math.abs(l2 - wp) <= wRadDiv || Math.abs(sb.c - wp) <= wRadDiv);
-                        const driverTxt = sb.wyckoffAbs > Math.abs(sb.lotUrgency)
-                            ? "Absorção Oculta Wyckoff na Pedra"
-                            : (sb.lotUrgency > 0 ? "Urgência Lote Institucional" : "Exaustão Vendedora + Defesa Passiva");
-                        if (i - lastBullIdx > 6) {
-                            lastBullIdx = i;
-                            const tCurr = String(series[i]?.time || "");
-                            const matchedTrade = isWallsFlow && sniperTrades.some(t => t.dir === 1 && i <= t.tradeIdx && t.tradeIdx <= i + 3);
-                            const isLivePending = isWallsFlow && !matchedTrade && (i >= subPanelBars.length - 3) && nearW && isInSniperHours(tCurr) && (!dailyCapHitTime || tCurr < dailyCapHitTime);
-                            if (!isWallsFlow || matchedTrade || isLivePending) {
-                                const divObj = {
-                                    type: "BULL_DIV",
-                                    prevIdx: bestP1.idx,
-                                    prevTime: bestP1.time,
-                                    prevPrice: bestP1.price,
-                                    prevWave: bestP1.wave,
-                                    currIdx: sb.l <= prevSb.l ? i : i - 1,
-                                    currTime: series[i]?.time,
-                                    currPrice: l2,
-                                    currWave: Math.max(wLow2, sb.smartSwingWave),
-                                    nearWall: nearW || matchedTrade,
-                                    isPendingTrigger: Boolean(isLivePending),
-                                    driver: driverTxt,
-                                };
-                                swingDivergences.push(divObj);
-                                sb.swingDiv = divObj;
-                                sb.divType = "BULL_DIV";
-                                sb.divColor = "#4cc38a";
-                                sb.divLabel = `Div. compra de fundo (${bestP1.time} → ${series[i]?.time}): preço ${fmtNum(bestP1.price, dec)} → ${fmtNum(l2, dec)} | fluxo subiu (${driverTxt})`;
-                            }
-                        }
-                    }
+            return bestIdx;
+        };
+        const waveAt = (ix) => (ix === undefined ? 0 : Number(subPanelBars[ix]?.smartSwingWave || 0));
+        const showOps = isDivSignalsHost() && divEngine !== "NENHUMA";
+        (showOps ? (ledgerExit?.ops || []) : []).forEach((op, k) => {
+            const dir = Number(op.side) >= 0 ? 1 : -1;
+            const ci = findBarIdxForM5Time(op.f2_time, dir);
+            if (ci === undefined) return;
+            let pi = findBarIdxForM5Time(op.f1_time, dir);
+            let prevOffLeft = false;
+            if (pi === undefined) {
+                const f1m = parseMin(op.f1_time);
+                if (firstVisMin >= 0 && f1m >= 0 && f1m < firstVisMin) {
+                    pi = 0;
+                    prevOffLeft = true;
+                } else {
+                    pi = ci;
                 }
             }
-
-            // 2. Divergência de Topo Vendedora (T1 -> T2)
-            if (isLocalTop) {
-                let bestT1 = null;
-                const jStart = Math.max(1, i - 16);
-                const jEnd = i - 3;
-                for (let j = jStart; j <= jEnd; j++) {
-                    if (series[j]?.is_prev_day) continue;
-                    const hj = subPanelBars[j].h;
-                    const hPrev = subPanelBars[Math.max(0, j - 1)].h;
-                    const hNext = subPanelBars[Math.min(i - 1, j + 1)].h;
-                    if (hj >= hPrev && hj >= hNext) {
-                        const wj = Math.max(
-                            subPanelBars[j].smartSwingWave,
-                            subPanelBars[Math.max(0, j - 1)].smartSwingWave,
-                            subPanelBars[Math.min(i - 1, j + 1)].smartSwingWave,
-                        );
-                        if (!bestT1 || hj > bestT1.price) {
-                            bestT1 = { idx: j, price: hj, wave: wj, bv: subPanelBars[j].bv, time: series[j]?.time };
-                        }
-                    }
-                }
-                if (bestT1) {
-                    const priceHigherOrDouble = (h2 >= bestT1.price - pTolDiv) && (h2 <= bestT1.price + maxExtDiv);
-                    const waveLowerHigh = (
-                        wHigh2 < bestT1.wave - Math.max(isWinSym ? 1500.0 : 180.0, Math.abs(bestT1.wave) * 0.18)
-                        || (bestT1.wave > 0 && sb.smartSwingWave < 0)
-                    );
-                    const bvExhausted = (sb.bv < bestT1.bv * 0.90) || (sb.wyckoffAbs < 0) || (sb.asl >= sb.abl);
-                    if (priceHigherOrDouble && waveLowerHigh && bvExhausted) {
-                        const nearW = wallPricesArr.some(wp => Math.abs(h2 - wp) <= wRadDiv || Math.abs(sb.c - wp) <= wRadDiv);
-                        const driverTxt = sb.wyckoffAbs < -Math.abs(sb.lotUrgency)
-                            ? "Absorção Vendedora Wyckoff no Topo"
-                            : (sb.lotUrgency < 0 ? "Lote Vendedor Pesado" : "Exaustão Compradora + Oferta Passiva");
-                        if (i - lastBearIdx > 6) {
-                            lastBearIdx = i;
-                            const tCurr = String(series[i]?.time || "");
-                            const matchedTrade = isWallsFlow && sniperTrades.some(t => t.dir === -1 && i <= t.tradeIdx && t.tradeIdx <= i + 3);
-                            const isLivePending = isWallsFlow && !matchedTrade && (i >= subPanelBars.length - 3) && nearW && isInSniperHours(tCurr) && (!dailyCapHitTime || tCurr < dailyCapHitTime);
-                            if (!isWallsFlow || matchedTrade || isLivePending) {
-                                const divObj = {
-                                    type: "BEAR_DIV",
-                                    prevIdx: bestT1.idx,
-                                    prevTime: bestT1.time,
-                                    prevPrice: bestT1.price,
-                                    prevWave: bestT1.wave,
-                                    currIdx: sb.h >= prevSb.h ? i : i - 1,
-                                    currTime: series[i]?.time,
-                                    currPrice: h2,
-                                    currWave: Math.min(wHigh2, sb.smartSwingWave),
-                                    nearWall: nearW || matchedTrade,
-                                    isPendingTrigger: Boolean(isLivePending),
-                                    driver: driverTxt,
-                                };
-                                swingDivergences.push(divObj);
-                                sb.swingDiv = divObj;
-                                sb.divType = "BEAR_DIV";
-                                sb.divColor = "#e5484d";
-                                sb.divLabel = `Div. venda de topo (${bestT1.time} → ${series[i]?.time}): preço ${fmtNum(bestT1.price, dec)} → ${fmtNum(h2, dec)} | fluxo caiu (${driverTxt})`;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    // ── Camada escolhida no seletor "Sinais": V3.2 (numeração cronológica 1..N alinhada ao Card IG) ou Nenhuma ──
-    let totalDayDivCount = swingDivergences.length;
-    if (isDivSignalsHost() && divEngine !== "ATUAL") {
-        subPanelBars.forEach((sb) => {
-            if (sb.swingDiv) {
-                sb.swingDiv = undefined;
-                if (sb.divType === "BULL_DIV" || sb.divType === "BEAR_DIV") {
-                    sb.divType = null;
-                    sb.divColor = "#7f96a8";
-                    sb.divLabel = "Monitorando fluxo na Wall";
-                }
-            }
-        });
-        swingDivergences.length = 0;
-        totalDayDivCount = 0;
-        const effectiveEngineList =
-            (engineDivs.scopeKey === engineScopeKey && Array.isArray(engineDivs.list) && engineDivs.list.length > 0)
-                ? engineDivs.list
-                : (precomputedV32 || []);
-        if (["v2.1", "v2.2", "v3.1", "v3.2"].includes(divEngine) && (effectiveEngineList.length > 0 || engineDivs.scopeKey === engineScopeKey)) {
-            const idxByTime = {};
-            const parseMin = (t) => {
-                const [hh, mm] = String(t || "").slice(0, 5).split(":");
-                const h = parseInt(hh, 10);
-                const m = parseInt(mm, 10);
-                return (Number.isNaN(h) || Number.isNaN(m)) ? -1 : (h * 60 + m);
-            };
-            series.forEach((pt, ix) => { if (pt && !pt.is_prev_day && pt.time) idxByTime[String(pt.time).slice(0, 5)] = ix; });
-            const firstVisMin = series.length > 0 ? parseMin(series[0]?.time) : -1;
-            const findBarIdxForM5Time = (tStr, dir) => {
-                const k = String(tStr || "").slice(0, 5);
-                if (!useM1Active) return idxByTime[k];
-                const m0 = parseMin(k);
-                if (m0 < 0) return idxByTime[k];
-                let bestIdx = idxByTime[k];
-                let bestExtreme = dir === 1 ? Infinity : -Infinity;
-                series.forEach((pt, ix) => {
-                    if (!pt || pt.is_prev_day || !pt.time) return;
-                    const m = parseMin(pt.time);
-                    if (m >= m0 && m <= m0 + 4) {
-                        const px = dir === 1 ? Number(pt.low) : Number(pt.high);
-                        if ((dir === 1 && px <= bestExtreme) || (dir !== 1 && px >= bestExtreme)) {
-                            bestExtreme = px;
-                            bestIdx = ix;
-                        }
-                    }
-                });
-                return bestIdx;
-            };
-            // Numeração permanente cronológica no dia inteiro (espelha 1-para-1 a ordem do Card IG)
-            const orderedDayDivs = [...effectiveEngineList]
-                .map((d, rawIdx) => ({
-                    ...d,
-                    _rawIdx: rawIdx,
-                    _confMin: parseMin(d.conf_time || d.f2_time),
-                    _f2Min: parseMin(d.f2_time),
-                }))
-                .sort((a, b) => (a._confMin - b._confMin) || (a._f2Min - b._f2Min) || (a._rawIdx - b._rawIdx));
-            totalDayDivCount = orderedDayDivs.length;
-
-            orderedDayDivs.forEach((d, orderedIdx) => {
-                const ci = findBarIdxForM5Time(d.f2_time, d.dir);
-                if (ci === undefined) return;
-                let pi = findBarIdxForM5Time(d.f1_time, d.dir);
-                let prevOffLeft = false;
-                if (pi === undefined) {
-                    const f1m = parseMin(d.f1_time);
-                    if (firstVisMin >= 0 && f1m >= 0 && f1m < firstVisMin) {
-                        pi = 0;
-                        prevOffLeft = true;
-                    } else {
-                        pi = ci;
-                    }
-                }
-                const trigTxt = d.trigger_time ? `gatilho Opção C ${d.trigger_time} (${d.trigger_kind})` : "sem gatilho Opção C";
-                const tradeTxt = showSignalsMarkers && Array.isArray(d.trades) && d.trades.length ? ` · liberou ${d.trades.join(", ")}` : "";
-                const anchorUpper = String(d.anchor || "").toUpperCase();
-                const hasWallAnchor = anchorUpper.includes("WALL");
-                const hasExtremoAnchor = anchorUpper.includes("EXTREMO");
-                const anchorCode = (hasWallAnchor && hasExtremoAnchor) ? "XW" : hasWallAnchor ? "W" : hasExtremoAnchor ? "X" : "D";
-                swingDivergences.push({
-                    num: orderedIdx + 1,
-                    divId: `${d.dir > 0 ? "B" : "S"}_${d.f2_time}_${orderedIdx}`,
-                    anchorCode,
-                    prevOffLeft,
-                    type: d.dir === 1 ? "BULL_DIV" : "BEAR_DIV",
-                    prevIdx: pi, prevTime: d.f1_time, prevPrice: Number(d.f1_px), prevWave: Number(d.f1_wave),
-                    currIdx: ci, currTime: d.f2_time, currPrice: Number(d.f2_px), currWave: Number(d.f2_wave),
-                    confTime: d.conf_time,
-                    triggerTime: d.trigger_time,
-                    triggerKind: d.trigger_kind,
-                    nearWall: hasWallAnchor,
-                    isPendingTrigger: false,
-                    engine: divEngine,
-                    anchor: d.anchor,
-                    driver: `${divEngine.toUpperCase()} · âncora ${d.anchor} · confirmada ${d.conf_time} · ${trigTxt} · onda divergiu ${fmtNum(d.wave_div, 0)} (limiar ${fmtNum(d.wave_thr, 0)})${tradeTxt}`,
-                    fromTrade: tradeTxt !== "",
-                });
+            const extremeAt = (ix) => Number(dir === 1 ? series[ix]?.low : series[ix]?.high);
+            const anchorUpper = String(op.anchor || "").toUpperCase();
+            const hasWallAnchor = anchorUpper.includes("WALL");
+            const hasExtremoAnchor = anchorUpper.includes("EXTREMO");
+            const anchorCode = (hasWallAnchor && hasExtremoAnchor) ? "XW" : hasWallAnchor ? "W" : hasExtremoAnchor ? "X" : "D";
+            swingDivergences.push({
+                num: k + 1,
+                label: op.label,
+                divId: `${dir > 0 ? "B" : "S"}_${op.f2_time}_${op.label}`,
+                anchorCode,
+                prevOffLeft,
+                type: dir === 1 ? "BULL_DIV" : "BEAR_DIV",
+                prevIdx: pi, prevTime: op.f1_time, prevPrice: Number(op.f1_price) || extremeAt(pi), prevWave: waveAt(pi),
+                currIdx: ci, currTime: op.f2_time, currPrice: Number(op.pivot_price), currWave: waveAt(ci),
+                confTime: op.trigger_time,
+                nearWall: hasWallAnchor,
+                isPendingTrigger: false,
+                engine: "v3.2",
+                anchor: op.anchor || "",
+                driver: `Operação ${op.label} · ${op.direction === "COMPRA" ? "compra" : "venda"} · gatilho ${op.trigger_time} · entrada ${op.entry_time}`,
             });
-        }
-    } else {
-        swingDivergences.forEach((dv, idx) => {
-            if (!dv.num) dv.num = idx + 1;
-            if (!dv.divId) dv.divId = `${dv.type === "BULL_DIV" ? "B" : "S"}_${dv.currTime}_${idx}`;
-            if (!dv.anchorCode) dv.anchorCode = dv.nearWall ? "W" : "D";
-        });
-        totalDayDivCount = swingDivergences.length;
-    }
-
-    // Rótulo da divergência = rótulo da operação que ela gerou no motor único (C1, V2...). Divergência que não
-    // virou operação fica sem número.
-    if (swingDivergences.length > 0) {
-        const ops = ledgerExit?.ops || [];
-        swingDivergences.forEach((dv) => {
-            const dir = dv.type === "BULL_DIV" ? 1 : -1;
-            const op = ops.find((o) => o.side === dir && String(o.f1_time) === String(dv.prevTime || "").slice(0, 5));
-            dv.label = op ? op.label : "";
         });
     }
     const opLabel = (dv) => (dv && dv.label) || "";
@@ -1555,43 +1192,14 @@ function FluxoRealAsgChart({
             return bestIdx;
         };
 
-        const engineList =
-            (engineDivs.scopeKey === engineScopeKey && Array.isArray(engineDivs.list) && engineDivs.list.length > 0)
-                ? engineDivs.list
-                : (precomputedV32 && precomputedV32.length > 0)
-                    ? precomputedV32
-                    : (isPrecomputedSameDate && Array.isArray(precomputedDivs) && precomputedDivs.length > 0)
-                        ? precomputedDivs
-                        : null;
-
-        let candidates = [];
-        if (engineList && engineList.length > 0) {
-            candidates = [...engineList]
-                .map((d, rawIdx) => ({
-                    ...d,
-                    _rawIdx: rawIdx,
-                    _confMin: parseMinAvwap(d.conf_time || d.f2_time),
-                    _f2Min: parseMinAvwap(d.f2_time),
-                }))
-                .sort((a, b) => (a._confMin - b._confMin) || (a._f2Min - b._f2Min) || (a._rawIdx - b._rawIdx))
-                .map((d, idx) => ({
-                    num: idx + 1,
-                    dir: Number(d.dir) >= 0 ? 1 : -1,
-                    f2Time: String(d.f2_time || "").slice(0, 5),
-                    confTime: String(d.conf_time || d.f2_time || "").slice(0, 5),
-                    anchor: d.anchor || "",
-                    dayExtreme: Boolean(d.day_extreme),
-                }));
-        } else {
-            candidates = swingDivergences.map((dv, idx) => ({
-                num: dv.num || idx + 1,
-                dir: dv.type === "BULL_DIV" ? 1 : -1,
-                f2Time: String(dv.currTime || "").slice(0, 5),
-                confTime: String(dv.confTime || dv.currTime || "").slice(0, 5),
-                anchor: dv.anchor || (dv.anchorCode === "X" || dv.anchorCode === "XW" ? "EXTREMO" : ""),
-                dayExtreme: dv.anchorCode === "X" || dv.anchorCode === "XW",
-            }));
-        }
+        const candidates = swingDivergences.map((dv, idx) => ({
+            num: dv.num || idx + 1,
+            dir: dv.type === "BULL_DIV" ? 1 : -1,
+            f2Time: String(dv.currTime || "").slice(0, 5),
+            confTime: String(dv.confTime || dv.currTime || "").slice(0, 5),
+            anchor: dv.anchor || "",
+            dayExtreme: dv.anchorCode === "X" || dv.anchorCode === "XW",
+        }));
 
         const extTol = isWinSym ? 5 : 0.5;
         const eps = 1e-6;
@@ -8584,7 +8192,6 @@ function SingleAssetCockpitView({ symKey, payload, manualMode = false, sessionDa
                     wideMode={manualMode || drawerCollapsedActive}
                     sessionDate={sessionDateOverride || payload.session_date || ca.ref_date || ""}
                     payloadDate={payload.session_date || ca.ref_date || ""}
-                    precomputedDivs={ca.engine_divs_v32}
                     opsLedger={ca.ops_ledger || null}
                     compassData={compassData}
                     embeddedHeader={manualEmbeddedHeader}

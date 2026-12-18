@@ -67,7 +67,7 @@ export function getAnchorCode(dv) {
 /**
  * FONTE ÚNICA da regra de sinais (stop e proteção). Tudo que mostra ou usa essa regra (cálculo, legenda, card,
  * estúdio de Marketing, rascunhos automáticos) lê daqui. Mudou a regra? Mude só estes números (e a lógica de
- * findPivotStop/buildInstagramSignals); o texto do critério e os rótulos acompanham sozinhos.
+ * core/div_ops_ledger.py, o motor único das operações); o texto do critério e os rótulos acompanham sozinhos.
  *   protectPts: pontos a favor para o sinal ficar "protegido" · minStopPts: distância mínima do stop à entrada ·
  *   stopPadPts: folga atrás do extremo do pivô.
  */

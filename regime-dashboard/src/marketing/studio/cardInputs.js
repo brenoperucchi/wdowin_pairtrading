@@ -19,8 +19,7 @@ export function extractCardBase(payload, asset) {
     const walls = Array.isArray(payload?.all_walls) ? payload.all_walls : [];
     const signalsLog = filterSignalsForHost(ca.signals_log || [], true);
     const sessionDate = isoDay(payload?.session_date || ca.ref_date);
-    const precomputed = Array.isArray(ca.engine_divs_v32) ? ca.engine_divs_v32 : null;
-    return { asset: asset === "WDO" ? "WDO" : "WIN", bars, walls, signalsLog, sessionDate, precomputed };
+    return { asset: asset === "WDO" ? "WDO" : "WIN", bars, walls, signalsLog, sessionDate };
 }
 
 /**

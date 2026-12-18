@@ -35,11 +35,6 @@ from cloud_saas.security import compute_push_signature, notify_admin_telegram
 from scripts.painel_publico import _sanitize_etapa1, _sanitize_etapa1_5176
 
 try:
-    from core.div_engines_view import detect as _detect_engine_divs
-except Exception:
-    _detect_engine_divs = None
-
-try:
     from core.div_ops_ledger import OpsLedger, bars_from_series as _ops_bars_from_series
 except Exception:
     OpsLedger = None
@@ -88,76 +83,6 @@ def _attach_ops_ledger(objs: list[Any], views: dict[str, dict[str, Any]]) -> Non
             ca = ((obj or {}).get(asset) or {}).get("caminho_a") if isinstance(obj, dict) else None
             if isinstance(ca, dict):
                 ca["ops_ledger"] = view
-
-
-_WALLS_FLOW_6_IDS = {
-    "WIN_DIV_WALL",
-    "WDO_DIV_WALL",
-    "ESP_DIV_V22_WIN",
-    "C1a_BRK_WIN",
-    "V1a_DIV_WDO",
-    "SYM_DIV_WIN",
-    "SYM_DIV_WDO",
-}
-
-
-def _attach_precomputed_divs(obj: Any, include_trades: bool = False) -> Any:
-    """Embute as divergências oficiais V3.2 em WIN/WDO.caminho_a.engine_divs_v32.
-
-    Garante exibição imediata no SaaS Cloud e no Card IG mesmo sem roundtrip extra
-    no /api/compass/divergencias_motor.
-    """
-    if not isinstance(obj, dict) or _detect_engine_divs is None:
-        return obj
-    for sym in ("WIN", "WDO"):
-        asset = obj.get(sym)
-        if not isinstance(asset, dict):
-            continue
-        ca = asset.get("caminho_a")
-        if not isinstance(ca, dict):
-            continue
-        raw_series = ca.get("m5_dealer_vs_flow_series") or []
-        bars = [
-            {
-                "time": str(pt.get("time", ""))[:5],
-                "open": float(pt.get("open", 0.0) or 0.0),
-                "high": float(pt.get("high", 0.0) or 0.0),
-                "low": float(pt.get("low", 0.0) or 0.0),
-                "close": float(pt.get("close", 0.0) or 0.0),
-                "wave": float(pt.get("smart_swing_wave", 0.0) or 0.0),
-            }
-            for pt in raw_series
-            if isinstance(pt, dict) and not pt.get("is_prev_day") and pt.get("time")
-        ]
-        if len(bars) < 5:
-            ca["engine_divs_v32"] = []
-            continue
-        walls = [
-            {"type": w.get("type"), "price": float(w["price"])}
-            for w in (asset.get("all_walls") or [])
-            if isinstance(w, dict) and w.get("price") is not None
-        ]
-        trades = []
-        if include_trades:
-            for s in (ca.get("signals_log") or []):
-                if (
-                    isinstance(s, dict)
-                    and not s.get("is_prev_day")
-                    and s.get("time")
-                    and str(s.get("strategy_id") or "") in _WALLS_FLOW_6_IDS
-                ):
-                    trades.append(
-                        {
-                            "strategy_id": s.get("strategy_id"),
-                            "time": str(s.get("time"))[:5],
-                            "direction": s.get("direction"),
-                        }
-                    )
-        try:
-            ca["engine_divs_v32"] = _detect_engine_divs(sym, bars, walls, "v3.2", trades=trades)
-        except Exception:
-            ca["engine_divs_v32"] = []
-    return obj
 
 
 def _is_b3_session_now(now_dt: Optional[datetime] = None) -> bool:
@@ -320,8 +245,6 @@ class CloudPublisher:
         if not self._has_compass_bars(pro_day):
             return None, None
         core_day = _decode_json_bytes(_sanitize_etapa1(day_raw))
-        core_day = _attach_precomputed_divs(core_day, include_trades=False)
-        pro_day = _attach_precomputed_divs(pro_day, include_trades=True)
         _attach_ops_ledger([core_day, pro_day], _ops_ledger_views(self._ops_ledger, _decode_json_bytes(day_raw)))
         return core_day, pro_day
 
@@ -342,10 +265,10 @@ class CloudPublisher:
             force=force_all,
         )
 
-        core_lite = _attach_precomputed_divs(_decode_json_bytes(_sanitize_etapa1(etapa1_lite_raw)), include_trades=False) if etapa1_lite_raw else None
-        core_full = _attach_precomputed_divs(_decode_json_bytes(_sanitize_etapa1(etapa1_full_raw)), include_trades=False) if etapa1_full_raw else None
-        pro_lite = _attach_precomputed_divs(_decode_json_bytes(_sanitize_etapa1_5176(etapa1_lite_raw)), include_trades=True) if etapa1_lite_raw else None
-        pro_full = _attach_precomputed_divs(_decode_json_bytes(_sanitize_etapa1_5176(etapa1_full_raw)), include_trades=True) if etapa1_full_raw else None
+        core_lite = _decode_json_bytes(_sanitize_etapa1(etapa1_lite_raw)) if etapa1_lite_raw else None
+        core_full = _decode_json_bytes(_sanitize_etapa1(etapa1_full_raw)) if etapa1_full_raw else None
+        pro_lite = _decode_json_bytes(_sanitize_etapa1_5176(etapa1_lite_raw)) if etapa1_lite_raw else None
+        pro_full = _decode_json_bytes(_sanitize_etapa1_5176(etapa1_full_raw)) if etapa1_full_raw else None
         m1_obj = _decode_json_bytes(m1_raw)
         if etapa1_lite_raw:
             live_views = _ops_ledger_views(self._ops_ledger, _decode_json_bytes(etapa1_lite_raw))
