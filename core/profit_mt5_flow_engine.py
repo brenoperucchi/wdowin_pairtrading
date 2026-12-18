@@ -1397,6 +1397,23 @@ class ProfitMt5FlowEngine:
             pass
         return ""
 
+    @staticmethod
+    def _expected_win_contract() -> str:
+        """Contrato WIN do calendário oficial da B3 para hoje (rola na quarta do vencimento), se o MT5 o conhece.
+
+        Sem isso, antes da abertura o contrato que venceu ontem ainda tem os negócios do dia anterior e ganhava a
+        escolha por liquidez: em 17/12/2026 o servidor ficou no WINZ26 (vencido em 16/12), com preço 0 e sem barras.
+        """
+        try:
+            from gex.engine.mt5_prices import get_b3_expected_win_contract
+            expected = get_b3_expected_win_contract(datetime.now().date())[0]
+            if expected and mt5.symbol_info(expected) is not None:
+                mt5.symbol_select(expected, True)
+                return expected
+        except Exception:
+            pass
+        return ""
+
     def _detect_mt5_contracts(self):
         # Refaz a escolha uma vez por dia por ativo: um servidor ligado desde a sexta continuava no contrato que
         # vence na segunda (30/11/2026: WDOZ26 em vez de WDOF27). O dia só conta como feito quando a escolha
@@ -1409,6 +1426,8 @@ class ProfitMt5FlowEngine:
             pick = ""
             if key == "WDO":
                 pick = self._expected_wdo_contract()
+            else:
+                pick = self._expected_win_contract()
             pick = pick or self._best_liquid_contract(rf"^{prefix}[A-Z]\d{{2}}$", prefix)
             if pick:
                 days[key] = today
