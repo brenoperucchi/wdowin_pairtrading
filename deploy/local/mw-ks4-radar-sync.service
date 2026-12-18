@@ -1,0 +1,6 @@
+[Unit]
+Description=Copia o resultado do radar de opcoes do ks4 (data/options_radar/bundle.json) para o ambiente local
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'D=/home/brenoperucchi/Devs/miqueias/wdowin_pairtrading/data/options_radar; mkdir -p "$D" && ssh -o BatchMode=yes -o ConnectTimeout=10 app@ks4 "podman exec mt5-a cat /home/mt5/.mt5/drive_c/magicwalls/data/options_radar/bundle.json" > "$D/.bundle.tmp" && python3 -c "import json,sys;json.load(open(sys.argv[1]))" "$D/.bundle.tmp" && mv "$D/.bundle.tmp" "$D/bundle.json"'

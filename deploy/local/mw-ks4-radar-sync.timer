@@ -1,0 +1,9 @@
+[Unit]
+Description=Copia o radar de opcoes do ks4 para o local a cada 2 min
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=2min
+
+[Install]
+WantedBy=timers.target
