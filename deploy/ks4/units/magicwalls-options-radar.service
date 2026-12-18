@@ -1,0 +1,13 @@
+[Unit]
+Description=Magic Walls: radar de opcoes a parte do server.py (screener, analises e diario a cada 3 min)
+After=magicwalls-server.service
+
+[Service]
+ExecStartPre=-/usr/bin/podman exec mt5-a pkill -f "options_radar_worker.py"
+ExecStart=/usr/bin/podman exec mt5-a bash /home/mt5/.mt5/drive_c/magicwalls/ops/run_options_radar.sh
+ExecStopPost=-/usr/bin/podman exec mt5-a pkill -f "options_radar_worker.py"
+Restart=always
+RestartSec=15
+
+[Install]
+WantedBy=default.target

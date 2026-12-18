@@ -657,6 +657,12 @@ export default function OptionsStrategyRadarPanel({
         [apiBase, fetcher]
     );
 
+    // Site: análise ainda na fila do radar (pending) -> tenta de novo a cada 4 s, até 30 vezes.
+    const pendingTriesRef = useRef({});
+    const pendingTimerRef = useRef(null);
+    const loadAnalyzeRef = useRef(null);
+    useEffect(() => () => clearTimeout(pendingTimerRef.current), []);
+
     const loadAnalyze = useCallback(
         async (targetSym, targetExp = "", force = false) => {
             setLoading(true);
@@ -667,6 +673,18 @@ export default function OptionsStrategyRadarPanel({
                 if (force) params.set("force", "1");
                 const res = await fetcher(`${apiBase}/api/options-strategy-radar/analyze?${params.toString()}`);
                 const json = await res.json();
+                if (!json.ok && json.pending) {
+                    // No site o radar é calculado à parte do motor: o pedido entra numa fila e fica pronto em segundos.
+                    const tries = (pendingTriesRef.current[targetSym + targetExp] || 0) + 1;
+                    pendingTriesRef.current[targetSym + targetExp] = tries;
+                    if (tries <= 30) {
+                        setError(json.error || `Calculando ${targetSym}...`);
+                        clearTimeout(pendingTimerRef.current);
+                        pendingTimerRef.current = setTimeout(() => loadAnalyzeRef.current?.(targetSym, targetExp), 4000);
+                        return;
+                    }
+                }
+                if (json.ok) pendingTriesRef.current[targetSym + targetExp] = 0;
                 if (!json.ok) {
                     throw new Error(json.error || `Falha ao analisar ${targetSym}`);
                 }
@@ -680,6 +698,7 @@ export default function OptionsStrategyRadarPanel({
         },
         [apiBase, fetcher]
     );
+    loadAnalyzeRef.current = loadAnalyze;
 
     const loadScreener = useCallback(
         async (force = false) => {

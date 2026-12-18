@@ -8,6 +8,7 @@ atrás do repositório e o deploy.sh não olhava para eles. Estes testes garante
   - o deploy.sh chama a checagem antes de qualquer deploy e oferece o alvo `engine`.
 """
 import importlib.util
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -140,3 +141,12 @@ def test_publisher_is_part_of_what_the_engine_deploy_syncs():
     no ks4, mas ninguém gravava as operações ao vivo. O deploy do motor precisa levar o publicador junto."""
     assert ed._matches("scripts/cloud_publisher.py")
     assert not ed._matches("scripts/painel_publico.py")
+
+
+def test_options_radar_worker_goes_with_the_engine_deploy():
+    """Em 18/12/2026 o radar de opções saiu do server.py (o screener travava o gráfico ao vivo por até 30 s) e foi
+    para scripts/options_radar_worker.py, que roda no mt5-a. O deploy do motor precisa levar e reiniciar esse
+    processo junto, senão o site fica com o radar de uma versão antiga."""
+    assert ed._matches("scripts/options_radar_worker.py")
+    deploy_sh = open(os.path.join(os.path.dirname(ed.__file__), "deploy.sh"), encoding="utf-8").read()
+    assert "magicwalls-options-radar" in deploy_sh

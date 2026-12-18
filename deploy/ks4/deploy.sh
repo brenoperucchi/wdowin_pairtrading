@@ -58,7 +58,7 @@ SMOKE_PORT=18090
 API_PORT=6201
 SERVER_PATHS=(cloud_saas core/div_engines_view.py research/div_master/especialistas/modulo.py)
 ENGINE_ROOT="/home/app/mt5-wine-lab/prefix-a/drive_c/magicwalls"
-ENGINE_SERVICES="magicwalls-server magicwalls-publisher"
+ENGINE_SERVICES="magicwalls-server magicwalls-publisher magicwalls-options-radar"
 FRONT_PATH="regime-dashboard"
 SERVER_TESTS=(tests/test_engine_drift.py tests/test_cloud_saas.py tests/test_admin_multi_session.py tests/test_admin_session.py tests/test_marketing.py tests/test_marketing_drafts.py)
 

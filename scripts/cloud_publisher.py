@@ -42,6 +42,25 @@ except Exception:
 
 # Registro de operações congeladas da divergência do WIN (core/div_ops_ledger.py): um arquivo por pregão.
 OPS_LEDGER_DIR = os.environ.get("MW_OPS_LEDGER_DIR") or os.path.expanduser("~/.local/state/magicwalls/ops_ledger")
+# Radar de opções: calculado por scripts/options_radar_worker.py (processo à parte do server.py) neste diretório.
+OPTIONS_RADAR_DIR = os.environ.get("MW_OPTIONS_RADAR_DIR") or os.path.join(ROOT, "data", "options_radar")
+
+
+def _options_radar_snapshots(bundle: Any) -> dict[str, Any]:
+    """bundle.json do radar -> snapshots "pro" servidos pela API do site em /api/options-strategy-radar/*."""
+    if not isinstance(bundle, dict):
+        return {}
+    out: dict[str, Any] = {}
+    for name in ("screener", "win_context", "equity_curves", "journal"):
+        if isinstance(bundle.get(name), dict):
+            out[f"options_radar_{name}"] = bundle[name]
+    if isinstance(bundle.get("quotes"), dict):
+        out["options_radar_quotes"] = {"ok": True, "quotes": bundle["quotes"],
+                                       "timestamp": bundle.get("quotes_timestamp") or ""}
+    for key, val in (bundle.get("analyze") or {}).items():
+        if isinstance(val, dict) and str(key).startswith("options_radar_analyze_"):
+            out[key] = val
+    return out
 
 
 def _ops_ledger_views(ledger: Any, raw_obj: Any) -> dict[str, dict[str, Any]]:
@@ -226,6 +245,50 @@ class CloudPublisher:
                 self._ops_ledger = OpsLedger(OPS_LEDGER_DIR)
             except Exception as exc:
                 print(f"[ops_ledger] desligado: {exc!r}", flush=True)
+        self._radar_mtime = 0.0
+        self._radar_snaps: dict[str, Any] = {}
+        self._radar_req_ts = 0.0
+
+    def _options_radar(self) -> dict[str, Any]:
+        """Lê o bundle.json do radar só quando ele muda."""
+        path = os.path.join(OPTIONS_RADAR_DIR, "bundle.json")
+        try:
+            mt = os.path.getmtime(path)
+        except OSError:
+            return {}
+        if mt != self._radar_mtime:
+            try:
+                with open(path, encoding="utf-8") as f:
+                    self._radar_snaps = _options_radar_snapshots(json.load(f))
+                self._radar_mtime = mt
+            except Exception as exc:
+                print(f"[options_radar] bundle ilegível: {exc!r}", flush=True)
+        return self._radar_snaps
+
+    def relay_options_radar_requests(self, every_s: float = 2.0) -> None:
+        """Traz do site os pedidos sob demanda do radar (outro ativo/vencimento, cotações) para o worker."""
+        if not os.path.isdir(OPTIONS_RADAR_DIR) or time.monotonic() - self._radar_req_ts < every_s:
+            return
+        self._radar_req_ts = time.monotonic()
+        ts_str = str(int(time.time()))
+        sig = compute_push_signature(self.hmac_secret, ts_str, self.producer_id, self.role, b"")
+        try:
+            resp = self._cloud.get(
+                f"{self.cloud_url}/internal/v1/options-radar/requests",
+                headers={"X-MW-Timestamp": ts_str, "X-MW-Producer-Id": self.producer_id,
+                         "X-MW-Producer-Role": self.role, "X-MW-Signature": sig},
+                timeout=5.0,
+            )
+            if resp.status_code != 200:
+                return
+            reqs = resp.json().get("requests") or []
+        except Exception:
+            return
+        path = os.path.join(OPTIONS_RADAR_DIR, "requests.json")
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(reqs, f, ensure_ascii=False)
+        os.replace(tmp, path)
 
     def close(self) -> None:
         self._local.close()
@@ -304,6 +367,7 @@ class CloudPublisher:
             "gex_walls": _decode_json_bytes(gex_raw),
             "history": _decode_json_bytes(hist_raw),
         }
+        pro_map.update(self._options_radar())
 
         if include_days:
             avail_dates = (pro_lite or core_lite or {}).get("available_dates") or []
@@ -465,6 +529,10 @@ class CloudPublisher:
         if heartbeat_only:
             return self._post_snapshots_payload(heartbeat_only=True)
 
+        try:
+            self.relay_options_radar_requests()
+        except Exception as exc:  # o radar nunca derruba o envio dos snapshots
+            print(f"[options_radar] pedidos: {exc!r}", flush=True)
         snapshots = self.build_snapshots(force_all=force_all, include_days=not force_all)
         if not force_all:
             changed_snapshots: dict[str, dict[str, Any]] = {}

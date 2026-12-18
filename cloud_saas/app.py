@@ -1420,6 +1420,106 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     def get_gex_walls(_user: dict = Depends(auth_pro)):
         return _serve_pro_snapshot("gex_walls")
 
+    # ---------- Radar de opções ----------
+    # Calculado no ks4 por scripts/options_radar_worker.py (à parte do server.py, para não travar o gráfico ao vivo)
+    # e enviado pelo publicador como snapshots "pro". Pedido de ativo/vencimento que ainda não foi calculado entra
+    # numa fila; o publicador busca a fila (rota interna abaixo) e o worker calcula em segundos.
+    RADAR_REQ_KEY = "options_radar:requests"
+    RADAR_REQ_TTL_S = 120.0
+    RADAR_STALE_S = 300.0
+
+    def _radar_enqueue(item: dict) -> None:
+        now = time.time()
+        reqs = [r for r in (store.get_json(RADAR_REQ_KEY) or []) if now - float(r.get("ts", 0)) < RADAR_REQ_TTL_S]
+        sig = json.dumps({k: v for k, v in item.items() if k != "ts"}, sort_keys=True)
+        reqs = [r for r in reqs if json.dumps({k: v for k, v in r.items() if k != "ts"}, sort_keys=True) != sig]
+        reqs.append(dict(item, ts=now))
+        store.set_json(RADAR_REQ_KEY, reqs[-50:], ttl_sec=int(RADAR_REQ_TTL_S))
+
+    def _radar_snapshot(name: str):
+        return store.get_json(f"snap:pro:options_radar_{name}")
+
+    def options_radar_analyze_key(symbol: str, expiry: str = "") -> str:
+        """Igual a scripts/options_radar_worker.py (analyze_key)."""
+        sym = "".join(c for c in str(symbol or "").upper() if c.isalnum())[:12]
+        exp = str(expiry or "").strip()[:10] or "default"
+        return f"analyze_{sym}_{exp}"
+
+    @app.get("/api/options-strategy-radar/analyze")
+    def get_options_radar_analyze(symbol: str = "PETR4", expiry: str = "", force: int = 0,
+                                  _user: dict = Depends(auth_pro)):
+        sym = "".join(c for c in str(symbol or "").upper() if c.isalnum())[:12] or "PETR4"
+        exp = str(expiry or "").strip()[:10]
+        data = _radar_snapshot(options_radar_analyze_key(sym, exp))
+        age = time.time() - float((data or {}).get("radar_generated_at") or 0)
+        if data is None or age > RADAR_STALE_S:
+            _radar_enqueue({"kind": "analyze", "symbol": sym, "expiry": exp})
+        if data is None:
+            return {"ok": False, "pending": True, "symbol": sym,
+                    "error": f"Calculando {sym}{' (vencimento ' + exp + ')' if exp else ''}. A tela atualiza sozinha em instantes."}
+        return data
+
+    @app.get("/api/options-strategy-radar/screener")
+    def get_options_radar_screener(force: int = 0, _user: dict = Depends(auth_pro)):
+        data = _radar_snapshot("screener")
+        if data is None:
+            return {"ok": False, "rows": [], "errors": ["Radar ainda não publicado pelo servidor."]}
+        return data
+
+    @app.get("/api/options-strategy-radar/win-context")
+    def get_options_radar_win_context(force: int = 0, _user: dict = Depends(auth_pro)):
+        return _radar_snapshot("win_context") or {"ok": False, "error": "Termômetro de opções ainda não publicado."}
+
+    @app.get("/api/options-strategy-radar/equity-curves")
+    def get_options_radar_equity_curves(_user: dict = Depends(auth_pro)):
+        return _radar_snapshot("equity_curves") or {"ok": False, "error": "Curvas de capital ainda não publicadas."}
+
+    @app.get("/api/options-strategy-radar/journal")
+    def get_options_radar_journal(refresh: int = 1, _user: dict = Depends(auth_pro)):
+        return _radar_snapshot("journal") or {"ok": False, "open": [], "closed": [], "summary": {},
+                                              "error": "Diário ainda não publicado."}
+
+    @app.get("/api/options-strategy-radar/quotes")
+    def get_options_radar_quotes(tickers: str = "", _user: dict = Depends(auth_pro)):
+        want = [t.strip().upper()[:20] for t in (tickers or "").split(",") if t.strip()][:24]
+        snap = _radar_snapshot("quotes") or {}
+        allq = snap.get("quotes") or {}
+        quotes = {t: allq[t] for t in want if t in allq}
+        missing = [t for t in want if t not in allq]
+        if missing:
+            _radar_enqueue({"kind": "quotes", "tickers": missing})
+        return {"ok": True, "quotes": quotes, "timestamp": snap.get("timestamp") or ""}
+
+    _RADAR_READ_ONLY = ("No site, o diário automático do radar é só leitura. "
+                        "A sua simulação fica salva neste navegador.")
+
+    @app.post("/api/options-strategy-radar/journal/register")
+    def post_options_radar_register(_user: dict = Depends(auth_pro)):
+        return JSONResponse(status_code=403, content={"ok": False, "error": _RADAR_READ_ONLY})
+
+    @app.post("/api/options-strategy-radar/journal/close")
+    def post_options_radar_close(_user: dict = Depends(auth_pro)):
+        return JSONResponse(status_code=403, content={"ok": False, "error": _RADAR_READ_ONLY})
+
+    @app.delete("/api/options-strategy-radar/journal/{pos_id}")
+    def delete_options_radar_position(pos_id: str, _user: dict = Depends(auth_pro)):
+        return JSONResponse(status_code=403, content={"ok": False, "error": _RADAR_READ_ONLY})
+
+    @app.get("/internal/v1/options-radar/requests")
+    def get_options_radar_requests(
+        x_mw_timestamp: str = Header(default="", alias="X-MW-Timestamp"),
+        x_mw_producer_id: str = Header(default="", alias="X-MW-Producer-Id"),
+        x_mw_producer_role: str = Header(default="primary", alias="X-MW-Producer-Role"),
+        x_mw_signature: str = Header(default="", alias="X-MW-Signature"),
+    ):
+        ok_sig, reason = verify_push_signature(cfg.push_hmac_secret, x_mw_timestamp, x_mw_producer_id,
+                                               x_mw_producer_role, b"", x_mw_signature)
+        if not ok_sig:
+            raise ApiRuleError(401, "INVALID_PUSH_SIGNATURE", f"Falha HMAC do produtor: {reason}")
+        now = time.time()
+        reqs = [r for r in (store.get_json(RADAR_REQ_KEY) or []) if now - float(r.get("ts", 0)) < RADAR_REQ_TTL_S]
+        return {"ok": True, "requests": reqs}
+
     @app.get("/api/morning-brief")
     def get_morning_brief(_user: dict = Depends(auth_admin)):
         data = store.get_json("snap:admin:morning_brief")

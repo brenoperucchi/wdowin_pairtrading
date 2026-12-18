@@ -23,7 +23,7 @@ from pathlib import Path
 # /api/eod-walls-audit e o morning-brief dependem dele; em 14/12/2026 o do ks4 estava parado em 23/11).
 # scripts/cloud_publisher.py: é ele que grava o registro das operações do motor único (core/div_ops_ledger.py); em
 # 18/12/2026 o do ks4 ainda era o de antes do registro e a produção só mostrava operações reconstruídas.
-ENGINE_GLOBS = ("gex/engine/*.py", "core/*.py", "server.py", "scripts/cloud_publisher.py")
+ENGINE_GLOBS = ("gex/engine/*.py", "core/*.py", "server.py", "scripts/cloud_publisher.py", "scripts/options_radar_worker.py")
 REMOTE_ROOT = "/home/app/mt5-wine-lab/prefix-a/drive_c/magicwalls"
 
 
