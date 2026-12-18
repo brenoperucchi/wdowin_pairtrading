@@ -1,7 +1,11 @@
-import { useMemo, useState, memo } from "react";
-import { forceWallsFlowActive } from "../apiBase";
+import { useEffect, useMemo, useState, memo } from "react";
+import { API_BASE, forceWallsFlowActive } from "../apiBase";
+import { authFetch } from "../utils/saasAuth";
+import { OPS_CAL_CHOICES, opsCalendarTrades } from "../utils/opsCalendar";
 
-// Operações vêm do próprio dashboard: compassData.portfolio_4_sistematicas (/api/compass/etapa1)
+// Fonte principal (18/12/2026): o registro do motor único, as mesmas operações da Estratégia 1 e 2 do gráfico
+// (GET /api/compass/operacoes/calendario, utils/opsCalendar.js). Sem ele, cai no backtest antigo
+// compassData.portfolio_4_sistematicas (/api/compass/etapa1), que depende de um arquivo do Miqueias.
 const STRATS_MT5 = {
     EST_01: { code: "EST-01", name: "WIN Rejeição Wall" },
     EST_04: { code: "EST-04", name: "WIN Pullback WDO" },
@@ -150,14 +154,34 @@ function LiveTradingCalendar({ portfolioData, onSelectDate }) {
     const [winCtr, setWinCtr] = useState(1);
     const [wdoCtr, setWdoCtr] = useState(1);
     const [selDay, setSelDay] = useState(ymd(new Date()));
+    const [opsCal, setOpsCal] = useState(null);
+    const [opsExit, setOpsExit] = useState("card_op");
 
-    const ok = Boolean(portfolioData?.ok && Array.isArray(portfolioData.days));
-    const liveStart = portfolioData?.live_start_date || "";
+    // Calendário do motor único: recarrega a cada minuto (o pregão do dia muda a cada barra fechada)
+    useEffect(() => {
+        let alive = true;
+        const load = () => authFetch(`${API_BASE}/api/compass/operacoes/calendario`)
+            .then((r) => (r.ok ? r.json() : null))
+            .then((j) => { if (alive && j?.ok && Array.isArray(j.days)) setOpsCal(j); })
+            .catch(() => {});
+        load();
+        const id = setInterval(load, 60000);
+        return () => { alive = false; clearInterval(id); };
+    }, []);
+
+    const opsMode = Boolean(opsCal?.days?.length);
+    const ok = opsMode || Boolean(portfolioData?.ok && Array.isArray(portfolioData.days));
+    const opsData = useMemo(
+        () => (opsMode ? opsCalendarTrades(opsCal, { exits: opsExit, winCtr, wdoCtr }) : null),
+        [opsMode, opsCal, opsExit, winCtr, wdoCtr],
+    );
+    const liveStart = opsMode ? opsData.liveStart : (portfolioData?.live_start_date || "");
     const isWallsFlow = isWallsFlowLocalhost();
     const ACTIVE_SET = isWallsFlow ? WALLS_FLOW_6_SET : MT5_TOP6_SET;
     const STRATS = isWallsFlow ? STRATS_WALLS_FLOW : STRATS_MT5;
 
     const { allTrades, openTrades } = useMemo(() => {
+        if (opsData) return { allTrades: opsData.closed, openTrades: opsData.open };
         const closed = [], open = [];
         if (!ok) return { allTrades: closed, openTrades: open };
         portfolioData.days.forEach((d) => {
@@ -184,7 +208,7 @@ function LiveTradingCalendar({ portfolioData, onSelectDate }) {
             if (isLive) (d.open_trades || []).filter((tr) => ACTIVE_SET.has(tr.strategy_id)).forEach((tr, i) => open.push(norm(tr, i)));
         });
         return { allTrades: closed, openTrades: open };
-    }, [ok, portfolioData, winCtr, wdoCtr, isWallsFlow]);
+    }, [ok, opsData, portfolioData, winCtr, wdoCtr, isWallsFlow]);
 
     const trades = useMemo(() => allTrades.filter((t) =>
         (asset === "ALL" || t.asset === asset)
@@ -271,14 +295,18 @@ function LiveTradingCalendar({ portfolioData, onSelectDate }) {
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", flexWrap: "wrap", gap: 12, borderBottom: `1px solid ${C.border}`, paddingBottom: 14 }}>
                 <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                     <h2 style={{ fontSize: 15, fontWeight: 600, color: C.txt1 }}>
-                        {isWallsFlow
-                            ? "Calendário auditado · Carteira 5176 (7 estratégias)"
-                            : "Calendário auditado · 8 estratégias simuladas com filtro de fluxo"}
+                        {opsMode
+                            ? "Calendário das operações · motor único"
+                            : isWallsFlow
+                                ? "Calendário auditado · Carteira 5176 (7 estratégias)"
+                                : "Calendário auditado · 8 estratégias simuladas com filtro de fluxo"}
                     </h2>
                     <div className="mw-mono" style={{ fontSize: 12, color: C.txt3 }}>
-                        {isWallsFlow
-                            ? "Snipers, Especialista, C1a, V1a e Simétricas (WIN + WDO) · líquido B3"
-                            : "5 estratégias WIN + 3 estratégias WDO · líquido B3"}
+                        {opsMode
+                            ? `Mesmas operações do gráfico (WIN Estratégia 1 e 2, WDO Estratégia 1) · desde ${String(opsCal.start || opsCal.days[0].date).split("-").reverse().join("/")} · dias sem registro ao vivo reconstruídos barra a barra`
+                            : isWallsFlow
+                                ? "Snipers, Especialista, C1a, V1a e Simétricas (WIN + WDO) · líquido B3"
+                                : "5 estratégias WIN + 3 estratégias WDO · líquido B3"}
                         {liveStart && (
                             <span style={{ color: C.pos }}> · Live desde {liveStart.split("-").reverse().join("/")}</span>
                         )}
@@ -288,7 +316,9 @@ function LiveTradingCalendar({ portfolioData, onSelectDate }) {
 
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
                     <Toggle options={[["ALL", "WIN + WDO"], ["WIN", "WIN"], ["WDO", "WDO"]]} value={asset} onChange={setAsset} />
-                    <Toggle options={[["ALL", "BT + Live"], ["LIVE", "Só Live"]]} value={scope} onChange={setScope} />
+                    {opsMode
+                        ? <Toggle options={OPS_CAL_CHOICES} value={opsExit} onChange={setOpsExit} />
+                        : <Toggle options={[["ALL", "BT + Live"], ["LIVE", "Só Live"]]} value={scope} onChange={setScope} />}
                     <Toggle options={[["pnl_est_cost", "Líquido B3"], ["pnl", "Bruto"]]} value={pnlKey} onChange={setPnlKey} />
                     {[["WIN", winCtr, setWinCtr], ["WDO", wdoCtr, setWdoCtr]].map(([lbl, v, setV]) => (
                         <label key={lbl} className="mw-mono" style={{ fontSize: 11, color: C.txt2, display: "inline-flex", alignItems: "center", gap: 6 }}>
@@ -317,7 +347,7 @@ function LiveTradingCalendar({ portfolioData, onSelectDate }) {
                 <Kpi
                     label="Trades / contratos"
                     value={`${ms.n} / ${ms.lots}`}
-                    sub={`${ms.w} positivos · ${ms.l} negativos (simulado)`}
+                    sub={`${ms.w} positivos · ${ms.l} negativos${opsMode ? "" : " (simulado)"}`}
                 />
                 <Kpi
                     label="Win rate · PF"
@@ -348,7 +378,7 @@ function LiveTradingCalendar({ portfolioData, onSelectDate }) {
                 />
                 <Kpi
                     label="Em aberto agora"
-                    value={openPos.length ? `${openPos.length} posição${openPos.length > 1 ? "ões" : ""}` : "—"}
+                    value={openPos.length ? `${openPos.length} ${openPos.length > 1 ? "posições" : "posição"}` : "—"}
                     color={openPos.length ? C.flip : C.txt2}
                     sub={openPos.length ? openPos.map((p) => `${p.robot} ${p.side > 0 ? "C" : "V"} ${p.px_in}`).join(" · ") : "Sem posições"}
                 />
@@ -392,7 +422,7 @@ function LiveTradingCalendar({ portfolioData, onSelectDate }) {
                             const s = stats(ts, pnlKey);
                             const robots = new Set(ts.map((t) => t.robot));
                             const isSel = k === effectiveSelDay, isToday = k === todayStr;
-                            const isLiveDay = liveStart && k >= liveStart;
+                            const isLiveDay = opsMode ? ts.some((t) => t.is_live) : (liveStart && k >= liveStart);
                             const tint = !inMonth || !s.n
                                 ? C.bg
                                 : s.net > 0.001
@@ -432,8 +462,9 @@ function LiveTradingCalendar({ portfolioData, onSelectDate }) {
                                         <div className="mw-mono" style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 10, color: C.txt3 }}>
                                             {s.n > 0 && <span>{robots.size} estratégia{robots.size > 1 ? "s" : ""}</span>}
                                             {s.n > 0 && scope === "ALL" && (
-                                                <span style={{ color: isLiveDay ? C.pos : C.txt3 }}>
-                                                    {isLiveDay ? "Live" : "BT"}
+                                                <span style={{ color: isLiveDay ? C.pos : C.txt3 }}
+                                                    title={opsMode && !isLiveDay ? "Registro reconstruído barra a barra depois do pregão (mesma regra do ao vivo)" : undefined}>
+                                                    {opsMode ? (isLiveDay ? "ao vivo" : "reconstr.") : (isLiveDay ? "Live" : "BT")}
                                                 </span>
                                             )}
                                         </div>
@@ -551,7 +582,7 @@ function LiveTradingCalendar({ portfolioData, onSelectDate }) {
 
                 <div style={{ background: C.bg, border: `1px solid ${C.border}`, borderRadius: 8, padding: 16, overflowX: "auto" }}>
                     <div style={{ fontSize: 13, fontWeight: 500, color: C.txt1, marginBottom: 12 }}>
-                        Ranking das estratégias (simulado) · {MONTHS[month.getMonth()]}
+                        {opsMode ? "Estratégias no mês" : "Ranking das estratégias (simulado)"} · {MONTHS[month.getMonth()]}
                     </div>
                     {monthRobots.length === 0 ? (
                         <div style={{ fontSize: 12, color: C.txt3, padding: "12px 0" }}>Sem trades no mês.</div>

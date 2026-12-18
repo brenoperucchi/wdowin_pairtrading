@@ -35,9 +35,10 @@ from cloud_saas.security import compute_push_signature, notify_admin_telegram
 from scripts.painel_publico import _sanitize_etapa1, _sanitize_etapa1_5176
 
 try:
-    from core.div_ops_ledger import OpsLedger, bars_from_series as _ops_bars_from_series
+    from core.div_ops_ledger import OpsLedger, VERSION as _OPS_VERSION, bars_from_series as _ops_bars_from_series
 except Exception:
     OpsLedger = None
+    _OPS_VERSION = None
     _ops_bars_from_series = None
 
 # Registro de operações congeladas da divergência do WIN (core/div_ops_ledger.py): um arquivo por pregão.
@@ -94,6 +95,48 @@ def _ops_ledger_view(ledger: Any, raw_obj: Any, asset: str = "WIN") -> Optional[
     except Exception as exc:  # o registro nunca derruba o envio dos snapshots
         print(f"[ops_ledger] {asset} {date}: erro {exc!r}", flush=True)
         return None
+
+
+# Calendário das operações (painel de baixo do gráfico): todos os registros do motor único desde esta data.
+OPS_CALENDAR_START = os.environ.get("MW_OPS_CALENDAR_START") or "2026-12-01"
+_OPS_CAL_KEYS = ("label", "side", "entry_time", "entry_price", "exit_time", "exit_price", "pts", "status", "exit_reason")
+
+
+def ops_calendar_from_dir(directory: str, start: str = OPS_CALENDAR_START) -> dict[str, Any]:
+    """Resumo por pregão dos arquivos <ATIVO>_<data>.json do registro: operações de cada saída, sem o estado interno.
+
+    O front soma em R$ do jeito do gráfico (mesmas operações da Estratégia 1 e 2); nada é recalculado aqui.
+    """
+    days: dict[str, dict[str, Any]] = {}
+    try:
+        names = sorted(os.listdir(directory))
+    except OSError:
+        names = []
+    for name in names:
+        if not name.endswith(".json") or name.startswith("."):
+            continue
+        asset, _, day = name[: -len(".json")].partition("_")
+        if asset not in ("WIN", "WDO") or len(day) != 10 or day < start:
+            continue
+        try:
+            with open(os.path.join(directory, name), encoding="utf-8") as f:
+                st = json.load(f)
+        except Exception:
+            continue
+        if not isinstance(st, dict) or not isinstance(st.get("modes"), dict):
+            continue
+        if _OPS_VERSION is not None and st.get("version") != _OPS_VERSION:
+            continue
+        rec = days.setdefault(day, {"date": day})
+        rec[asset] = {
+            "source": st.get("source", "ao_vivo"),
+            "n_closed": int(st.get("n_closed") or 0),
+            "exits": {
+                mode: [{k: op.get(k) for k in _OPS_CAL_KEYS} for op in (ms.get("ops") or []) if isinstance(op, dict)]
+                for mode, ms in st["modes"].items() if isinstance(ms, dict)
+            },
+        }
+    return {"ok": True, "start": start, "days": [days[d] for d in sorted(days)]}
 
 
 def _attach_ops_ledger(objs: list[Any], views: dict[str, dict[str, Any]]) -> None:
@@ -245,9 +288,27 @@ class CloudPublisher:
                 self._ops_ledger = OpsLedger(OPS_LEDGER_DIR)
             except Exception as exc:
                 print(f"[ops_ledger] desligado: {exc!r}", flush=True)
+        self._ops_cal_sig: Optional[tuple] = None
+        self._ops_cal: Optional[dict[str, Any]] = None
         self._radar_mtime = 0.0
         self._radar_snaps: dict[str, Any] = {}
         self._radar_req_ts = 0.0
+
+    def _ops_calendar(self) -> Optional[dict[str, Any]]:
+        """Calendário das operações, remontado só quando algum arquivo do registro muda."""
+        if self._ops_ledger is None:
+            return None
+        try:
+            sig = tuple(sorted(
+                (e.name, e.stat().st_mtime_ns) for e in os.scandir(OPS_LEDGER_DIR)
+                if e.name.endswith(".json") and not e.name.startswith(".")
+            ))
+        except OSError:
+            return None
+        if sig != self._ops_cal_sig:
+            self._ops_cal = ops_calendar_from_dir(OPS_LEDGER_DIR)
+            self._ops_cal_sig = sig
+        return self._ops_cal
 
     def _options_radar(self) -> dict[str, Any]:
         """Lê o bundle.json do radar só quando ele muda."""
@@ -402,6 +463,12 @@ class CloudPublisher:
                 core_map[f"etapa1_day_{d}"] = core_day
                 pro_map[f"etapa1_day_{d}"] = pro_day
                 pushed_this_cycle += 1
+
+        # depois das atualizações do registro deste ciclo (ao vivo e dias), para o calendário já sair com elas
+        ops_cal = self._ops_calendar()
+        if ops_cal is not None:
+            core_map["ops_calendar"] = ops_cal
+            pro_map["ops_calendar"] = ops_cal
 
         return {
             "core": core_map,

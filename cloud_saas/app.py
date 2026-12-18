@@ -1527,6 +1527,16 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             raise ApiRuleError(503, "FEED_UNAVAILABLE", "Morning brief ainda não publicado pelo produtor.")
         return data
 
+    @app.get("/api/compass/operacoes/calendario")
+    def get_operacoes_calendario(request: Request, user: dict = Depends(auth_core)):
+        """Calendário das operações do motor único: o registro de cada pregão (Estratégia 1 e 2), montado pelo
+        publicador a partir dos mesmos arquivos que o gráfico desenha (scripts/cloud_publisher.py)."""
+        tier = "pro" if PLAN_RANK.get(user["plan"].lower(), 0) >= PLAN_RANK["pro"] else "core"
+        resp = _etag_response(request, f"snap:{tier}:ops_calendar", f"etag:{tier}:ops_calendar")
+        if resp is None:
+            raise ApiRuleError(503, "FEED_UNAVAILABLE", "Calendário das operações ainda não publicado pelo produtor.")
+        return resp
+
     @app.post("/api/compass/operacoes")
     async def post_operacoes(request: Request, _user: dict = Depends(auth_core)):
         """Operações do dia pelo motor único (core/div_ops_ledger.py), barra a barra, para datas sem registro gravado.
