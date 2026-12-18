@@ -30,6 +30,12 @@ Leia antes de commitar, fazer push, fazer deploy ou mexer no motor de GEX. Atual
 
 ## Regras de trabalho
 
+- **Depois de todo pull/merge do `upstream`, confira a baseline do motor único** (dezembro de 2026, capturada em 18/12
+  no commit `6ef2f6a` com o dado da produção):
+  `python research/baseline_motor_unico.py conferir --dir research/baselines/motor_unico_2026-12 --base http://127.0.0.1:8081`
+  (use o python do venv com numpy). `[motor]` diferente = o código do motor mudou; só `[dados]` diferente = mudou o
+  servidor (onda de fluxo, Walls ou barras). Qualquer diferença vai para o Breno antes de deploy.
+
 - **Bug corrigido leva teste de regressão permanente** que falha antes e passa depois. Itens que já temos: `tests/test_engine_drift.py`, `tests/test_b3_parser_catalog_fallback.py`, `tests/test_walls_maxgamma_band.py` e `regime-dashboard/tests/noUndef.test.mjs` (variável indefinida no front).
 - **Teste local no navegador:** só o front na porta 8101 e a API na 8100. Não suba instâncias em outras portas. O dia 27/11 não existe no serviço local; só no ks4.
 - **Texto que sai da máquina** (PR, comentário, commit em remoto, mensagem a terceiros) só é publicado com o aval do Breno. Mostre o rascunho antes.
