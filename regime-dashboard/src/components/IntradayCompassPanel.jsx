@@ -3,7 +3,8 @@ import { API_BASE, COMPASS_BASE, forceWallsFlowActive, isManualChartMode } from 
 import { authFetch } from "../utils/saasAuth";
 import ConfluenceNarratorPanel from "./ConfluenceNarratorPanel";
 
-import { buildInstagramSignals, formatPtsLabel } from "../utils/instagramSignalMetrics";
+import { formatPtsLabel } from "../utils/instagramSignalMetrics";
+import { exitKeyFromParam, opsExitsFor, useOpsLedger } from "../utils/opsLedger";
 import { parseEnum, useUrlParam } from "../utils/urlState";
 import { MT5_TOP6_SET, WALLS_FLOW_6_IDS, filterSignalsForHost } from "../utils/signalFilters";
 import FlashNumber from "./FlashNumber";
@@ -100,77 +101,6 @@ function stripUiEmoji(raw) {
         .trim();
 }
 
-// Posicionamento sem colisão para marcadores circulares numerados (alinhado ao InstagramCardModal)
-function computeChartDivMarkers(divs, { toX, toY, series, plotTop, plotBot, plotLeft, plotRight, radius }) {
-    const placed = [];
-    const minDistX = radius * 2.55;
-    const stepY = radius * 2.35;
-    const topGroup = [];
-    const botGroup = [];
-
-    divs.forEach((dv) => {
-        const b = series[dv.currIdx];
-        if (!b) return;
-        const isBull = dv.type === "BULL_DIV";
-        const x = toX(dv.currIdx);
-        const anchorPrice = isBull ? Number(b.low ?? dv.currPrice) : Number(b.high ?? dv.currPrice);
-        const anchorY = Math.max(plotTop + 6, Math.min(plotBot - 6, toY(anchorPrice)));
-        const clampedX = Math.max(plotLeft + radius + 4, Math.min(plotRight - radius - 4, x));
-        const item = {
-            dv,
-            isBull,
-            candleX: x,
-            candleY: anchorY,
-            badgeX: clampedX,
-            badgeY: isBull ? anchorY + radius + 12 : anchorY - radius - 12,
-        };
-        if (isBull) botGroup.push(item);
-        else topGroup.push(item);
-    });
-
-    topGroup.sort((a, b) => a.badgeX - b.badgeX);
-    for (let i = 0; i < topGroup.length; i += 1) {
-        const cur = topGroup[i];
-        cur.badgeY = Math.max(plotTop + radius + 4, Math.min(plotBot - radius - 4, cur.badgeY));
-        for (let pass = 0; pass < 5; pass += 1) {
-            let collided = false;
-            for (let j = 0; j < i; j += 1) {
-                const prev = topGroup[j];
-                if (Math.abs(cur.badgeX - prev.badgeX) < minDistX && Math.abs(cur.badgeY - prev.badgeY) < stepY * 0.94) {
-                    const tryUp = prev.badgeY - stepY;
-                    if (tryUp >= plotTop + radius + 4) cur.badgeY = tryUp;
-                    else cur.badgeY = Math.min(plotBot - radius - 4, prev.badgeY + stepY);
-                    collided = true;
-                }
-            }
-            if (!collided) break;
-        }
-        placed.push(cur);
-    }
-
-    botGroup.sort((a, b) => a.badgeX - b.badgeX);
-    for (let i = 0; i < botGroup.length; i += 1) {
-        const cur = botGroup[i];
-        cur.badgeY = Math.max(plotTop + radius + 4, Math.min(plotBot - radius - 4, cur.badgeY));
-        for (let pass = 0; pass < 5; pass += 1) {
-            let collided = false;
-            for (let j = 0; j < i; j += 1) {
-                const prev = botGroup[j];
-                if (Math.abs(cur.badgeX - prev.badgeX) < minDistX && Math.abs(cur.badgeY - prev.badgeY) < stepY * 0.94) {
-                    const tryDown = prev.badgeY + stepY;
-                    if (tryDown <= plotBot - radius - 4) cur.badgeY = tryDown;
-                    else cur.badgeY = Math.max(plotTop + radius + 4, prev.badgeY - stepY);
-                    collided = true;
-                }
-            }
-            if (!collided) break;
-        }
-        placed.push(cur);
-    }
-
-    placed.sort((a, b) => (a.dv.num || 0) - (b.dv.num || 0));
-    return placed;
-}
 
 function fmtNum(v, decimals = 0, showSign = false) {
     if (v === undefined || v === null || Number.isNaN(Number(v))) return "—";
@@ -317,7 +247,7 @@ function FluxoRealAsgChart({
     const chartTf = parseEnum(tfParam, ["m1"], "") === "m1" ? "M1" : "M5"; // "M5" | "M1"
     // Saída mostrada nas operações registradas (?saida=fixa; sem parâmetro = stop do card + sinal oposto)
     const [saidaParam, setSaidaParam] = useUrlParam("saida");
-    const opsExitKey = parseEnum(saidaParam, ["fixa"], "") === "fixa" ? "fixo" : "card_op";
+    const opsExitKey = exitKeyFromParam(saidaParam, symKey);
     const setChartTf = useCallback((tf, opts) => setTfParam(tf === "M1" ? "m1" : "", opts), [setTfParam]);
     const [m1AssetData, setM1AssetData] = useState(null);
     const [m1Loading, setM1Loading] = useState(false);
@@ -655,10 +585,20 @@ function FluxoRealAsgChart({
     ) ? precomputedDivs : null;
     // Operações congeladas (core/div_ops_ledger.py, gravadas pelo publicador barra a barra): quando existem para o
     // pregão e ativo da tela, são elas que o gráfico desenha; nada é recalculado no navegador.
-    const ledgerForDay = (
-        opsLedger && String(symKey || "").toUpperCase() === "WIN" &&
-        (!targetDateIso || String(opsLedger.date || "") === targetDateIso)
-    ) ? opsLedger : null;
+    // Sem registro gravado para o dia, o servidor roda o mesmo motor (POST /api/compass/operacoes).
+    const fetchOps = useCallback((body) => authFetch(`${API_BASE}/api/compass/operacoes`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    }).then((r) => r.json()), []);
+    const opsState = useOpsLedger({
+        assetPayload: opsLedger ? { caminho_a: { ops_ledger: opsLedger } } : null,
+        asset: symKey === "WDO" ? "WDO" : "WIN",
+        date: targetDateIso,
+        bars: m5RawSeries,
+        walls: allWalls,
+        fetchOps,
+        enabled: isDivSignalsHost() && divEngine !== "NENHUMA",
+    });
+    const ledgerForDay = opsState.ledger;
     const ledgerExit = ledgerForDay?.exits?.[opsExitKey] || null;
     const engineReqKey = (isDivSignalsHost() && ["v2.1", "v2.2", "v3.1", "v3.2"].includes(divEngine) && engineBars.length >= 5)
         ? `${engineScopeKey}|${engineBars.length}|${lastEngineBar.time}|${lastEngineBar.high}|${lastEngineBar.low}|${(allWalls || []).length}|${engineTradesKey}`
@@ -1545,18 +1485,17 @@ function FluxoRealAsgChart({
         totalDayDivCount = swingDivergences.length;
     }
 
-    // Rótulo por direção (C1, V1, C2, V2), igual ao do Card IG: numerar tudo em sequência (#1, #2...) faz uma
-    // compra e a venda seguinte parecerem entrada e saída da mesma operação.
+    // Rótulo da divergência = rótulo da operação que ela gerou no motor único (C1, V2...). Divergência que não
+    // virou operação fica sem número.
     if (swingDivergences.length > 0) {
-        const labelBars = engineBars.length ? engineBars : series.filter((pt) => pt && !pt.is_prev_day);
-        if (labelBars.length > 0) {
-            buildInstagramSignals(labelBars, swingDivergences, symKey).allSignals.forEach((sg) => {
-                const dv = swingDivergences[sg.rawIdx];
-                if (dv) dv.label = sg.label;
-            });
-        }
+        const ops = ledgerExit?.ops || [];
+        swingDivergences.forEach((dv) => {
+            const dir = dv.type === "BULL_DIV" ? 1 : -1;
+            const op = ops.find((o) => o.side === dir && String(o.f1_time) === String(dv.prevTime || "").slice(0, 5));
+            dv.label = op ? op.label : "";
+        });
     }
-    const opLabel = (dv) => (dv && (dv.label || (dv.num ? `#${dv.num}` : ""))) || "";
+    const opLabel = (dv) => (dv && dv.label) || "";
 
     // ── AVWAP Automática nas Divergências de Extremo do Dia (BULL_DIV na mínima / BEAR_DIV na máxima) ──
     const avwapCurves = (() => {
@@ -2561,8 +2500,7 @@ function FluxoRealAsgChart({
                         )}
                         {isDivSignalsHost() && (() => {
                             const on = divEngine === "v3.2";
-                            const busy = on && engineDivs.status === "loading";
-                            const err = on && engineDivs.status === "erro";
+                            const err = on && opsState.status === "erro_motor";
                             return (
                                 <>
                                     <button
@@ -2578,7 +2516,7 @@ function FluxoRealAsgChart({
                                         title="Exibir ou ocultar os sinais numerados (1, 2, 3...) no gráfico"
                                     >
                                         {on && <span className="mw-dot-accent" />}
-                                        <span>Sinais{on ? ` (${ledgerExit ? ledgerExit.ops.length : busy ? "…" : err ? "erro" : totalDayDivCount})` : ""}</span>
+                                        <span>Operações{on ? ` (${ledgerExit ? ledgerExit.ops.length : opsState.status === "erro_motor" ? "erro" : "…"})` : ""}</span>
                                     </button>
                                     {on && ledgerExit && (() => {
                                         const done = ledgerExit.ops.filter((o) => o.status === "ENCERRADA");
@@ -2588,7 +2526,7 @@ function FluxoRealAsgChart({
                                         return (
                                             <>
                                                 <div className="mw-track" role="group" aria-label="Saída das operações">
-                                                    {[{ id: "card_op", label: "Stop card + oposto", url: "" }, { id: "fixo", label: "Fixa 280/240", url: "fixa" }].map((o) => (
+                                                    {opsExitsFor(symKey).map((o) => (
                                                         <button
                                                             key={o.id}
                                                             type="button"
@@ -3039,27 +2977,23 @@ function FluxoRealAsgChart({
                         </g>
                     );
                 })()}
-                {isDivSignalsHost() && showSwingDivLines && (swingDivergences.length > 0 || ledgerExit) && !isNarrow && (() => {
+                {isDivSignalsHost() && showSwingDivLines && ledgerExit && !isNarrow && (() => {
                     const legEnd = isWallsHost ? padL + (useM1Active ? 276 : 156) + 300 : padL + 170;
                     const lx = padL + plotW - 165;
                     if (lx < legEnd + 10) return null;
                     return (
                         <g fontSize="10.5" fontFamily="var(--sans)" fill="#848da2" pointerEvents="none">
                             <polygon points={`${lx},6.5 ${lx + 5.5},12 ${lx},17.5 ${lx - 5.5},12`} fill="#0e1118" stroke="#d4a259" strokeWidth="1.6" />
-                            <text x={lx + 10} y="15.5">{ledgerExit ? "saída" : "maior mov. a favor"}</text>
+                            <text x={lx + 10} y="15.5">saída</text>
                             {(() => {
-                                const sx = lx + (ledgerExit ? 48 : 92);
+                                const sx = lx + 48;
                                 return (
                                     <>
                                         <line x1={sx - 4} y1="8" x2={sx + 4} y2="16" stroke="#e5484d" strokeWidth="1.9" strokeLinecap="round" />
                                         <line x1={sx - 4} y1="16" x2={sx + 4} y2="8" stroke="#e5484d" strokeWidth="1.9" strokeLinecap="round" />
                                         <text x={sx + 10} y="15.5">stop</text>
-                                        {ledgerExit && (
-                                            <>
-                                                <circle cx={sx + 46} cy="12" r="4.5" fill="none" stroke="#4cc38a" strokeWidth="1.8" />
-                                                <text x={sx + 56} y="15.5">em operação</text>
-                                            </>
-                                        )}
+                                        <circle cx={sx + 46} cy="12" r="4.5" fill="none" stroke="#4cc38a" strokeWidth="1.8" />
+                                        <text x={sx + 56} y="15.5">em operação</text>
                                     </>
                                 );
                             })()}
@@ -4636,8 +4570,21 @@ function FluxoRealAsgChart({
                         taken.push({ x0: tx, x1: tx + tw, y0: y, y1: y + 17 });
                         return y;
                     };
+                    const divLines = showDivLines ? swingDivergences : [];
                     return (
                         <g data-testid="ops-ledger-layer">
+                            {divLines.map((dv, dIdx) => {
+                                if (!(dv.currIdx > dv.prevIdx)) return null;
+                                const y1 = Math.max(p1Top + 10, Math.min(p1Bot - 10, toY1(dv.prevPrice)));
+                                const y2 = Math.max(p1Top + 10, Math.min(p1Bot - 10, toY1(dv.currPrice)));
+                                return (
+                                    <g key={`p1-div-line-${dv.divId || dIdx}`} pointerEvents="none">
+                                        <line x1={toX(dv.prevIdx)} y1={y1} x2={toX(dv.currIdx)} y2={y2} stroke={DIV_COLOR} strokeWidth="1.5" strokeDasharray="3,2" />
+                                        {!dv.prevOffLeft && <circle cx={toX(dv.prevIdx)} cy={y1} r="2.5" fill="#0e1118" stroke={DIV_COLOR} strokeWidth="1.5" />}
+                                        <circle cx={toX(dv.currIdx)} cy={y2} r="3" fill={DIV_COLOR} />
+                                    </g>
+                                );
+                            })}
                             {ledgerExit.ops.map((op, opIdx) => {
                                 const iE = idxAtTime(op.entry_time);
                                 if (iE < 0) return null;
@@ -4695,201 +4642,6 @@ function FluxoRealAsgChart({
                                             <circle cx={xE} cy={yBadge} r={r} fill={op.side > 0 ? "#10231b" : "#261316"} stroke={col} strokeWidth="1.6" />
                                             <text x={xE} y={yBadge + 3.5} textAnchor="middle" fill={col} fontSize={isNarrow ? 8.5 : 9.5} fontWeight="700" fontFamily="var(--mono)">{op.label}</text>
                                         </g>
-                                    </g>
-                                );
-                            })}
-                        </g>
-                    );
-                })()}
-
-                {isDivSignalsHost() && showSwingDivLines && !ledgerExit && (() => {
-                    const linesToShow = showDivLines
-                        ? swingDivergences
-                        : activeFocusDivId
-                            ? swingDivergences.filter((dv) => dv.divId === activeFocusDivId)
-                            : [];
-                    const markerRadius = isNarrow ? 9 : 10;
-                    const divMarkers = computeChartDivMarkers(swingDivergences, {
-                        toX,
-                        toY: toY1,
-                        series,
-                        plotTop: p1Top + 4,
-                        plotBot: p1Bot - 4,
-                        plotLeft: padL + 2,
-                        plotRight: padL + plotW - 2,
-                        radius: markerRadius,
-                    });
-
-                    // Fim de cada operação (mesmo cálculo do Card IG): trajeto da entrada até o melhor ponto, ou até o stop
-                    const tradeBars = engineBars.length ? engineBars : series.filter((pt) => pt && !pt.is_prev_day);
-                    const tradeEnds = swingDivergences.length > 0
-                        ? buildInstagramSignals(tradeBars, swingDivergences, symKey).activeSignals
-                        : [];
-                    const idxAtTime = (t) => {
-                        const k = String(t || "").slice(0, 5);
-                        return k ? series.findIndex((pt) => pt && !pt.is_prev_day && String(pt.time || "").slice(0, 5) === k) : -1;
-                    };
-                    const clampY = (price) => Math.max(p1Top + 4, Math.min(p1Bot - 4, toY1(price)));
-                    const isWdoSym = String(symKey || "").toUpperCase() === "WDO";
-
-                    return (
-                        <g>
-                            {/* Fim de cada operação: entrada → losango (melhor ponto) ou ✕ (stop). Fica sob os números. */}
-                            {tradeEnds.map((sg) => {
-                                const iEntry = idxAtTime(sg.entryTime);
-                                if (iEntry < 0) return null;
-                                const dirCol = sg.isBull ? "#4cc38a" : "#e5484d";
-                                const xE = toX(iEntry);
-                                const yE = clampY(sg.entryPrice);
-                                // Passou o mouse (ou selecionou) no marcador desta operação: o "L" ganha brilho e as outras apagam.
-                                const isFocusedOp = Boolean(activeFocusDivId) && swingDivergences[sg.rawIdx]?.divId === activeFocusDivId;
-                                const opOpacity = activeFocusDivId && !isFocusedOp ? 0.3 : 1;
-                                if (sg.isStopped) {
-                                    const iS = idxAtTime(sg.stopTime);
-                                    if (iS < 0) return null;
-                                    const xS = toX(iS);
-                                    const yS = clampY(sg.stopPrice);
-                                    const k = 4.5;
-                                    return (
-                                        <g key={`p1-end-${sg.id}`} opacity={opOpacity}>
-                                            {isFocusedOp && (
-                                                <g pointerEvents="none">
-                                                    <line x1={xE} y1={yE} x2={xS} y2={yE} stroke="#e5484d" strokeWidth="6" strokeOpacity="0.22" strokeLinecap="round" />
-                                                    <line x1={xS} y1={yE} x2={xS} y2={yS} stroke="#e5484d" strokeWidth="7" strokeOpacity="0.22" strokeLinecap="round" />
-                                                    <circle cx={xE} cy={yE} r="4.5" fill="#e5484d" stroke="#0e1118" strokeWidth="1.2" />
-                                                </g>
-                                            )}
-                                            <line x1={xE} y1={yE} x2={xS} y2={yE} stroke="#e5484d" strokeWidth={isFocusedOp ? 2.2 : 1.2} strokeDasharray={isFocusedOp ? "5,3" : "3,3"} strokeOpacity={isFocusedOp ? 1 : 0.7} pointerEvents="none" />
-                                            <line x1={xS} y1={yE} x2={xS} y2={yS} stroke="#e5484d" strokeWidth={isFocusedOp ? 3 : 1.8} strokeOpacity={isFocusedOp ? 1 : 0.8} pointerEvents="none" />
-                                            <g>
-                                                <title>{`${sg.label} stop às ${sg.stopTime} · ${fmtNum(sg.stopPrice, dec)} (${formatPtsLabel(-sg.stopPts, isWdoSym)})`}</title>
-                                                <line x1={xS - k} y1={yS - k} x2={xS + k} y2={yS + k} stroke="#e5484d" strokeWidth="2.2" strokeLinecap="round" />
-                                                <line x1={xS - k} y1={yS + k} x2={xS + k} y2={yS - k} stroke="#e5484d" strokeWidth="2.2" strokeLinecap="round" />
-                                            </g>
-                                        </g>
-                                    );
-                                }
-                                if (!(sg.mfePts > 0)) return null;
-                                const iP = idxAtTime(sg.peakTime);
-                                if (iP < 0) return null;
-                                const xP = toX(iP);
-                                const yP = clampY(sg.bestPx);
-                                const col = sg.isBest ? "#d4a259" : dirCol;
-                                const d = 5.5;
-                                return (
-                                    <g key={`p1-end-${sg.id}`} opacity={opOpacity}>
-                                        {isFocusedOp && (
-                                            <g pointerEvents="none">
-                                                <line x1={xE} y1={yE} x2={xP} y2={yE} stroke={dirCol} strokeWidth="6" strokeOpacity="0.22" strokeLinecap="round" />
-                                                <line x1={xP} y1={yE} x2={xP} y2={yP} stroke={dirCol} strokeWidth="7" strokeOpacity="0.22" strokeLinecap="round" />
-                                                <circle cx={xE} cy={yE} r="4.5" fill={dirCol} stroke="#0e1118" strokeWidth="1.2" />
-                                            </g>
-                                        )}
-                                        <line x1={xE} y1={yE} x2={xP} y2={yE} stroke={dirCol} strokeWidth={isFocusedOp ? 2.2 : 1.2} strokeOpacity={isFocusedOp ? 1 : 0.8} strokeDasharray={isFocusedOp ? "5,3" : "3,3"} pointerEvents="none" />
-                                        <line x1={xP} y1={yE} x2={xP} y2={yP} stroke={dirCol} strokeWidth={isFocusedOp ? 3 : 1.8} strokeOpacity={isFocusedOp ? 1 : 0.9} pointerEvents="none" />
-                                        {isFocusedOp && (() => {
-                                            // Etiqueta com o nome e os pontos da operação, ao lado do melhor ponto
-                                            const tag = `${sg.label} ${formatPtsLabel(sg.mfePts, isWdoSym)}`;
-                                            const tw = tag.length * 6.4 + 12;
-                                            const tx = xP + 12 + tw > padL + plotW ? xP - 12 - tw : xP + 12;
-                                            const ty = Math.max(p1Top + 4, Math.min(p1Bot - 22, yP - 10));
-                                            return (
-                                                <g pointerEvents="none">
-                                                    <rect x={tx} y={ty} width={tw} height="18" rx="5" fill="#0e1118" stroke={col} strokeWidth="1.4" />
-                                                    <text x={tx + tw / 2} y={ty + 12.5} textAnchor="middle" fill={col} fontSize="10.5" fontWeight="600" fontFamily="var(--mono)">{tag}</text>
-                                                </g>
-                                            );
-                                        })()}
-                                        <g>
-                                            <title>{`${sg.label} maior mov. a favor às ${sg.peakTime} · ${fmtNum(sg.bestPx, dec)} (${formatPtsLabel(sg.mfePts, isWdoSym)}) · janela até ${sg.endedBy === "FECHAMENTO" ? "o fechamento" : `${sg.windowEndTime} (sinal oposto)`}`}</title>
-                                            <polygon points={`${xP},${yP - d * (isFocusedOp ? 1.3 : 1)} ${xP + d * (isFocusedOp ? 1.3 : 1)},${yP} ${xP},${yP + d * (isFocusedOp ? 1.3 : 1)} ${xP - d * (isFocusedOp ? 1.3 : 1)},${yP}`} fill="#0e1118" stroke={col} strokeWidth={isFocusedOp ? 2.6 : 1.8} />
-                                        </g>
-                                    </g>
-                                );
-                            })}
-
-                            {/* Linhas diagonais F1->F2 / T1->T2: somente quando "Linhas div." está ativo ou no sinal focado */}
-                            {linesToShow.map((dv, dIdx) => {
-                                if (dv.currIdx <= dv.prevIdx) return null;
-                                const x1 = toX(dv.prevIdx);
-                                const x2 = toX(dv.currIdx);
-                                const y1 = Math.max(p1Top + 10, Math.min(p1Bot - 10, toY1(dv.prevPrice)));
-                                const y2 = Math.max(p1Top + 10, Math.min(p1Bot - 10, toY1(dv.currPrice)));
-                                const col = DIV_COLOR;
-                                return (
-                                    <g key={`p1-div-line-${dv.divId || dIdx}`} pointerEvents="none">
-                                        <line
-                                            x1={x1}
-                                            y1={y1}
-                                            x2={x2}
-                                            y2={y2}
-                                            stroke={col}
-                                            strokeWidth="1.5"
-                                            strokeDasharray="3,2"
-                                        />
-                                        {!dv.prevOffLeft && (
-                                            <circle cx={x1} cy={y1} r="2.5" fill="#0e1118" stroke={col} strokeWidth="1.5" />
-                                        )}
-                                        <circle cx={x2} cy={y2} r="3" fill={col} />
-                                    </g>
-                                );
-                            })}
-
-                            {/* Círculos numerados cronológicos anticolisão (1, 2, 3...) */}
-                            {divMarkers.map(({ dv, isBull, candleX, candleY, badgeX, badgeY }) => {
-                                const col = isBull ? "#4cc38a" : "#e5484d"; // número da operação: cor da direção
-                                const bgFill = isBull ? "#10231b" : "#261316";
-                                const isFocused = activeFocusDivId === dv.divId;
-                                const isDimmed = Boolean(activeFocusDivId && !isFocused);
-                                const tipStr = `${opLabel(dv)} · ${isBull ? "Compra" : "Venda"} (${dv.anchorCode}) às ${dv.currTime} · Preço ${fmtNum(dv.currPrice, dec)} · ${dv.driver || ""}`;
-                                return (
-                                    <g
-                                        key={`p1-div-mk-${dv.divId}`}
-                                        data-div-id={dv.divId}
-                                        style={{ cursor: "pointer", opacity: isDimmed ? 0.4 : 1 }}
-                                        onMouseEnter={() => setHoveredDivId(dv.divId)}
-                                        onMouseLeave={() => setHoveredDivId((cur) => (cur === dv.divId ? null : cur))}
-                                        onClick={(e) => {
-                                            e.stopPropagation();
-                                            setSelectedDivId((cur) => (cur === dv.divId ? null : dv.divId));
-                                        }}
-                                    >
-                                        <title>{tipStr}</title>
-                                        <line
-                                            x1={candleX}
-                                            y1={badgeY}
-                                            x2={candleX}
-                                            y2={p1Bot}
-                                            stroke={col}
-                                            strokeWidth="1"
-                                            strokeDasharray="2,3"
-                                            strokeOpacity={isFocused ? "0.55" : "0.22"}
-                                        />
-                                        <line
-                                            x1={candleX}
-                                            y1={candleY}
-                                            x2={badgeX}
-                                            y2={badgeY}
-                                            stroke={col}
-                                            strokeWidth="1.25"
-                                            strokeOpacity="0.82"
-                                        />
-                                        <circle cx={candleX} cy={candleY} r="2.5" fill={col} stroke="#0e1118" strokeWidth="1" />
-                                        {isFocused && (
-                                            <circle cx={badgeX} cy={badgeY} r={markerRadius + 3} fill="none" stroke="#eef0f5" strokeWidth="1.25" />
-                                        )}
-                                        <circle cx={badgeX} cy={badgeY} r={markerRadius} fill={bgFill} stroke={col} strokeWidth="1.5" />
-                                        <text
-                                            x={badgeX}
-                                            y={badgeY + 3.5}
-                                            textAnchor="middle"
-                                            fill="#eef0f5"
-                                            fontSize={isNarrow ? "9.5" : "10.5"}
-                                            fontWeight="600"
-                                            fontFamily="var(--mono)"
-                                        >
-                                            {opLabel(dv)}
-                                        </text>
                                     </g>
                                 );
                             })}
@@ -5424,7 +5176,8 @@ function FluxoRealAsgChart({
                                 {/* Marcadores #1, #2, #3... sincronizados na curva de Fluxo (padrão limpo sem linhas sobrepostas) */}
                                 {showSwingDivLines && !showDivLines && (() => {
                                     const placedPins = [];
-                                    return swingDivergences.map((dv) => {
+                                    // Só divergência que virou operação no motor único ganha marcador (C1, V2...)
+                                    return swingDivergences.filter((dv) => dv.label).map((dv) => {
                                         const isBull = dv.type === "BULL_DIV";
                                         const cx = toX(dv.currIdx);
                                         const fy = toYSwingWave(dv.currWave);

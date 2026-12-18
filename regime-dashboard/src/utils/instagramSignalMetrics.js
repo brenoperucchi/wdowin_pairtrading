@@ -63,27 +63,6 @@ export function getAnchorCode(dv) {
     return "D";
 }
 
-function findBarIndexByTime(bars, timeStr) {
-    if (!Array.isArray(bars) || !bars.length || !timeStr) return -1;
-    const target = String(timeStr).slice(0, 5);
-    const exact = bars.findIndex((b) => String(b?.time || "").slice(0, 5) === target);
-    if (exact >= 0) return exact;
-
-    const targetMin = parseTimeToMinutes(target);
-    if (targetMin < 0) return -1;
-    let bestIdx = -1;
-    let bestDiff = Infinity;
-    for (let i = 0; i < bars.length; i += 1) {
-        const bm = parseTimeToMinutes(bars[i]?.time);
-        if (bm < 0) continue;
-        const diff = Math.abs(bm - targetMin);
-        if (diff < bestDiff && diff <= 5) {
-            bestDiff = diff;
-            bestIdx = i;
-        }
-    }
-    return bestIdx;
-}
 
 /**
  * FONTE ÚNICA da regra de sinais (stop e proteção). Tudo que mostra ou usa essa regra (cálculo, legenda, card,
@@ -113,298 +92,7 @@ export function describeSignalRule(symKey) {
     };
 }
 
-/**
- * Computes the protective stop level behind the signal pivot extreme (+15 pts WIN / +1.0 pt WDO padding),
- * enforcing a minimum stop distance from entry (100 pts WIN / 3.0 pts WDO).
- */
-function findPivotStop(entryPrice, pivotPrice, isBull, isWdo) {
-    const { minStopPts: minDist, stopPadPts: pad } = isWdo ? SIGNAL_RULES.WDO : SIGNAL_RULES.WIN;
-    const safePivot = Number.isFinite(Number(pivotPrice)) && Number(pivotPrice) > 0
-        ? Number(pivotPrice)
-        : entryPrice;
-
-    if (isBull) {
-        const stopPrice = Math.min(entryPrice - minDist, safePivot - pad);
-        return {
-            stopPrice,
-            stopLabel: "Stop",
-            stopDist: entryPrice - stopPrice,
-        };
-    }
-
-    const stopPrice = Math.max(entryPrice + minDist, safePivot + pad);
-    return {
-        stopPrice,
-        stopLabel: "Stop",
-        stopDist: stopPrice - entryPrice,
-    };
-}
-
-/**
- * Computes each signal's confirmation entry, technical pivot stop, and Option A MFE:
- * - Stop is placed behind the signal pivot extreme (+15 pts WIN / +1.0 pt WDO, minimum 100 / 3.0 pts from entry).
- * - Protection rule: once price walks >= 150 pts (WIN) / >= 4 pts (WDO) in favor BEFORE hitting the stop,
- *   the signal is protected and tracks MFE until the next opposite signal, stop breach, or end of session.
- * - If price hits the stop BEFORE reaching 150 pts (WIN) / 4 pts (WDO) in favor, it is transparently
- *   recorded as a STOP (-stopPts) and subtracted from the daily net points KPI.
- */
-export function buildInstagramSignals(bars = [], divergences = [], symKey = "WIN", excludedIds = null) {
-    const isWdo = String(symKey || "").toUpperCase() === "WDO";
-    const protectThresholdPts = signalRulesFor(symKey).protectPts;
-    const roundPts = (v) => (isWdo ? Math.round(Number(v || 0) * 10) / 10 : Math.round(Number(v || 0)));
-
-    if (!Array.isArray(bars) || bars.length === 0 || !Array.isArray(divergences) || divergences.length === 0) {
-        return {
-            allSignals: [],
-            activeSignals: [],
-            summary: {
-                totalSignals: 0,
-                buyCount: 0,
-                sellCount: 0,
-                winCount: 0,
-                stopCount: 0,
-                neutralCount: 0,
-                bestSignal: null,
-                grossMfePts: 0,
-                totalStopPts: 0,
-                netPts: 0,
-                totalMfePts: 0,
-                avgMfePts: 0,
-                positiveCount: 0,
-                protectThresholdPts,
-            },
-        };
-    }
-
-    // 1. Resolve each divergence onto the official M5 session bars
-    const resolved = [];
-    divergences.forEach((dv, rawIdx) => {
-        if (!dv) return;
-        const isBull = dv.type === "BULL_DIV";
-        const dir = isBull ? 1 : -1;
-
-        const confTimeStr = dv.confTime ? String(dv.confTime).slice(0, 5) : "";
-        const currTimeStr = dv.currTime ? String(dv.currTime).slice(0, 5) : "";
-        const prevTimeStr = dv.prevTime ? String(dv.prevTime).slice(0, 5) : "";
-
-        const pivotIdx = findBarIndexByTime(bars, currTimeStr);
-        const prevIdx = findBarIndexByTime(bars, prevTimeStr);
-        let entryIdx = confTimeStr ? findBarIndexByTime(bars, confTimeStr) : -1;
-        if (entryIdx < 0) entryIdx = pivotIdx;
-        if (entryIdx < 0) return;
-
-        const entryBar = bars[entryIdx];
-        const entryTime = String(entryBar?.time || confTimeStr || currTimeStr).slice(0, 5);
-        const entryPrice = Number(entryBar?.close ?? dv.currPrice ?? 0);
-        const pivotPrice = Number(dv.currPrice ?? (isBull ? entryBar?.low : entryBar?.high) ?? entryPrice);
-        const prevPrice = Number(dv.prevPrice ?? pivotPrice);
-        const anchorCode = getAnchorCode(dv);
-
-        const id = `${dir > 0 ? "B" : "S"}_${entryTime}_${anchorCode}_${rawIdx}`;
-        resolved.push({
-            id,
-            rawIdx,
-            dir,
-            isBull,
-            directionLabel: isBull ? "COMPRA" : "VENDA",
-            anchorCode,
-            anchorText: dv.anchor || (anchorCode === "XW" ? "Wall + Extremo" : anchorCode === "W" ? "Wall" : anchorCode === "X" ? "Extremo" : "Divergência"),
-            entryIdx,
-            entryTime,
-            entryPrice,
-            pivotIdx: pivotIdx >= 0 ? pivotIdx : entryIdx,
-            pivotTime: currTimeStr || entryTime,
-            pivotPrice,
-            prevIdx: prevIdx >= 0 ? prevIdx : (pivotIdx >= 0 ? pivotIdx : entryIdx),
-            prevTime: prevTimeStr || entryTime,
-            prevPrice,
-            prevWave: Number(dv.prevWave ?? 0),
-            currWave: Number(dv.currWave ?? 0),
-            isPendingTrigger: Boolean(dv.isPendingTrigger),
-        });
-    });
-
-    // Sort chronologically by confirmation bar index, then pivot index
-    resolved.sort((a, b) => (a.entryIdx - b.entryIdx) || (a.pivotIdx - b.pivotIdx) || (a.rawIdx - b.rawIdx));
-
-    // Helper to compute transparent Wall Stop + Protection + Option A MFE on an ordered list
-    const computeMetrics = (list) => {
-        return list.map((sig, i) => {
-            // Find next opposite signal confirmed strictly after this entry bar
-            let nextOpp = null;
-            for (let j = i + 1; j < list.length; j += 1) {
-                if (list[j].dir !== sig.dir && list[j].entryIdx > sig.entryIdx) {
-                    nextOpp = list[j];
-                    break;
-                }
-            }
-            const windowEndIdx = nextOpp ? nextOpp.entryIdx : bars.length - 1;
-            const windowEndTime = String(bars[windowEndIdx]?.time || sig.entryTime).slice(0, 5);
-            const endedBy = nextOpp ? "SINAL_OPOSTO" : "FECHAMENTO";
-            let effectiveWindowEndIdx = windowEndIdx;
-            let effectiveWindowEndTime = windowEndTime;
-            let effectiveEndedBy = endedBy;
-
-            const { stopPrice, stopLabel, stopDist } = findPivotStop(sig.entryPrice, sig.pivotPrice, sig.isBull, isWdo);
-            const stopPts = roundPts(stopDist);
-
-            let bestPx = sig.entryPrice;
-            let bestIdx = sig.entryIdx;
-            let mfePts = 0;
-            let isProtected = false;
-            let isStopped = false;
-            let stopIdx = -1;
-            let stopTime = "";
-
-            for (let k = sig.entryIdx + 1; k <= windowEndIdx; k += 1) {
-                const b = bars[k];
-                if (!b) continue;
-                const hi = Number(b.high ?? b.close);
-                const lo = Number(b.low ?? b.close);
-                const favInBar = sig.isBull ? (hi - sig.entryPrice) : (sig.entryPrice - lo);
-                const hitStopInBar = sig.isBull ? (lo <= stopPrice) : (hi >= stopPrice);
-
-                if (!isProtected) {
-                    // Conservative transparency: if stop level is touched before protection was already reached
-                    if (hitStopInBar) {
-                        isStopped = true;
-                        stopIdx = k;
-                        stopTime = String(b.time || sig.entryTime).slice(0, 5);
-                        break;
-                    }
-                    if (favInBar >= protectThresholdPts) {
-                        isProtected = true;
-                    }
-                } else if (hitStopInBar) {
-                    // Close MFE measurement window once price breaches the technical stop even after protection
-                    effectiveWindowEndIdx = k;
-                    effectiveWindowEndTime = String(b.time || sig.entryTime).slice(0, 5);
-                    effectiveEndedBy = "STOP_POS_PROTECAO";
-                    break;
-                }
-
-                if (sig.isBull) {
-                    if (hi > bestPx) {
-                        bestPx = hi;
-                        bestIdx = k;
-                        mfePts = Math.max(0, bestPx - sig.entryPrice);
-                    }
-                } else {
-                    if (lo < bestPx) {
-                        bestPx = lo;
-                        bestIdx = k;
-                        mfePts = Math.max(0, sig.entryPrice - bestPx);
-                    }
-                }
-            }
-
-            const cleanMfe = roundPts(mfePts);
-
-            // Rótulo: letra da direção + posição na sequência do dia (C1, V2, C3, V4...). Número único por operação:
-            // com contagem separada por direção, C1 e V1 pareciam a mesma operação.
-            const label = `${sig.isBull ? "C" : "V"}${i + 1}`;
-            // Barra M5 só fecha 5 min depois do horário que ela carrega: é quando dá para agir.
-            const entryMinKnown = parseTimeToMinutes(sig.entryTime);
-            const knownTime = entryMinKnown >= 0
-                ? `${String(Math.floor((entryMinKnown + 5) / 60)).padStart(2, "0")}:${String((entryMinKnown + 5) % 60).padStart(2, "0")}`
-                : sig.entryTime;
-            const status = isStopped ? "STOP" : isProtected ? "PROTECTED" : "NEUTRAL";
-            const resultPts = isStopped ? -stopPts : cleanMfe;
-
-            const peakTime = String(bars[bestIdx]?.time || sig.entryTime).slice(0, 5);
-            const endTimeForDur = isStopped ? stopTime : peakTime;
-            const entryMin = parseTimeToMinutes(sig.entryTime);
-            const endMin = parseTimeToMinutes(endTimeForDur);
-            const durationMin = (entryMin >= 0 && endMin >= entryMin) ? (endMin - entryMin) : 0;
-
-            return {
-                ...sig,
-                num: i + 1,
-                label,
-                knownTime,
-                status,
-                isStopped,
-                isProtected,
-                stopPrice,
-                stopLabel,
-                stopPts,
-                stopIdx,
-                stopTime,
-                windowEndIdx: effectiveWindowEndIdx,
-                windowEndTime: effectiveWindowEndTime,
-                endedBy: effectiveEndedBy,
-                bestPx,
-                bestIdx,
-                peakTime,
-                mfePts: cleanMfe,
-                resultPts,
-                durationMin,
-                isBest: false,
-            };
-        });
-    };
-
-    const allWithMetrics = computeMetrics(resolved);
-    const excludedSet = excludedIds instanceof Set ? excludedIds : new Set(excludedIds || []);
-    const activeBase = resolved.filter((s) => !excludedSet.has(s.id));
-    const activeSignals = computeMetrics(activeBase);
-
-    let bestSignal = null;
-    let grossMfePts = 0;
-    let totalStopPts = 0;
-    let buyCount = 0;
-    let sellCount = 0;
-    let winCount = 0;
-    let stopCount = 0;
-    let neutralCount = 0;
-
-    activeSignals.forEach((s) => {
-        if (s.isBull) buyCount += 1;
-        else sellCount += 1;
-
-        if (s.isStopped) {
-            stopCount += 1;
-            totalStopPts += s.stopPts;
-        } else {
-            grossMfePts += s.mfePts;
-            if (s.isProtected) winCount += 1;
-            else neutralCount += 1;
-            if (!bestSignal || s.mfePts > bestSignal.mfePts) {
-                bestSignal = s;
-            }
-        }
-    });
-
-    if (bestSignal && bestSignal.mfePts > 0) {
-        bestSignal.isBest = true;
-    }
-
-    const grossRounded = roundPts(grossMfePts);
-    const stopsRounded = roundPts(totalStopPts);
-    const netRounded = roundPts(grossMfePts - totalStopPts);
-    const avgRounded = activeSignals.length > 0 ? roundPts((grossMfePts - totalStopPts) / activeSignals.length) : 0;
-
-    return {
-        allSignals: allWithMetrics,
-        activeSignals,
-        summary: {
-            totalSignals: activeSignals.length,
-            buyCount,
-            sellCount,
-            winCount,
-            stopCount,
-            neutralCount,
-            bestSignal,
-            grossMfePts: grossRounded,
-            totalStopPts: stopsRounded,
-            netPts: netRounded,
-            totalMfePts: netRounded,
-            avgMfePts: avgRounded,
-            positiveCount: winCount,
-            protectThresholdPts,
-        },
-    };
-}
+// As operações (entrada, stop, saída e resultado) vêm do motor único no servidor: ver ./opsLedger.js.
 
 /**
  * Computes collision-free (x, y) coordinates for circular numbered badges on the chart.
@@ -493,31 +181,24 @@ export function computeCollisionFreeMarkers(signals, { toX, toY, bars, plotTop, 
  * Generates a ready-to-paste institutional Instagram caption (Ink Azul brand voice, zero emojis)
  * listing all active signals transparently including stops.
  */
-export function buildInstagramCaption({ symKey, dateInfo, activeSignals, summary, handle }) {
+export function buildInstagramCaption({ symKey, dateInfo, activeSignals, summary, handle, ruleText = "" }) {
     const isWdo = String(symKey || "").toUpperCase() === "WDO";
     const dec = isWdo ? 1 : 0;
-    const { protTxt, ruleTxt } = describeSignalRule(symKey);
     const assetName = isWdo ? "Mini-Dólar (WDO)" : "Mini-Índice (WIN)";
     const header = `Magic Walls — Resumo do pregão · ${assetName} (${dateInfo.weekday ? `${dateInfo.weekday}, ` : ""}${dateInfo.short})`;
     if (!activeSignals.length) {
-        return `${header}\n\nSem sinais registrados no pregão.`;
+        return `${header}\n\nSem operações no pregão.`;
     }
+    const reasonTxt = { stop: "Stop", alvo: "Alvo", oposto: "Saída no sinal oposto", tempo: "Saída por tempo", fim: "Saída no fim do dia" };
     const lines = activeSignals.map((s) => {
         const dirWord = s.isBull ? "Compra" : "Venda";
-        if (s.isStopped) {
-            return `• ${s.label} · ${s.entryTime} · ${s.anchorCode} ${dirWord} (${formatBrNumber(s.entryPrice, dec)}) → Stop ${formatPtsLabel(s.resultPts, isWdo)} (${formatBrNumber(s.stopPrice, dec)} às ${s.stopTime})`;
-        }
-        const bestTag = s.isBest ? " [maior do dia]" : "";
-        return `• ${s.label} · ${s.entryTime} · ${s.anchorCode} ${dirWord} (${formatBrNumber(s.entryPrice, dec)}) → maior movimento a favor (hipotético) ${formatPtsLabel(s.mfePts, isWdo)}${bestTag}`;
+        const head = `• ${s.label} · ${s.entryTime} · ${s.anchorCode} ${dirWord} (${formatBrNumber(s.entryPrice, dec)})`;
+        if (s.isOpen) return `${head} → em operação (${formatPtsLabel(s.resultPts, isWdo)} no fechamento)`;
+        const bestTag = s.isBest ? " [melhor do dia]" : "";
+        return `${head} → ${reasonTxt[s.exitReason] || "Saída"} ${formatPtsLabel(s.resultPts, isWdo)} (${formatBrNumber(s.exitPrice, dec)} às ${s.exitTime})${bestTag}`;
     });
-    const bestTxt = summary.bestSignal && summary.bestSignal.mfePts > 0
-        ? `Maior movimento a favor (hipotético): ${formatPtsLabel(summary.bestSignal.mfePts, isWdo)} (${summary.bestSignal.label} às ${summary.bestSignal.entryTime})`
-        : "";
-    const stopsDetail = summary.stopCount > 0
-        ? ` · ${summary.stopCount} stop${summary.stopCount > 1 ? "s" : ""} (-${formatPtsLabel(summary.totalStopPts, isWdo, false)})`
-        : " · 0 stops";
-    const neutralDetail = summary.neutralCount > 0 ? ` · ${summary.neutralCount} sem desfecho` : "";
-    const sumTxt = `Total: ${summary.totalSignals} sinais (${summary.winCount} ${summary.winCount === 1 ? "andou" : "andaram"} ≥${protTxt} a favor${stopsDetail}${neutralDetail}) · Soma a favor, hipotética (soma dos maiores movimentos, não é resultado de conta): ${formatPtsLabel(summary.netPts, isWdo)}`;
+    const openTxt = summary.openCount > 0 ? ` · ${summary.openCount} em operação` : "";
+    const sumTxt = `Total: ${summary.totalSignals} operaç${summary.totalSignals === 1 ? "ão" : "ões"} (${summary.winCount} positiva${summary.winCount === 1 ? "" : "s"}, ${summary.lossCount} negativa${summary.lossCount === 1 ? "" : "s"}${openTxt}) · Resultado do dia: ${formatPtsLabel(summary.netPts, isWdo)}, antes de custos`;
     const cleanHandle = handle ? handle.trim() : "@magicwallsb3";
     const footer = [
         `Terminal GEX + Fluxo Smart Money: www.magicwalls.com.br`,
@@ -526,8 +207,7 @@ export function buildInstagramCaption({ symKey, dateInfo, activeSignals, summary
         "Estudo quantitativo de caráter estritamente educacional. Não constitui recomendação de investimento.",
     ].join("\n");
 
-    return [header, "", ...lines, "", bestTxt, sumTxt, ruleTxt, "", footer]
-        .filter((v) => v !== "" || true)
+    return [header, "", ...lines, "", sumTxt, ruleText, "", footer]
         .join("\n")
         .replace(/\n{3,}/g, "\n\n");
 }

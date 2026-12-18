@@ -29,17 +29,29 @@ from typing import Any, Callable, Optional
 ENGINE = "v3.2"
 LAST_ENTRY = "17:05"
 EOD = "17:55"
-COST_PTS = 10.0
-STOP_PAD, STOP_MIN = 15.0, 100.0
-EXITS: dict[str, dict[str, Any]] = {
-    "card_op": {"stop": "card", "tp": None, "tmax": None, "opp": True},
-    "fixo": {"stop": 280.0, "tp": 240.0, "tmax": 24, "opp": False},
+# Por ativo: folga do stop atrás do pivô, distância mínima do stop, custo por operação e saídas registradas.
+# WDO: só a saída do card (a regra fixa do WDO na carteira usa alvo na próxima wall e não foi estudada aqui).
+ASSETS: dict[str, dict[str, Any]] = {
+    "WIN": {"pad": 15.0, "min": 100.0, "cost": 10.0, "exits": {
+        "card_op": {"stop": "card", "tp": None, "tmax": None, "opp": True},
+        "fixo": {"stop": 280.0, "tp": 240.0, "tmax": 24, "opp": False},
+    }},
+    "WDO": {"pad": 1.0, "min": 3.0, "cost": 0.5, "exits": {
+        "card_op": {"stop": "card", "tp": None, "tmax": None, "opp": True},
+    }},
 }
+EXITS = ASSETS["WIN"]["exits"]  # compatibilidade
+COST_PTS = ASSETS["WIN"]["cost"]
 VERSION = 1
 
 
-def card_stop(entry: float, pivot: float, side: int) -> float:
-    return min(entry - STOP_MIN, pivot - STOP_PAD) if side > 0 else max(entry + STOP_MIN, pivot + STOP_PAD)
+def _cfg(asset: str) -> dict[str, Any]:
+    return ASSETS.get(str(asset).upper(), ASSETS["WIN"])
+
+
+def card_stop(entry: float, pivot: float, side: int, asset: str = "WIN") -> float:
+    c = _cfg(asset)
+    return min(entry - c["min"], pivot - c["pad"]) if side > 0 else max(entry + c["min"], pivot + c["pad"])
 
 
 def _now_iso() -> str:
@@ -57,7 +69,7 @@ def new_state(date: str, asset: str = "WIN") -> dict[str, Any]:
         "seen_id": [],
         "seen_trig": [],
         "events": [],
-        "modes": {m: {"ops": [], "open": None} for m in EXITS},
+        "modes": {m: {"ops": [], "open": None} for m in _cfg(asset)["exits"]},
         "created_at": _now_iso(),
         "updated_at": _now_iso(),
     }
@@ -65,13 +77,14 @@ def new_state(date: str, asset: str = "WIN") -> dict[str, Any]:
 
 def _close_op(op: dict, bar: dict, why: str, price: float, at: str) -> None:
     side = op["side"]
+    cost = float(op.get("cost_pts", COST_PTS))
     op["exit_idx"] = bar["_idx"]
     op["status"] = "ENCERRADA"
     op["exit_reason"] = why
     op["exit_time"] = bar["time"]
     op["exit_price"] = float(price)
-    op["pts"] = round(side * (float(price) - op["entry_price"]), 1)
-    op["pts_net"] = round(op["pts"] - COST_PTS, 1)
+    op["pts"] = round(side * (float(price) - op["entry_price"]), 2)
+    op["pts_net"] = round(op["pts"] - cost, 2)
     op["closed_at"] = at
 
 
@@ -89,10 +102,11 @@ def _check_levels(op: dict, bar: dict, at: str) -> bool:
 
 
 def _open_op(st: dict, mode: str, ev: dict, entry_bar: dict, entry_idx: int, at: str, catchup: bool) -> dict:
-    cfg = EXITS[mode]
+    acfg = _cfg(st["asset"])
+    cfg = acfg["exits"][mode]
     side = ev["dir"]
     e = float(entry_bar["open"])
-    sl = card_stop(e, ev["pivot"], side) if cfg["stop"] == "card" else e - side * float(cfg["stop"])
+    sl = card_stop(e, ev["pivot"], side, st["asset"]) if cfg["stop"] == "card" else e - side * float(cfg["stop"])
     tp = (e + side * float(cfg["tp"])) if cfg["tp"] else None
     ops = st["modes"][mode]["ops"]
     op = {
@@ -102,6 +116,9 @@ def _open_op(st: dict, mode: str, ev: dict, entry_bar: dict, entry_idx: int, at:
         "f1_time": ev["f1"],
         "f2_time": ev["f2"],
         "pivot_price": ev["pivot"],
+        "f1_price": ev.get("f1_px"),
+        "anchor": ev.get("anchor"),
+        "cost_pts": acfg["cost"],
         "trigger_time": ev["bar_time"],
         "entry_idx": entry_idx,
         "entry_time": entry_bar["time"],
@@ -146,7 +163,7 @@ def step(st: dict, bars: list[dict], walls: list[dict], detect: Callable, now: O
         i = n - 1
         bar = closed[i]
         # 1) operações abertas: a barra i fechou inteira
-        for mode, cfg in EXITS.items():
+        for mode, cfg in _cfg(st["asset"])["exits"].items():
             ms = st["modes"][mode]
             if ms["open"] is None:
                 continue
@@ -168,22 +185,24 @@ def step(st: dict, bars: list[dict], walls: list[dict], detect: Callable, now: O
                     seen_id.add(tuple(ident))
                     st["seen_id"].append(ident)
                     st["events"].append({"idx": i, "bar_time": bar["time"], "kind": "emissao", "dir": int(d["dir"]),
-                                         "f1": str(d["f1_time"]), "f2": str(d["f2_time"]), "pivot": float(d["f2_px"])})
+                                         "f1": str(d["f1_time"]), "f2": str(d["f2_time"]), "pivot": float(d["f2_px"]),
+                                         "f1_px": float(d.get("f1_px") or 0.0), "anchor": d.get("anchor")})
                 tt = d.get("trigger_time")
                 key = [ident[0], ident[1], str(d["f2_time"]), str(tt)]
                 if tt and tt == bar["time"] and tuple(key) not in seen_trig:
                     seen_trig.add(tuple(key))
                     st["seen_trig"].append(key)
                     st["events"].append({"idx": i, "bar_time": bar["time"], "kind": "gatilho", "dir": int(d["dir"]),
-                                         "f1": str(d["f1_time"]), "f2": str(d["f2_time"]), "pivot": float(d["f2_px"])})
+                                         "f1": str(d["f1_time"]), "f2": str(d["f2_time"]), "pivot": float(d["f2_px"]),
+                                         "f1_px": float(d.get("f1_px") or 0.0), "anchor": d.get("anchor")})
         st["n_closed"] = n
     # 3) entradas pendentes: gatilho na barra i abre na barra i+1 (fechada ou em formação)
     allbars = closed + ([forming] if forming else [])
-    for mode in EXITS:
+    for mode in st["modes"]:
         _process_entries(st, mode, allbars, len(closed), at, catchup)
     # 4) barra em formação: só stop/alvo (tempo, oposto e fim dependem do fechamento)
     if forming:
-        for mode in EXITS:
+        for mode in st["modes"]:
             ms = st["modes"][mode]
             if ms["open"] is not None:
                 op = ms["ops"][ms["open"]]
@@ -199,7 +218,7 @@ def _process_entries(st: dict, mode: str, allbars: list[dict], n_closed: int, at
     Uma operação aberta em atraso (catch-up) é simulada barra a barra sobre as barras já fechadas.
     """
     ms = st["modes"][mode]
-    cfg = EXITS[mode]
+    cfg = _cfg(st["asset"])["exits"][mode]
     used = ms.setdefault("used_events", [])
     for ev_i, ev in enumerate(st["events"]):
         if ev["kind"] != "gatilho" or ev_i in used:
@@ -227,16 +246,16 @@ def public_view(st: dict) -> dict:
     out = {
         "version": st["version"], "date": st["date"], "asset": st["asset"], "engine": st["engine"], "rule": st["rule"],
         "n_closed": st["n_closed"], "updated_at": st["updated_at"], "source": st.get("source", "ao_vivo"),
-        "cost_pts": COST_PTS, "exits": {},
+        "cost_pts": _cfg(st["asset"])["cost"], "exits": {},
     }
     for mode, ms in st["modes"].items():
         ops = [{k: v for k, v in op.items() if k not in ("entry_idx", "exit_idx")} for op in ms["ops"]]
         done = [o for o in ops if o["status"] == "ENCERRADA"]
         out["exits"][mode] = {
-            "rule": EXITS[mode],
+            "rule": _cfg(st["asset"])["exits"][mode],
             "ops": ops,
-            "pts": round(sum(o["pts"] for o in done), 1),
-            "pts_net": round(sum(o["pts_net"] for o in done), 1),
+            "pts": round(sum(o["pts"] for o in done), 2),
+            "pts_net": round(sum(o["pts_net"] for o in done), 2),
             "open": sum(1 for o in ops if o["status"] == "EM_OPERACAO"),
         }
     return out
@@ -293,6 +312,20 @@ class OpsLedger:
             st["updated_at"] = now or _now_iso()
             self.save(st)
         return public_view(st)
+
+
+def replay_view(date: str, bars: list[dict], walls: list[dict], asset: str = "WIN",
+                detect: Optional[Callable] = None) -> dict:
+    """Mesmo motor, sem gravar: roda o dia barra a barra (para datas sem registro). Marcado como reconstruído."""
+    if detect is None:
+        from core.div_engines_view import detect as _d
+        detect = _d
+    st = new_state(date, asset)
+    st["source"] = "reconstruido"
+    closed = [dict(b, closed=True) for b in bars if b.get("closed", True)]
+    for n in range(1, len(closed) + 1):
+        step(st, closed[:n], walls, detect, now=f"{date}T00:00:00")
+    return public_view(st)
 
 
 def bars_from_series(series: list[dict]) -> list[dict]:

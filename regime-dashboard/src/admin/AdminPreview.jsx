@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { COMPASS_BASE } from "../apiBase";
 import { authFetch } from "../utils/saasAuth";
 import { useUrlParam, writeParams } from "../utils/urlState";
-import { buildInstagramCaption, buildInstagramSignals, formatSessionDateBr } from "../utils/instagramSignalMetrics";
+import { buildInstagramCaption, formatSessionDateBr } from "../utils/instagramSignalMetrics";
+import { describeOpsRule, exitKeyFromParam, ledgerToSignals, opsExitsFor } from "../utils/opsLedger";
 import { finalCaption } from "../utils/marketingCaption";
 import { useCaptionNotices } from "../marketing/useCaptionNotices";
 import { CARD_DIMENSIONS, DEFAULT_CARD_PREFS, InstagramCardSvg, loadPrefs, svgElementToPngBlob } from "../components/instagramCard";
@@ -31,9 +32,11 @@ const T = {
     loading: "Carregando o dia…",
     loadError: "Não foi possível carregar os dados deste dia.",
     noBars: "Sem dados de mercado para este dia.",
-    engineError: "O motor de divergências não respondeu. O card sairia sem sinais.",
-    noSignals: "Nenhum sinal neste dia.",
-    signals: (n) => (n === 1 ? "1 sinal" : `${n} sinais`),
+    engineError: "O motor de operações não respondeu. O card sairia sem operações.",
+    noSignals: "Nenhuma operação neste dia.",
+    signals: (n) => (n === 1 ? "1 operação" : `${n} operações`),
+    exit: "Saída",
+    rebuilt: "Reconstruído barra a barra (o dia não foi gravado ao vivo).",
     zones: (n) => (n === 1 ? "1 zona de reversão" : `${n} zonas de reversão`),
     noAudit: "Auditoria do fim do dia indisponível: zonas com a largura padrão.",
 };
@@ -47,7 +50,7 @@ const getJson = async (url, options) => {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return res.json();
 };
-const fetchDivs = (body) => getJson(`${COMPASS_BASE}/api/compass/divergencias_motor`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+const fetchOps = (body) => getJson(`${COMPASS_BASE}/api/compass/operacoes`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
 function useEtapa1(date) {
     const [state, setState] = useState({ status: "loading", data: null, requested: date });
@@ -62,7 +65,7 @@ function useEtapa1(date) {
     return state.requested === date ? state : { status: "loading", data: null, requested: date };
 }
 
-function CardView({ asset, etapa1, format }) {
+function CardView({ asset, etapa1, format, exitKey }) {
     const prefs = useMemo(() => ({ ...DEFAULT_CARD_PREFS, ...loadPrefs() }), []);
     const [inputs, setInputs] = useState({ key: "", status: "loading" });
     const [busy, setBusy] = useState(false);
@@ -73,7 +76,7 @@ function CardView({ asset, etapa1, format }) {
 
     useEffect(() => {
         let cancelled = false;
-        loadCardInputs({ etapa1, asset, fetchDivs }).then((r) => { if (!cancelled) setInputs({ ...r, key: wanted }); });
+        loadCardInputs({ etapa1, asset, fetchOps }).then((r) => { if (!cancelled) setInputs({ ...r, key: wanted }); });
         return () => { cancelled = true; };
         // wanted resume etapa1 + ativo
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -81,16 +84,17 @@ function CardView({ asset, etapa1, format }) {
 
     const ready = inputs.key === wanted;
     const dateInfo = useMemo(() => formatSessionDateBr(ready ? inputs.sessionDate || etapa1.selected_date : etapa1.selected_date), [ready, inputs.sessionDate, etapa1.selected_date]);
-    const built = useMemo(() => (ready ? buildInstagramSignals(inputs.bars, inputs.divergences, asset, new Set()) : { activeSignals: [], summary: {} }), [ready, inputs, asset]);
+    const built = useMemo(() => (ready ? ledgerToSignals(inputs.ledger, exitKey, inputs.bars, asset) : { activeSignals: [], summary: {} }), [ready, inputs, asset, exitKey]);
     const rev = useReversalBoxes({ asset, bars: ready ? inputs.bars : null, walls: ready ? inputs.walls : null, sessionDate: ready ? inputs.sessionDate : "", enabled: prefs.showReversal !== false });
     // Mesma legenda que o estúdio Criar monta (texto do dia + avisos fixos), para ver e copiar daqui.
     const noticesVersion = useCaptionNotices();
     const caption = useMemo(() => {
         if (!ready || built.activeSignals.length === 0) return "";
-        const raw = buildInstagramCaption({ symKey: asset, dateInfo, activeSignals: built.activeSignals, summary: built.summary, handle: prefs.handle });
+        const raw = buildInstagramCaption({ symKey: asset, dateInfo, activeSignals: built.activeSignals, summary: built.summary, handle: prefs.handle, ruleText: describeOpsRule(asset, exitKey) });
         return finalCaption(raw, "end_of_day", asset);
-    }, [ready, asset, dateInfo, built, prefs.handle, noticesVersion]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [ready, asset, dateInfo, built, prefs.handle, noticesVersion, exitKey]); // eslint-disable-line react-hooks/exhaustive-deps
     const failed = ready && (inputs.status === "sem_barras" || inputs.status === "erro_motor");
+    const rebuilt = ready && built.rebuilt;
     const problem = failed ? (inputs.status === "sem_barras" ? T.noBars : T.engineError) : ready && built.activeSignals.length === 0 ? T.noSignals : "";
 
     const copyCaption = async () => {
@@ -137,6 +141,7 @@ function CardView({ asset, etapa1, format }) {
             <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
                 <button type="button" className="mw-btn mw-btn-primary" data-testid="preview-download" onClick={download} disabled={!ready || busy || failed}>{busy ? T.downloading : T.download}</button>
                 {ready && !failed && <span style={{ fontSize: 12, color: "var(--mw-text-3)" }}>{T.signals(built.activeSignals.length)} · {T.zones(rev.boxes.length)}</span>}
+                {rebuilt && <span role="status" data-testid="preview-rebuilt" style={{ fontSize: 12, color: "var(--mw-text-3)" }}>{T.rebuilt}</span>}
                 {ready && !rev.loading && !rev.auditOk && <span role="status" data-testid="preview-audit-warn" style={{ fontSize: 12, color: "var(--mw-text-3)" }}>{T.noAudit}</span>}
                 <button type="button" className="mw-btn mw-btn-secondary" data-testid="preview-copy-caption" onClick={copyCaption} disabled={!caption}>{copied ? T.copied : T.copyCaption}</button>
                 {msg && <span role="alert" style={{ fontSize: 12, color: "var(--mw-neg)" }}>{msg}</span>}
@@ -155,10 +160,12 @@ export default function AdminPreview() {
     const [tabParam] = useUrlParam("tab");
     const [formatParam] = useUrlParam("format");
     const [dateParam] = useUrlParam("date");
+    const [saidaParam] = useUrlParam("saida");
     const tab = readPreviewTab(tabParam);
     const format = readPreviewFormat(formatParam);
     const date = readPreviewDate(dateParam);
     const asset = previewAsset(tab);
+    const exitKey = exitKeyFromParam(saidaParam, asset);
     const etapa = useEtapa1(asset ? date : "__none__");
     const [seen, setSeen] = useState({ src: null, list: [] });
     const fetched = etapa.data?.available_dates;
@@ -189,6 +196,14 @@ export default function AdminPreview() {
                             </select>
                         </div>
                         <div>
+                            <div style={label}>{T.exit}</div>
+                            <div role="group" aria-label={T.exit} style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                                {opsExitsFor(asset).map((e) => (
+                                    <button key={e.id} type="button" aria-pressed={exitKey === e.id} data-testid={`preview-exit-${e.id}`} style={pill(exitKey === e.id)} onClick={() => writeParams({ saida: e.url })}>{e.label}</button>
+                                ))}
+                            </div>
+                        </div>
+                        <div>
                             <div style={label}>{T.format}</div>
                             <div role="group" aria-label={T.format} style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                                 {PREVIEW_FORMATS.map((f) => (
@@ -199,7 +214,7 @@ export default function AdminPreview() {
                     </div>
                     {etapa.status === "loading" && <div style={{ color: "var(--mw-text-2)" }}>{T.loading}</div>}
                     {etapa.status === "erro" && <div role="alert" style={{ color: "var(--mw-neg)" }} data-testid="preview-load-error">{T.loadError}</div>}
-                    {etapa.status === "ok" && <CardView key={asset} asset={asset} etapa1={etapa.data} format={format} />}
+                    {etapa.status === "ok" && <CardView key={asset} asset={asset} etapa1={etapa.data} format={format} exitKey={exitKey} />}
                 </>
             ) : (
                 <div data-testid="preview-video" style={{ borderRadius: 12, overflow: "hidden", border: "1px solid var(--mw-hairline)" }}>

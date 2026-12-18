@@ -1449,6 +1449,34 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             divs = []
         return {"ok": True, "asset": asset, "engine": engine, "divergences": divs}
 
+    @app.post("/api/compass/operacoes")
+    async def post_operacoes(request: Request, _user: dict = Depends(auth_core)):
+        """Operações do dia pelo motor único (core/div_ops_ledger.py), barra a barra, para datas sem registro gravado.
+
+        O registro ao vivo vem no próprio snapshot (caminho_a.ops_ledger); esta rota só reconstrói com a mesma regra.
+        """
+        try:
+            body = await request.json()
+        except Exception:
+            raise ApiRuleError(400, "INVALID_JSON", "Corpo JSON inválido.")
+        asset = str(body.get("asset", "WIN")).upper()
+        if asset not in ("WIN", "WDO"):
+            raise ApiRuleError(400, "INVALID_ASSET", "Ativo deve ser WIN ou WDO.")
+        date = str(body.get("date") or "")[:10]
+        try:
+            from core.div_ops_ledger import replay_view
+            bars = [
+                {"time": str(b.get("time", ""))[:5], "open": float(b.get("open") or 0), "high": float(b.get("high") or 0),
+                 "low": float(b.get("low") or 0), "close": float(b.get("close") or 0), "wave": float(b.get("wave") or 0)}
+                for b in (body.get("bars") or []) if isinstance(b, dict) and b.get("time")
+            ]
+            walls = [{"type": w.get("type"), "price": float(w["price"])}
+                     for w in (body.get("walls") or []) if isinstance(w, dict) and w.get("price") is not None]
+            view = replay_view(date, bars, walls, asset=asset)
+        except ImportError:
+            raise ApiRuleError(503, "ENGINE_UNAVAILABLE", "Motor de operações indisponível.")
+        return {"ok": True, "ledger": view}
+
     # ── Camada 4 Anti-Rateio: Verificação de Licença MT5 (Tier QUANT) ─────────
 
     @app.get("/api/v1/mt5/verify")

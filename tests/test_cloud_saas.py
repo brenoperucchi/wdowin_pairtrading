@@ -773,6 +773,25 @@ class CloudSaasArchitectureTests(unittest.TestCase):
         enriched = _attach_precomputed_divs(snap, include_trades=False)
         self.assertGreater(len(enriched["WIN"]["caminho_a"]["engine_divs_v32"]), 0)
 
+    def test_operacoes_route_uses_the_single_engine(self) -> None:
+        # Mesmo motor do registro ao vivo (core/div_ops_ledger.py): o pregão de 16/12 dá as mesmas operações.
+        import json as _json
+        fix = _json.load(open(os.path.join(os.path.dirname(__file__), "fixtures", "div_ops_win_2026-12-16.json")))
+        self._create_user("core_ops@mw.com", "core")
+        tok = self.client.post("/auth/login", json={"email": "core_ops@mw.com", "password": "StrongPassword!123", "device_fp": "fp-ops"}).json()["access_token"]
+        r = self.client.post(
+            "/api/compass/operacoes",
+            json={"asset": "WIN", "date": "2026-12-16", "bars": fix["bars"], "walls": fix["walls"]},
+            headers={"Authorization": f"Bearer {tok}"},
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        led = r.json()["ledger"]
+        self.assertEqual(led["source"], "reconstruido")
+        fixo = [(o["label"], o["entry_time"], o["exit_time"], o["pts"]) for o in led["exits"]["fixo"]["ops"]]
+        self.assertEqual(fixo, [("V1", "10:15", "10:15", 240.0), ("C2", "14:45", "14:50", -280.0),
+                                ("C3", "15:10", "15:45", 240.0), ("V4", "16:05", "16:30", 240.0)])
+        self.assertEqual(self.client.post("/api/compass/operacoes", json={"asset": "WIN", "bars": []}).status_code, 401)
+
     def test_cached_resilient_store_survives_upstash_suspension(self) -> None:
         l2_calls = {"count": 0}
 

@@ -49,12 +49,22 @@ except Exception:
 OPS_LEDGER_DIR = os.environ.get("MW_OPS_LEDGER_DIR") or os.path.expanduser("~/.local/state/magicwalls/ops_ledger")
 
 
-def _ops_ledger_view(ledger: Any, raw_obj: Any) -> Optional[dict[str, Any]]:
+def _ops_ledger_views(ledger: Any, raw_obj: Any) -> dict[str, dict[str, Any]]:
+    """Registro de WIN e WDO do dia (o mesmo motor para os dois)."""
+    out = {}
+    for asset in ("WIN", "WDO"):
+        v = _ops_ledger_view(ledger, raw_obj, asset)
+        if v:
+            out[asset] = v
+    return out
+
+
+def _ops_ledger_view(ledger: Any, raw_obj: Any, asset: str = "WIN") -> Optional[dict[str, Any]]:
     """Atualiza o registro do dia com as barras fechadas novas e devolve o que vai para o gráfico."""
     if ledger is None or not isinstance(raw_obj, dict):
         return None
     date = str(raw_obj.get("selected_date") or "")[:10]
-    win = raw_obj.get("WIN")
+    win = raw_obj.get(asset)
     if len(date) != 10 or not isinstance(win, dict):
         return None
     bars = _ops_bars_from_series((win.get("caminho_a") or {}).get("m5_dealer_vs_flow_series") or [])
@@ -66,19 +76,18 @@ def _ops_ledger_view(ledger: Any, raw_obj: Any) -> Optional[dict[str, Any]]:
         if isinstance(w, dict) and w.get("price") is not None
     ]
     try:
-        return ledger.update(date, bars, walls, asset="WIN")
+        return ledger.update(date, bars, walls, asset=asset)
     except Exception as exc:  # o registro nunca derruba o envio dos snapshots
-        print(f"[ops_ledger] {date}: erro {exc!r}", flush=True)
+        print(f"[ops_ledger] {asset} {date}: erro {exc!r}", flush=True)
         return None
 
 
-def _attach_ops_ledger(objs: list[Any], view: Optional[dict[str, Any]]) -> None:
-    if not view:
-        return
-    for obj in objs:
-        ca = ((obj or {}).get("WIN") or {}).get("caminho_a") if isinstance(obj, dict) else None
-        if isinstance(ca, dict):
-            ca["ops_ledger"] = view
+def _attach_ops_ledger(objs: list[Any], views: dict[str, dict[str, Any]]) -> None:
+    for asset, view in (views or {}).items():
+        for obj in objs:
+            ca = ((obj or {}).get(asset) or {}).get("caminho_a") if isinstance(obj, dict) else None
+            if isinstance(ca, dict):
+                ca["ops_ledger"] = view
 
 
 _WALLS_FLOW_6_IDS = {
@@ -313,7 +322,7 @@ class CloudPublisher:
         core_day = _decode_json_bytes(_sanitize_etapa1(day_raw))
         core_day = _attach_precomputed_divs(core_day, include_trades=False)
         pro_day = _attach_precomputed_divs(pro_day, include_trades=True)
-        _attach_ops_ledger([core_day, pro_day], _ops_ledger_view(self._ops_ledger, _decode_json_bytes(day_raw)))
+        _attach_ops_ledger([core_day, pro_day], _ops_ledger_views(self._ops_ledger, _decode_json_bytes(day_raw)))
         return core_day, pro_day
 
     def build_snapshots(self, force_all: bool = False, include_days: bool = True) -> dict[str, dict[str, Any]]:
@@ -339,10 +348,11 @@ class CloudPublisher:
         pro_full = _attach_precomputed_divs(_decode_json_bytes(_sanitize_etapa1_5176(etapa1_full_raw)), include_trades=True) if etapa1_full_raw else None
         m1_obj = _decode_json_bytes(m1_raw)
         if etapa1_lite_raw:
-            live_view = _ops_ledger_view(self._ops_ledger, _decode_json_bytes(etapa1_lite_raw))
-            _attach_ops_ledger([core_lite, pro_lite], live_view)
-            if live_view and isinstance(core_full, dict) and str(core_full.get("selected_date") or "")[:10] == live_view["date"]:
-                _attach_ops_ledger([core_full, pro_full], live_view)
+            live_views = _ops_ledger_views(self._ops_ledger, _decode_json_bytes(etapa1_lite_raw))
+            _attach_ops_ledger([core_lite, pro_lite], live_views)
+            live_date = next((v["date"] for v in live_views.values()), "")
+            if live_date and isinstance(core_full, dict) and str(core_full.get("selected_date") or "")[:10] == live_date:
+                _attach_ops_ledger([core_full, pro_full], live_views)
 
         core_map: dict[str, Any] = {
             "etapa1_lite": core_lite,

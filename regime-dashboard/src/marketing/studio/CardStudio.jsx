@@ -3,7 +3,6 @@ import { COMPASS_BASE } from "../../apiBase";
 import { authFetch } from "../../utils/saasAuth";
 import {
     buildInstagramCaption,
-    buildInstagramSignals,
     formatPtsLabel,
     formatSessionDateBr,
 } from "../../utils/instagramSignalMetrics";
@@ -18,6 +17,8 @@ import {
     svgElementToPngBlob,
 } from "../../components/instagramCard";
 import { loadCardInputs } from "./cardInputs";
+import { describeOpsRule, exitKeyFromParam, ledgerToSignals } from "../../utils/opsLedger";
+import { useUrlParam } from "../../utils/urlState";
 import { useReversalBoxes } from "./useReversalBoxes";
 import { API, findPublishedPost, findStudioPost, isOpenPost, openPostBadgeText, stepOfPost } from "../marketingApi";
 import PostStages, { StatusPill } from "./PostStages";
@@ -154,8 +155,8 @@ function useEtapa1(date) {
     return state.requested === date ? state : { status: "loading", data: null, requested: date };
 }
 
-const fetchDivs = (body) =>
-    getJson(`${COMPASS_BASE}/api/compass/divergencias_motor`, {
+const fetchOps = (body) =>
+    getJson(`${COMPASS_BASE}/api/compass/operacoes`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
@@ -330,10 +331,13 @@ function CardPanel({ asset, etapa1, prefs, onSave, disabled, posts, appState, ru
     }, []);
     const [pin, setPin] = useState(null); // etapa escolhida à mão ({key, n}); some quando o estado do post muda
     const wanted = `${asset}|${etapa1.selected_date}|${etapa1.timestamp || etapa1.updated_at || ""}`;
+    // Saída das operações: a mesma do gráfico (?saida=fixa; sem parâmetro = stop do card + sinal oposto)
+    const [saidaParam] = useUrlParam("saida");
+    const exitKey = exitKeyFromParam(saidaParam, asset);
 
     useEffect(() => {
         let cancelled = false;
-        loadCardInputs({ etapa1, asset, fetchDivs }).then((r) => {
+        loadCardInputs({ etapa1, asset, fetchOps }).then((r) => {
             if (!cancelled) {
                 setInputs({ ...r, key: wanted });
                 setExcluded(new Set());
@@ -358,9 +362,9 @@ function CardPanel({ asset, etapa1, prefs, onSave, disabled, posts, appState, ru
     const built = useMemo(
         () =>
             ready
-                ? buildInstagramSignals(inputs.bars, inputs.divergences, asset, excluded)
+                ? ledgerToSignals(inputs.ledger, exitKey, inputs.bars, asset, excluded)
                 : { allSignals: [], activeSignals: [], summary: {} },
-        [ready, inputs, asset, excluded]
+        [ready, inputs, asset, excluded, exitKey]
     );
     const noticesVersion = useCaptionNotices();
     const autoCaption = useMemo(() => {
@@ -371,9 +375,10 @@ function CardPanel({ asset, etapa1, prefs, onSave, disabled, posts, appState, ru
             activeSignals: built.activeSignals,
             summary: built.summary,
             handle: prefs.handle,
+            ruleText: describeOpsRule(asset, exitKey),
         });
         return finalCaption(raw, "end_of_day", asset);
-    }, [ready, asset, dateInfo, built, prefs.handle, noticesVersion]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [ready, asset, dateInfo, built, prefs.handle, noticesVersion, exitKey]); // eslint-disable-line react-hooks/exhaustive-deps
     const original = captionText ?? autoCaption;
     const caption = usedTab !== "original" && tones[usedTab]?.state === "ready" ? tones[usedTab].text : original;
     // Abrir o Marketing mostra um formulário NOVO; só um post em aberto (rascunho, aprovado, publicando, falhou) é retomado.

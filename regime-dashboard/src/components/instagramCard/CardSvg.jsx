@@ -491,7 +491,7 @@ export function CleanChartSection({
                     );
                 })}
 
-                {/* Fim de cada operação: trajeto da entrada até o melhor ponto (losango) ou até o stop (X) */}
+                {/* Fim de cada operação: trajeto da entrada até a saída (losango) ou até o stop (X) */}
                 {activeSignals.map((sig) => {
                     const dirCol = sig.isBull ? INK.pos : INK.neg;
                     const xEntry = toX(sig.entryIdx);
@@ -507,14 +507,14 @@ export function CleanChartSection({
                             </g>
                         );
                     }
-                    if (!(sig.mfePts > 0)) return null;
+                    if (!(sig.bestIdx >= 0) || sig.bestIdx === sig.entryIdx && !sig.mfePts) return null;
                     const xp = toX(sig.bestIdx);
                     const yp = toYPrice(sig.bestPx);
                     const d = 7;
                     const col = sig.isBest ? INK.flip : dirCol;
                     return (
                         <g key={`end-${sig.id}`} data-end="best">
-                            {/* "L": nível de entrada até a barra do melhor ponto + excursão vertical. Sem diagonal, para uma
+                            {/* "L": nível de entrada até a barra da saída + excursão vertical. Sem diagonal, para uma
                                 operação não parecer continuar na seguinte. */}
                             <line x1={xEntry} y1={yEntry} x2={xp} y2={yEntry} stroke={dirCol} strokeWidth="1.3" strokeOpacity="0.8" strokeDasharray="3,3" />
                             <line x1={xp} y1={yEntry} x2={xp} y2={yp} stroke={dirCol} strokeWidth="2" strokeOpacity="0.9" />
@@ -704,7 +704,7 @@ export function CleanChartSection({
                 </g>
             )}
 
-            {/* FAIXA DE OPERAÇÕES: uma linha por operação, da entrada ao melhor ponto (ou ao stop) */}
+            {/* FAIXA DE OPERAÇÕES: uma linha por operação, da entrada à saída (ou ao stop) */}
             {laneCount > 0 && (
                 <g>
                     <line x1={x + 1} y1={lanesTop - 1} x2={x + w - 1} y2={lanesTop - 1} stroke={INK.hairline} strokeWidth="1" />
@@ -716,13 +716,13 @@ export function CleanChartSection({
                         const cy = rowY + laneRowH / 2;
                         const dirCol = sig.isBull ? INK.pos : INK.neg;
                         const xEntry = toX(sig.entryIdx);
-                        const endIdx = sig.isStopped && sig.stopIdx >= 0 ? sig.stopIdx : (sig.mfePts > 0 ? sig.bestIdx : sig.entryIdx);
+                        const endIdx = sig.isStopped && sig.stopIdx >= 0 ? sig.stopIdx : (sig.bestIdx >= 0 ? sig.bestIdx : sig.entryIdx);
                         const xEnd = toX(endIdx);
                         const barW = Math.max(6, xEnd - xEntry);
                         const resTxt = sig.isStopped
                             ? formatPtsLabel(sig.resultPts, isWdo)
-                            : sig.mfePts > 0 ? formatPtsLabel(sig.mfePts, isWdo) : "sem desfecho";
-                        const isOpen = !sig.isStopped && sig.endedBy === "FECHAMENTO" && sig.mfePts > 0;
+                            : formatPtsLabel(sig.mfePts, isWdo);
+                        const isOpen = Boolean(sig.isOpen);
                         const lastX = toX(bars.length - 1);
                         const txtEndX = isOpen ? lastX : xEntry + barW;
                         const txt = isOpen ? `${resTxt} · aberta` : resTxt;
@@ -748,13 +748,13 @@ export function CleanChartSection({
                                         <line x1={xEnd - 5} y1={cy - 5} x2={xEnd + 5} y2={cy + 5} stroke={INK.neg} strokeWidth="2.2" strokeLinecap="round" />
                                         <line x1={xEnd - 5} y1={cy + 5} x2={xEnd + 5} y2={cy - 5} stroke={INK.neg} strokeWidth="2.2" strokeLinecap="round" />
                                     </g>
-                                ) : sig.mfePts > 0 ? (
+                                ) : !isOpen ? (
                                     <polygon points={`${xEnd},${cy - d} ${xEnd + d},${cy} ${xEnd},${cy + d} ${xEnd - d},${cy}`} fill={INK.bg} stroke={sig.isBest ? INK.flip : dirCol} strokeWidth="1.8" />
                                 ) : null}
                                 <text
                                     x={putLeft ? xEntry - 8 : txtEndX + 14}
                                     y={cy + 4.5}
-                                    fill={sig.isStopped ? INK.neg : INK.flip}
+                                    fill={sig.isStopped || sig.mfePts < 0 ? INK.neg : INK.flip}
                                     fontSize="12.5"
                                     fontWeight="600"
                                     fontFamily={FONT_MONO}
@@ -910,7 +910,7 @@ export function CardHeaderAndKpis({
         : "—";
     const bestSubTxt = bestSig && bestSig.mfePts > 0
         ? `${bestSig.label} · ${bestSig.isBull ? "Compra" : "Venda"} às ${bestSig.entryTime}`
-        : "Sem movimento positivo";
+        : "Sem operação positiva";
 
     const netPtsTxt = summary.totalSignals > 0
         ? formatPtsLabel(summary.netPts, isWdo)
@@ -918,15 +918,15 @@ export function CardHeaderAndKpis({
     const netIsNeg = summary.netPts < 0;
     const netValCol = summary.totalSignals === 0 ? INK.text2 : (netIsNeg ? INK.neg : INK.pos);
     const netSubTxt = summary.totalSignals === 0
-        ? "Aguardando sinais"
-        : `Soma dos ${summary.totalSignals} sinais`;
+        ? "Sem operações"
+        : `Soma das ${summary.totalSignals} operaç${summary.totalSignals === 1 ? "ão" : "ões"}, antes de custos`;
 
     const dateLabel = dateInfo.weekday ? `${dateInfo.weekday}, ${dateInfo.short}` : dateInfo.short;
-    // protegido = andou o mínimo a favor antes do stop; sinal sem desfecho (ex.: entrou na última barra) é outra coisa
+    // Resultado real de cada operação (motor único): positivas, negativas e as ainda em operação
     const outcomeTxt = [
-        `${summary.winCount} ${summary.winCount === 1 ? "andou" : "andaram"} a favor`,
-        `${summary.stopCount} stop${summary.stopCount === 1 ? "" : "s"}`,
-        summary.neutralCount > 0 ? `${summary.neutralCount} sem desfecho` : null,
+        `${summary.winCount} positiva${summary.winCount === 1 ? "" : "s"}`,
+        `${summary.lossCount ?? summary.stopCount} negativa${(summary.lossCount ?? summary.stopCount) === 1 ? "" : "s"}`,
+        summary.neutralCount > 0 ? `${summary.neutralCount} em operação` : null,
     ].filter(Boolean).join(" · ");
     const brandDisplay = String(brandTitle || "Magic Walls").trim() || "Magic Walls";
 
@@ -1023,7 +1023,7 @@ export function CardHeaderAndKpis({
                 <rect x="0" y="0" width={kpiW} height={kpiH} rx="12" fill={INK.card} stroke={INK.hairline} strokeWidth="1.2" />
                 <rect x="16" y="0" width={kpiW - 32} height="2.5" rx="1" fill={INK.flip} />
                 <text x="18" y={compact ? "28" : "32"} fill={INK.text2} fontSize="14.5" fontWeight="500" fontFamily={FONT_SANS}>
-                    Maior movimento a favor
+                    Melhor operação
                 </text>
                 <text x="18" y={compact ? "60" : "70"} fill={INK.flip} fontSize={compact ? "28" : "33"} fontWeight="600" fontFamily={FONT_MONO}>
                     {bestPtsTxt}
@@ -1033,12 +1033,12 @@ export function CardHeaderAndKpis({
                 </text>
             </g>
 
-            {/* KPI 3: Saldo máx. a favor */}
+            {/* KPI 3: Resultado do dia */}
             <g transform={`translate(${padX + (kpiW + kpiGap) * 2}, ${kpiTop})`}>
                 <rect x="0" y="0" width={kpiW} height={kpiH} rx="12" fill={INK.card} stroke={INK.hairline} strokeWidth="1.2" />
                 <rect x="16" y="0" width={kpiW - 32} height="2.5" rx="1" fill={netIsNeg ? INK.neg : INK.pos} />
                 <text x="18" y={compact ? "28" : "32"} fill={INK.text2} fontSize="14.5" fontWeight="500" fontFamily={FONT_SANS}>
-                    Soma a favor (hipotética)
+                    Resultado do dia
                 </text>
                 <text x="18" y={compact ? "60" : "70"} fill={netValCol} fontSize={compact ? "28" : "33"} fontWeight="600" fontFamily={FONT_MONO}>
                     {netPtsTxt}
@@ -1112,7 +1112,7 @@ export function SignalListSection({
                 const countTxt = `${count} ${count === 1 ? "operação" : "operações"}`;
                 const right = x + w - 2 - countTxt.length * cw - 22;
                 const stopW = "stop".length * cw;
-                const bestW = "maior mov. a favor".length * cw;
+                const bestW = "saída".length * cw;
                 const yy = y + 19;
                 const stopTextX = right;
                 const crossX = stopTextX - stopW - 14;
@@ -1123,7 +1123,7 @@ export function SignalListSection({
                         <text x={stopTextX} y={y + 24} fill={INK.text3} fontSize="14" fontFamily={FONT_MONO} textAnchor="end">stop</text>
                         <line x1={crossX - 5} y1={yy - 5} x2={crossX + 5} y2={yy + 5} stroke={INK.neg} strokeWidth="2.2" strokeLinecap="round" />
                         <line x1={crossX - 5} y1={yy + 5} x2={crossX + 5} y2={yy - 5} stroke={INK.neg} strokeWidth="2.2" strokeLinecap="round" />
-                        <text x={bestTextX} y={y + 24} fill={INK.text3} fontSize="14" fontFamily={FONT_MONO} textAnchor="end">maior mov. a favor</text>
+                        <text x={bestTextX} y={y + 24} fill={INK.text3} fontSize="14" fontFamily={FONT_MONO} textAnchor="end">saída</text>
                         <polygon points={`${diaX},${yy - 6} ${diaX + 6},${yy} ${diaX},${yy + 6} ${diaX - 6},${yy}`} fill={INK.bg} stroke={INK.flip} strokeWidth="2" />
                     </g>
                 );
@@ -1142,7 +1142,7 @@ export function SignalListSection({
                 return (
                     <g data-note="como-ler">
                         <text x={x + 2} y={rowsEndY + 24} fill={INK.text3} fontSize="13" fontFamily={FONT_SANS}>
-                            <tspan fill={INK.text2} fontWeight="600">Maior mov. a favor</tspan> é hipotético: só se conhece depois do sinal oposto. Não é saída executável.
+                            <tspan fill={INK.text2} fontWeight="600">Resultado</tspan> = saída real de cada operação: entrada no gatilho, registrada barra a barra.
                         </text>
                     </g>
                 );
@@ -1193,7 +1193,7 @@ export function SignalListSection({
                                 ? INK.flip
                                 : sig.mfePts > 0
                                     ? INK.pos
-                                    : INK.text2;
+                                    : sig.mfePts < 0 ? INK.neg : INK.text2;
                         const railCol = sig.isStopped ? INK.neg : (sig.isBest ? INK.flip : dirCol);
                         const barRatio = Math.max(0.06, Math.min(1, Math.abs(sig.resultPts) / maxMag));
 
@@ -1240,7 +1240,9 @@ export function SignalListSection({
                                 <text x="50" y={cardH / 2 + 15} fill={sig.isStopped ? INK.neg : INK.text3} fontSize="12.5" fontWeight="400" fontFamily={FONT_MONO}>
                                     {sig.isStopped
                                         ? `Stop ${sig.stopTime} · ${formatBrNumber(sig.stopPrice, dec)}`
-                                        : `Ent. ${formatBrNumber(sig.entryPrice, dec)} · Melhor ${sig.peakTime}`}
+                                        : sig.isOpen
+                                            ? `Ent. ${formatBrNumber(sig.entryPrice, dec)} · em operação`
+                                            : `Ent. ${formatBrNumber(sig.entryPrice, dec)} · Saída ${sig.exitTime}`}
                                 </text>
 
                                 <text x={cardW - 14} y={cardH / 2 + 2} fill={outcomeCol} fontSize="18" fontWeight="600" fontFamily={FONT_MONO} textAnchor="end">
@@ -1272,7 +1274,7 @@ export function SignalListSection({
                                 ? INK.flip
                                 : sig.mfePts > 0
                                     ? INK.pos
-                                    : INK.text2;
+                                    : sig.mfePts < 0 ? INK.neg : INK.text2;
                         const railCol = sig.isStopped ? INK.neg : (sig.isBest ? INK.flip : INK.pos);
                         const barRatio = Math.max(0.06, Math.min(1, Math.abs(sig.resultPts) / maxMag));
 
@@ -1385,11 +1387,11 @@ export function SignalListSection({
                                 >
                                     {sig.isStopped
                                         ? `Stop ${sig.stopTime} (${formatDuration(sig.durationMin)})`
-                                        : !(sig.mfePts > 0)
-                                            ? (isCompactRow ? `Ent. ${formatBrNumber(sig.entryPrice, dec)} · sem desfecho` : "Sem desfecho")
+                                        : sig.isOpen
+                                            ? (isCompactRow ? `Ent. ${formatBrNumber(sig.entryPrice, dec)} · em operação` : "Em operação")
                                             : isCompactRow
-                                                ? `Ent. ${formatBrNumber(sig.entryPrice, dec)} · Melhor ${sig.peakTime}`
-                                                : `Melhor ponto ${sig.peakTime} (${formatDuration(sig.durationMin)})`}
+                                                ? `Ent. ${formatBrNumber(sig.entryPrice, dec)} · Saída ${sig.exitTime}`
+                                                : `Saída ${sig.exitTime} (${formatDuration(sig.durationMin)})`}
                                 </text>
                                 {!isCompactRow && (
                                     <text
@@ -1401,10 +1403,10 @@ export function SignalListSection({
                                         fontFamily={FONT_MONO}
                                     >
                                         {sig.isStopped
-                                            ? `${sig.stopLabel} ${formatBrNumber(sig.stopPrice, dec)} · antes da proteção`
-                                            : !(sig.mfePts > 0)
-                                                ? (sig.windowEndIdx <= sig.entryIdx ? "Entrada na última barra do pregão" : "Não andou a favor até o fim da janela")
-                                                : `Preço ${formatBrNumber(sig.bestPx, dec)} · até ${sig.endedBy === "FECHAMENTO" ? "o fechamento" : `${sig.windowEndTime} (oposto)`}`}
+                                            ? `${sig.stopLabel} ${formatBrNumber(sig.stopPrice, dec)}`
+                                            : sig.isOpen
+                                                ? `Entrada ${formatBrNumber(sig.entryPrice, dec)} · stop ${formatBrNumber(sig.stopPrice, dec)}`
+                                                : `Preço ${formatBrNumber(sig.exitPrice, dec)} · ${{ alvo: "alvo", oposto: "sinal oposto", tempo: "tempo máximo", fim: "fim do dia" }[sig.exitReason] || "saída"}`}
                                     </text>
                                 )}
 
@@ -1426,7 +1428,7 @@ export function SignalListSection({
                                     </g>
                                 )}
 
-                                {/* Pontos da operação: melhor ponto (ou a perda, se o stop foi tocado) */}
+                                {/* Pontos da operação: resultado da saída real */}
                                 {(() => {
                                     const bestX = w - 20;
                                     const yMain = isCompactRow ? rowH / 2 + 6 : rowH / 2 - 3;

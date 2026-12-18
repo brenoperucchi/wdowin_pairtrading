@@ -94,8 +94,10 @@ function remote(host, container, py, urlPath, body) {
 }
 
 async function loadCard() {
-  const inputs = await import(pathToFileURL(path.join(SRC, 'marketing', 'studio', 'cardInputs.js')))
-  const metrics = await import(pathToFileURL(path.join(SRC, 'utils', 'instagramSignalMetrics.js')))
+  // Regra antiga congelada só para a demo (ver scripts/demo_feed_rule/); as telas já usam o motor único.
+  const RULE = path.join(ROOT, 'scripts', 'demo_feed_rule')
+  const inputs = await import(pathToFileURL(path.join(RULE, 'cardInputs.js')))
+  const metrics = await import(pathToFileURL(path.join(RULE, 'instagramSignalMetrics.js')))
   return { ...inputs, buildInstagramSignals: metrics.buildInstagramSignals }
 }
 

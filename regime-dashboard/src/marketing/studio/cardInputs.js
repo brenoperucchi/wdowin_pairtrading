@@ -1,13 +1,12 @@
 // Entradas do card do Instagram para um (ativo, data), sem depender do painel.
-// Reproduz a derivação que o IntradayCompassPanel faz para alimentar o InstagramCardModal:
-//   bars        = série M5 oficial da sessão (sem o dia anterior)
-//   walls       = all_walls do payload
-//   divergences = engine_divs_v32 pré-calculado, ou resposta do motor (POST /api/compass/divergencias_motor)
+//   bars   = série M5 oficial da sessão (sem o dia anterior)
+//   walls  = all_walls do payload
+//   ledger = operações do motor único (registro gravado no snapshot ou POST /api/compass/operacoes), ver opsLedger.js
 // Diferenças deliberadas em relação ao painel: nada aqui depende de toggles, zoom ou janela visível, então o card
 // nunca sai vazio por causa da interface nem com barras de uma data e rótulo de outra.
 import { filterSignalsForHost } from "../../utils/signalFilters.js";
+import { loadLedger } from "../../utils/opsLedger.js";
 
-export const DIV_ENGINE = "v3.2";
 export const MIN_BARS = 5;
 
 const isoDay = (v) => String(v || "").slice(0, 10);
@@ -24,72 +23,19 @@ export function extractCardBase(payload, asset) {
     return { asset: asset === "WDO" ? "WDO" : "WIN", bars, walls, signalsLog, sessionDate, precomputed };
 }
 
-/** Corpo do POST do motor de divergências (idêntico ao do painel). */
-export function buildEngineRequest(base) {
-    const trades = base.signalsLog
-        .filter((s) => s && !s.is_prev_day && s.time)
-        .map((s) => ({ strategy_id: s.strategy_id, time: String(s.time).slice(0, 5), direction: s.direction }));
-    return {
-        asset: base.asset,
-        engine: DIV_ENGINE,
-        bars: base.bars.map((pt) => ({
-            time: String(pt.time).slice(0, 5),
-            open: Number(pt.open),
-            high: Number(pt.high),
-            low: Number(pt.low),
-            close: Number(pt.close),
-            wave: Number(pt.smart_swing_wave || 0),
-        })),
-        walls: base.walls.map((w) => ({ type: w.type, price: Number(w.price) })),
-        trades,
-    };
-}
-
-/** Lista do motor -> divergências no formato que buildInstagramSignals e o card esperam. */
-export function mapEngineDivergences(list) {
-    return (list || []).map((d) => ({
-        type: d.dir === 1 ? "BULL_DIV" : "BEAR_DIV",
-        prevTime: d.f1_time,
-        prevPrice: Number(d.f1_px),
-        prevWave: Number(d.f1_wave),
-        currTime: d.f2_time,
-        currPrice: Number(d.f2_px),
-        currWave: Number(d.f2_wave),
-        confTime: d.conf_time,
-        triggerTime: d.trigger_time,
-        triggerKind: d.trigger_kind,
-        nearWall: String(d.anchor || "").includes("WALL"),
-        anchor: d.anchor,
-        isPendingTrigger: false,
-    }));
-}
-
 /**
  * Carrega as entradas completas do card.
  * @param {object} args
  * @param {object} args.etapa1   resposta de /api/compass/etapa1?date_str=...
  * @param {"WIN"|"WDO"} args.asset
- * @param {(body: object) => Promise<object>} args.fetchDivs  faz o POST do motor e devolve o JSON
+ * @param {(body: object) => Promise<object>} args.fetchOps  faz o POST de /api/compass/operacoes e devolve o JSON
  */
-export async function loadCardInputs({ etapa1, asset, fetchDivs }) {
+export async function loadCardInputs({ etapa1, asset, fetchOps }) {
     const base = extractCardBase(etapa1?.[asset], asset);
     if (base.bars.length < MIN_BARS) {
-        return { ...base, divergences: [], engineList: [], status: "sem_barras" };
+        return { ...base, ledger: null, status: "sem_barras" };
     }
-    let list = base.precomputed && base.precomputed.length > 0 ? base.precomputed : null;
-    let status = list ? "pre_calculado" : "motor";
-    if (!list) {
-        let reply = null;
-        for (let attempt = 0; attempt < 2 && reply === null; attempt += 1) {
-            try {
-                reply = await fetchDivs(buildEngineRequest(base));
-            } catch {
-                reply = null;
-            }
-        }
-        const fromApi = reply && reply.ok && Array.isArray(reply.divergences) ? reply.divergences : [];
-        list = fromApi;
-        status = reply === null ? "erro_motor" : "motor";
-    }
-    return { ...base, engineList: list, divergences: mapEngineDivergences(list), status };
+    const date = base.sessionDate || etapa1?.selected_date;
+    const r = await loadLedger({ assetPayload: etapa1?.[asset], asset: base.asset, date, bars: base.bars, walls: base.walls, fetchOps });
+    return { ...base, sessionDate: date, ledger: r.ledger, status: r.status };
 }

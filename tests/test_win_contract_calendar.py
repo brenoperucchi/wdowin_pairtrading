@@ -9,6 +9,8 @@ from datetime import datetime as _dt
 
 import pytest
 
+pytest.importorskip("numpy")  # o motor importa numpy; o venv do servidor não tem (roda com o python3 do sistema)
+
 
 class _Sym:
     def __init__(self, name, deals):

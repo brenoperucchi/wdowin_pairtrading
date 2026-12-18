@@ -1,0 +1,227 @@
+// Operações da divergência: um motor só (core/div_ops_ledger.py, no servidor).
+//
+// Toda tela que mostra operação (gráfico, manual, prévia e estúdio do card, legenda) lê daqui. A fonte é o registro
+// gravado barra a barra pelo publicador (caminho_a.ops_ledger, no snapshot do dia). Para um dia sem registro, o
+// servidor roda o mesmo motor na hora (POST /api/compass/operacoes) e devolve marcado como "reconstruido".
+// Nada de operação é calculado no navegador.
+import { useEffect, useState } from "react";
+import { getAnchorCode, parseTimeToMinutes } from "./instagramSignalMetrics.js";
+
+/** Saídas disponíveis por ativo. A da URL é ?saida=fixa (sem parâmetro = stop do card + sinal oposto). */
+export const OPS_EXITS = {
+    WIN: [
+        { id: "card_op", label: "Stop card + oposto", url: "", rule: "stop atrás do pivô (+15 pts, mínimo 100 da entrada); sai no sinal oposto ou às 17:55" },
+        { id: "fixo", label: "Fixa 280/240", url: "fixa", rule: "stop 280 pts, alvo 240 pts, no máximo 2 horas; sai às 17:55" },
+    ],
+    WDO: [
+        { id: "card_op", label: "Stop card + oposto", url: "", rule: "stop atrás do pivô (+1,0 pt, mínimo 3,0 da entrada); sai no sinal oposto ou às 17:55" },
+    ],
+};
+
+export function opsExitsFor(asset) {
+    return String(asset || "").toUpperCase() === "WDO" ? OPS_EXITS.WDO : OPS_EXITS.WIN;
+}
+
+/** Chave da saída a partir do parâmetro da URL, respeitando o que o ativo tem. */
+export function exitKeyFromParam(param, asset) {
+    const list = opsExitsFor(asset);
+    const want = String(param || "") === "fixa" ? "fixo" : "card_op";
+    return list.some((e) => e.id === want) ? want : list[0].id;
+}
+
+const isoDay = (v) => String(v || "").slice(0, 10);
+
+/** Registro gravado que veio no snapshot do ativo, se for do mesmo pregão. */
+export function ledgerFromPayload(assetPayload, date) {
+    const led = assetPayload?.caminho_a?.ops_ledger;
+    if (!led || typeof led !== "object" || !led.exits) return null;
+    if (date && isoDay(led.date) && isoDay(led.date) !== isoDay(date)) return null;
+    return led;
+}
+
+/** Corpo do POST /api/compass/operacoes (mesmas barras e walls que o gráfico usa). */
+export function buildOpsRequest(asset, date, bars, walls) {
+    return {
+        asset: String(asset || "WIN").toUpperCase() === "WDO" ? "WDO" : "WIN",
+        date: isoDay(date),
+        bars: (bars || [])
+            .filter((pt) => pt && !pt.is_prev_day && pt.time && pt.is_bar_closed !== false)
+            .map((pt) => ({
+                time: String(pt.time).slice(0, 5), open: Number(pt.open), high: Number(pt.high), low: Number(pt.low),
+                close: Number(pt.close), wave: Number(pt.smart_swing_wave ?? pt.wave ?? 0),
+            })),
+        walls: (walls || []).filter((w) => w && w.price != null).map((w) => ({ type: w.type, price: Number(w.price) })),
+    };
+}
+
+/**
+ * Registro do pregão: o do snapshot ou, sem ele, o do motor no servidor.
+ * @param {(body: object) => Promise<object>} fetchOps faz o POST e devolve o JSON ({ ok, ledger })
+ */
+export async function loadLedger({ assetPayload, asset, date, bars, walls, fetchOps }) {
+    const fromSnap = ledgerFromPayload(assetPayload, date);
+    if (fromSnap) return { ledger: fromSnap, status: "registro" };
+    const body = buildOpsRequest(asset, date, bars, walls);
+    if (body.bars.length < 5) return { ledger: null, status: "sem_barras" };
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+        try {
+            const r = await fetchOps(body);
+            if (r && r.ok && r.ledger) return { ledger: r.ledger, status: "motor" };
+        } catch {
+            /* tenta de novo */
+        }
+    }
+    return { ledger: null, status: "erro_motor" };
+}
+
+/** Hook: registro do pregão para um ativo. `key` muda quando o pregão ou as barras fechadas mudam. */
+export function useOpsLedger({ assetPayload, asset, date, bars, walls, fetchOps, enabled = true }) {
+    const snap = ledgerFromPayload(assetPayload, date);
+    const closedCount = (bars || []).filter((pt) => pt && !pt.is_prev_day && pt.time && pt.is_bar_closed !== false).length;
+    const key = `${asset}|${isoDay(date)}|${closedCount}`;
+    const [state, setState] = useState({ key: "", ledger: null, status: "idle" });
+    useEffect(() => {
+        if (!enabled || snap) return undefined;
+        let cancelled = false;
+        loadLedger({ assetPayload, asset, date, bars, walls, fetchOps }).then((r) => {
+            if (!cancelled) setState({ key, ...r });
+        });
+        return () => { cancelled = true; };
+        // key resume pregão + barras fechadas
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [key, enabled, Boolean(snap)]);
+    if (!enabled) return { ledger: null, status: "idle" };
+    if (snap) return { ledger: snap, status: "registro" };
+    return state.key === key ? state : { ledger: state.ledger, status: "loading" };
+}
+
+const ENDED_BY = { oposto: "SINAL_OPOSTO", fim: "FECHAMENTO", stop: "STOP", alvo: "ALVO", tempo: "TEMPO" };
+export const EXIT_REASON_TXT = { stop: "stop", alvo: "alvo", oposto: "sinal oposto", tempo: "tempo máximo", fim: "fim do dia" };
+
+/**
+ * Operações do registro no formato que o card, a legenda e o gráfico desenham.
+ * O "resultado" é sempre a saída real da operação (não existe mais "melhor ponto").
+ */
+export function ledgerToSignals(ledger, exitKey, bars = [], symKey = "WIN", excludedIds = null) {
+    const isWdo = String(symKey || "").toUpperCase() === "WDO";
+    const round = (v) => (isWdo ? Math.round(Number(v || 0) * 10) / 10 : Math.round(Number(v || 0)));
+    const exit = ledger?.exits?.[exitKey] || null;
+    const empty = {
+        allSignals: [], activeSignals: [],
+        summary: {
+            totalSignals: 0, buyCount: 0, sellCount: 0, winCount: 0, stopCount: 0, neutralCount: 0, lossCount: 0,
+            bestSignal: null, grossMfePts: 0, totalStopPts: 0, netPts: 0, totalMfePts: 0, avgMfePts: 0, positiveCount: 0,
+            openCount: 0, protectThresholdPts: 0,
+        },
+        exit, rebuilt: ledger?.source === "reconstruido",
+    };
+    if (!exit || !Array.isArray(exit.ops) || exit.ops.length === 0) return empty;
+    const day = (bars || []).filter((pt) => pt && !pt.is_prev_day && pt.time);
+    const idxOf = (t) => {
+        const k = String(t || "").slice(0, 5);
+        return k ? day.findIndex((pt) => String(pt.time).slice(0, 5) === k) : -1;
+    };
+    const lastClose = day.length ? Number(day[day.length - 1].close) : NaN;
+    const signals = exit.ops.map((op, i) => {
+        const isBull = op.side > 0;
+        const isOpen = op.status === "EM_OPERACAO";
+        const entryIdx = idxOf(op.entry_time);
+        const exitIdx = isOpen ? day.length - 1 : idxOf(op.exit_time);
+        const exitPx = isOpen ? lastClose : Number(op.exit_price);
+        const pts = isOpen ? (Number.isFinite(lastClose) ? op.side * (lastClose - op.entry_price) : 0) : Number(op.pts || 0);
+        const isStopped = !isOpen && op.exit_reason === "stop";
+        const pivotIdx = idxOf(op.f2_time);
+        const prevIdx = idxOf(op.f1_time);
+        const exitTime = isOpen ? String(day[day.length - 1]?.time || op.entry_time).slice(0, 5) : op.exit_time;
+        const durationMin = Math.max(0, parseTimeToMinutes(exitTime) - parseTimeToMinutes(op.entry_time));
+        return {
+            id: `${isBull ? "B" : "S"}_${op.entry_time}_${op.label}`,
+            rawIdx: i,
+            num: i + 1,
+            label: op.label,
+            dir: op.side,
+            isBull,
+            directionLabel: isBull ? "COMPRA" : "VENDA",
+            anchorCode: getAnchorCode({ anchor: op.anchor }),
+            anchorText: op.anchor || "Divergência",
+            entryIdx,
+            entryTime: op.entry_time,
+            entryPrice: Number(op.entry_price),
+            knownTime: op.entry_time,
+            triggerTime: op.trigger_time,
+            pivotIdx: pivotIdx >= 0 ? pivotIdx : entryIdx,
+            pivotTime: op.f2_time,
+            pivotPrice: Number(op.pivot_price),
+            prevIdx: prevIdx >= 0 ? prevIdx : (pivotIdx >= 0 ? pivotIdx : entryIdx),
+            prevTime: op.f1_time,
+            prevPrice: Number(op.f1_price ?? op.pivot_price),
+            prevWave: Number(day[prevIdx]?.smart_swing_wave ?? day[prevIdx]?.wave ?? 0),
+            currWave: Number(day[pivotIdx]?.smart_swing_wave ?? day[pivotIdx]?.wave ?? 0),
+            stopPrice: Number(op.stop_price),
+            stopLabel: "Stop",
+            stopPts: round(Math.abs(op.entry_price - op.stop_price)),
+            targetPrice: op.target_price != null ? Number(op.target_price) : null,
+            isOpen,
+            isStopped,
+            isProtected: !isOpen && !isStopped && pts > 0,
+            status: isOpen ? "OPEN" : isStopped ? "STOP" : pts > 0 ? "PROTECTED" : "NEUTRAL",
+            stopIdx: isStopped ? exitIdx : -1,
+            stopTime: isStopped ? op.exit_time : "",
+            exitReason: isOpen ? "aberta" : op.exit_reason,
+            exitIdx,
+            exitTime,
+            exitPrice: exitPx,
+            windowEndIdx: exitIdx,
+            windowEndTime: exitTime,
+            endedBy: isOpen ? "EM_OPERACAO" : (ENDED_BY[op.exit_reason] || "FECHAMENTO"),
+            // Campos que o card usava para o "melhor ponto": agora são a saída real
+            bestPx: exitPx,
+            bestIdx: exitIdx,
+            peakTime: exitTime,
+            mfePts: round(pts),
+            resultPts: round(pts),
+            durationMin,
+            isBest: false,
+            catchup: Boolean(op.catchup),
+            openedAt: op.opened_at,
+        };
+    });
+    const excluded = excludedIds instanceof Set ? excludedIds : new Set(excludedIds || []);
+    const active = signals.filter((s) => !excluded.has(s.id));
+    const done = active.filter((s) => !s.isOpen);
+    const best = done.reduce((b, s) => (s.resultPts > 0 && (!b || s.resultPts > b.resultPts) ? s : b), null);
+    if (best) best.isBest = true;
+    const net = round(done.reduce((a, s) => a + s.resultPts, 0));
+    const gross = round(done.filter((s) => s.resultPts > 0).reduce((a, s) => a + s.resultPts, 0));
+    const losses = round(-done.filter((s) => s.resultPts <= 0).reduce((a, s) => a + s.resultPts, 0));
+    return {
+        allSignals: signals,
+        activeSignals: active,
+        summary: {
+            totalSignals: active.length,
+            buyCount: active.filter((s) => s.isBull).length,
+            sellCount: active.filter((s) => !s.isBull).length,
+            winCount: done.filter((s) => s.resultPts > 0).length,
+            lossCount: done.filter((s) => s.resultPts <= 0).length,
+            stopCount: done.filter((s) => s.isStopped).length,
+            neutralCount: active.length - done.length,
+            openCount: active.length - done.length,
+            bestSignal: best,
+            grossMfePts: gross,
+            totalStopPts: losses,
+            netPts: net,
+            totalMfePts: net,
+            avgMfePts: done.length ? round(net / done.length) : 0,
+            positiveCount: done.filter((s) => s.resultPts > 0).length,
+            protectThresholdPts: 0,
+        },
+        exit,
+        rebuilt: ledger?.source === "reconstruido",
+    };
+}
+
+/** Descrição da regra da saída escolhida (para legenda e card). */
+export function describeOpsRule(asset, exitKey) {
+    const e = opsExitsFor(asset).find((x) => x.id === exitKey) || opsExitsFor(asset)[0];
+    return `Regra: entrada no gatilho da divergência V3.2 (barra M5 fechada), uma operação por vez; ${e.rule}.`;
+}
