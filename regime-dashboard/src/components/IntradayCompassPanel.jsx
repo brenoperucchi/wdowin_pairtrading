@@ -8895,32 +8895,6 @@ function IntradayCompassPanel({
                 </div>
             )}
 
-            {/* Banner discreto de replay (apenas fora do modo manual, pois a topbar manual já sinaliza Replay) */}
-            {isHistView && !isManualHost && (
-                <div
-                    className="mw-card"
-                    style={{
-                        padding: "8px 16px",
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        flexWrap: "wrap",
-                        gap: 8,
-                    }}
-                >
-                    <span className="mw-mono" style={{ fontSize: 12, color: "var(--mw-text-2)" }}>
-                        Replay histórico · Pregão de <strong style={{ color: "var(--mw-text-1)", fontWeight: 500 }}>{fmtDateFull(activeDisplayDate)}</strong>
-                    </span>
-                    <button
-                        type="button"
-                        className="mw-btn mw-btn-secondary"
-                        onClick={() => handleDatePick("")}
-                    >
-                        Voltar para hoje
-                    </button>
-                </div>
-            )}
-
             {/* ── MODO 1: COCKPIT OPERACIONAL ──────────── */}
             {mode === "COCKPIT" && (
                 <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
