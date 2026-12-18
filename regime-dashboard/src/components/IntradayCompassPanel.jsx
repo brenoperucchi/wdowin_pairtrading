@@ -206,6 +206,12 @@ function isWallsFlowLocalhost() {
     return port === "5176" || port === "5178";
 }
 
+// Sinais numerados de divergência (V1, C2...): valem em todas as telas do gráfico, não só no modo Walls & Fluxo.
+// O cockpit completo e o manual precisam mostrar as mesmas entradas (mesmo motor v3.2 do card).
+function isDivSignalsHost() {
+    return true;
+}
+
 const _M1_CHART_CACHE = {};
 const _M1_CHART_INFLIGHT = {};
 function fetchM1ChartByDate(dateKey, force = false) {
@@ -412,7 +418,7 @@ function FluxoRealAsgChart({
     const [engineDivs, setEngineDivs] = useState({ key: "", list: [], status: "idle" });
     const [wallColorMode, setWallColorMode] = useState("POLARIDADE"); // "POLARIDADE" (Smart Money) | "PINE" (#ffffff)
     const [candleColorMode, setCandleColorMode] = useState("TRADICIONAL"); // "TRADICIONAL" (padrão) | "JANELA" (fluxo Smart Money)
-    const [flowSubMode, setFlowSubMode] = useState(() => (isWallsFlowLocalhost() ? "SWING_DIVERGENCIA" : "JANELA_ASG"));
+    const [flowSubMode, setFlowSubMode] = useState(() => (isDivSignalsHost() ? "SWING_DIVERGENCIA" : "JANELA_ASG"));
     const [smWinVisualMode, setSmWinVisualMode] = useState("HIST_LINE"); // "HIST_LINE" (Histograma + Linha) | "LINE" (Só Linha) | "HIST" (Só Histograma)
     const [oscTf, setOscTf] = useState("5M");
     const [gexViewMode, setGexViewMode] = useState("OPCAO_1"); // Legado / reservado
@@ -629,7 +635,7 @@ function FluxoRealAsgChart({
     const engineBars = (m5RawSeries || []).filter(pt => pt && !pt.is_prev_day && pt.time);
     const lastEngineBar = engineBars[engineBars.length - 1] || {};
     // Trades do dia: o backend devolve também a divergência que liberou cada um (mesmo se depois foi estendida)
-    const engineTrades = filterSignalsForHost(signalsLog, isWallsHost)
+    const engineTrades = filterSignalsForHost(signalsLog, isDivSignalsHost())
         .filter(s => s && !s.is_prev_day && s.time)
         .map(s => ({ strategy_id: s.strategy_id, time: String(s.time).slice(0, 5), direction: s.direction }));
     const engineTradesKey = engineTrades.map(t => `${t.strategy_id}@${t.time}@${t.direction}`).join(",");
@@ -643,7 +649,7 @@ function FluxoRealAsgChart({
         engineBars.length >= 5 &&
         Array.isArray(precomputedDivs)
     ) ? precomputedDivs : null;
-    const engineReqKey = (isWallsHost && ["v2.1", "v2.2", "v3.1", "v3.2"].includes(divEngine) && engineBars.length >= 5)
+    const engineReqKey = (isDivSignalsHost() && ["v2.1", "v2.2", "v3.1", "v3.2"].includes(divEngine) && engineBars.length >= 5)
         ? `${engineScopeKey}|${engineBars.length}|${lastEngineBar.time}|${lastEngineBar.high}|${lastEngineBar.low}|${(allWalls || []).length}|${engineTradesKey}`
         : "";
     useEffect(() => {
@@ -1421,7 +1427,7 @@ function FluxoRealAsgChart({
 
     // ── Camada escolhida no seletor "Sinais": V3.2 (numeração cronológica 1..N alinhada ao Card IG) ou Nenhuma ──
     let totalDayDivCount = swingDivergences.length;
-    if (isWallsFlowLocalhost() && divEngine !== "ATUAL") {
+    if (isDivSignalsHost() && divEngine !== "ATUAL") {
         subPanelBars.forEach((sb) => {
             if (sb.swingDiv) {
                 sb.swingDiv = undefined;
@@ -2542,7 +2548,7 @@ function FluxoRealAsgChart({
                                 </button>
                             </>
                         )}
-                        {isWallsHost && (() => {
+                        {isDivSignalsHost() && (() => {
                             const on = divEngine === "v3.2";
                             const busy = on && engineDivs.status === "loading";
                             const err = on && engineDivs.status === "erro";
@@ -2987,7 +2993,7 @@ function FluxoRealAsgChart({
                         </g>
                     );
                 })()}
-                {isWallsFlowLocalhost() && showSwingDivLines && swingDivergences.length > 0 && !isNarrow && (() => {
+                {isDivSignalsHost() && showSwingDivLines && swingDivergences.length > 0 && !isNarrow && (() => {
                     const legEnd = isWallsHost ? padL + (useM1Active ? 276 : 156) + 300 : padL + 170;
                     const lx = padL + plotW - 165;
                     if (lx < legEnd + 10) return null;
@@ -4538,7 +4544,7 @@ function FluxoRealAsgChart({
                 })()}
 
                 {/* ── SINAIS NUMERADOS (1, 2, 3...) ESTILO CARD IG + LINHAS DE DIVERGÊNCIA OPCIONAIS / NO HOVER ── */}
-                {isWallsFlowLocalhost() && showSwingDivLines && (() => {
+                {isDivSignalsHost() && showSwingDivLines && (() => {
                     const linesToShow = showDivLines
                         ? swingDivergences
                         : activeFocusDivId

@@ -174,7 +174,9 @@ export default function App() {
     const urlWorkspaceTab = WORKSPACE_TAB_FROM_URL[parseEnum(tabParam, Object.keys(WORKSPACE_TAB_FROM_URL), "cockpit")];
     const workspaceTab = allowedWorkspaceTabs.some((t) => t.id === urlWorkspaceTab) ? urlWorkspaceTab : (allowedWorkspaceTabs[0]?.id ?? "COCKPIT"); // "COCKPIT" | "RAIO_X" | "STAT_ARB" | "OPTIONS_RADAR"
     const setWorkspaceTab = useCallback((id) => setTabParam(id === "COCKPIT" ? "" : WORKSPACE_TAB_TO_URL[id]), [setTabParam]);
-    const [manualSection, setManualSection] = useState("WALLS"); // "WALLS" | "OPTIONS_RADAR"
+    // Seção do manual vem da URL (?tab=radar-opcoes), escolhida na barra principal do topo.
+    const manualSection = (urlWorkspaceTab === "OPTIONS_RADAR" && userCan("radar")) ? "OPTIONS_RADAR" : "WALLS"; // "WALLS" | "OPTIONS_RADAR"
+    const setManualSection = useCallback((id) => setTabParam(id === "OPTIONS_RADAR" ? WORKSPACE_TAB_TO_URL.OPTIONS_RADAR : ""), [setTabParam]);
     const [compassData, setCompassData] = useState(null);
     const [compassError, setCompassError] = useState(null);
     const btDaysRef = useRef(null);
@@ -944,26 +946,6 @@ export default function App() {
 
                     {isManual && (
                         <div className="topbar-center">
-                            <div className="mw-track" role="tablist" aria-label="Seções do painel público">
-                                {[
-                                    { id: "WALLS", label: "Walls" },
-                                    ...(userCan("radar") ? [{ id: "OPTIONS_RADAR", label: "Radar Opções" }] : []),
-                                ].map((tab) => (
-                                    <button
-                                        key={tab.id}
-                                        type="button"
-                                        role="tab"
-                                        aria-selected={manualSection === tab.id}
-                                        className="mw-btn mw-btn-top"
-                                        data-active={manualSection === tab.id ? "true" : "false"}
-                                        onClick={() => setManualSection(tab.id)}
-                                    >
-                                        {manualSection === tab.id && <span className="mw-dot-accent" />}
-                                        <span>{tab.label}</span>
-                                    </button>
-                                ))}
-                            </div>
-
                             {manualSection === "WALLS" && (compassData || storedDates.length > 0) && (
                                 <>
                                     <div className="mw-track" role="group" aria-label="Ativos visíveis">
@@ -1046,23 +1028,6 @@ export default function App() {
 
                     {!isManual && (
                         <div className="topbar-center">
-                            <div className="mw-track" role="tablist" aria-label="Seções do terminal">
-                                {allowedWorkspaceTabs.map((tab) => (
-                                    <button
-                                        key={tab.id}
-                                        type="button"
-                                        role="tab"
-                                        aria-selected={workspaceTab === tab.id}
-                                        className="mw-btn mw-btn-top"
-                                        data-active={workspaceTab === tab.id ? "true" : "false"}
-                                        onClick={() => setWorkspaceTab(tab.id)}
-                                    >
-                                        {workspaceTab === tab.id && <span className="mw-dot-accent" />}
-                                        <span>{tab.label}</span>
-                                    </button>
-                                ))}
-                            </div>
-
                             {quickDates.length > 0 && (
                                 <div className="mw-track" role="group" aria-label="Atalhos de pregão">
                                     {quickDates.map((d) => {

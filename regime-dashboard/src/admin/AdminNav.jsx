@@ -1,18 +1,33 @@
-import { ADMIN_PAGES, ADMIN_SECTIONS, visibleAdminPages, hrefForPage, isAdminSectionPath } from "./adminPages";
+import { ADMIN_SECTIONS, isAdminSectionPath, hrefForPage, isAdminUser } from "./adminPages";
 import { getStoredAuth, isSaasAuthEnabled } from "../utils/saasAuth";
 import { useOpenPostCount } from "../marketing/useOpenPostCount";
+import { userCan } from "../apiBase";
+import { hrefForRoute, routeKeyFromPathname } from "../routes";
+import { mainNavItems, activeNavKey } from "../utils/mainNav";
 
-// Barra de navegação do topo: Gráficos e Administração. As seções da administração ficam no sidebar
-// (AdminLayout). Só aparece para login com plano admin.
-export default function AdminNav({ current }) {
-    const pages = visibleAdminPages({ saasEnabled: isSaasAuthEnabled(), user: getStoredAuth()?.user });
-    const openPosts = useOpenPostCount(pages.length > 0);
-    if (!pages.length) return null;
-    const inAdmin = isAdminSectionPath(window.location.pathname);
-    const items = [
-        { key: "charts", label: "Gráficos", href: hrefForPage(ADMIN_PAGES[0]), active: !inAdmin && current === "charts" },
-        { key: "admin", label: "Administração", href: hrefForPage(ADMIN_SECTIONS[0]), active: inAdmin },
-    ];
+// Barra de navegação principal do topo: Magic Walls, Radar Opções, Raio-X, Stat-Arb e, no fim, Administração
+// (admin) ou Assinatura (demais). Cada item de gráfico só aparece se o plano libera. As seções da administração
+// ficam no sidebar (AdminLayout). O destaque vem da URL: caminho + ?tab=.
+export default function AdminNav({ restricted = false }) {
+    const saas = isSaasAuthEnabled();
+    const user = getStoredAuth()?.user;
+    const isAdmin = saas && isAdminUser(user);
+    const openPosts = useOpenPostCount(isAdmin);
+    if (!saas) return null;
+    const routeKey = routeKeyFromPathname(window.location.pathname);
+    const activeKey = activeNavKey({
+        onAdminPath: isAdminSectionPath(window.location.pathname),
+        onSubscriptionPath: routeKey.startsWith("subscription"),
+        onChartsPath: routeKey === "charts" || routeKey === "manual",
+        tabParam: new URLSearchParams(window.location.search).get("tab") || "",
+    });
+    const hrefFor = (i) => {
+        if (i.kind === "admin") return hrefForPage(ADMIN_SECTIONS[0]);
+        if (i.kind === "subscription") return hrefForRoute("subscription");
+        return hrefForRoute("charts", { tab: i.tab });
+    };
+    const items = mainNavItems({ isAdmin, restricted, canUse: userCan }).map((i) => ({ ...i, href: hrefFor(i), active: i.key === activeKey }));
+    if (!items.length) return null;
     return (
         <nav aria-label="Navegação principal" data-testid="admin-nav" style={{ display: "flex", gap: 2, padding: 2, borderRadius: 8, background: "var(--mw-card)", border: "1px solid var(--mw-hairline)", maxWidth: "100%", overflowX: "auto", scrollbarWidth: "none" }}>
             {items.map((p) => (

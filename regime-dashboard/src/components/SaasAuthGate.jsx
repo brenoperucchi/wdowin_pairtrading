@@ -12,7 +12,6 @@ import MagicWallsMark from "./MagicWallsMark";
 import SaasWelcomePortal from "./SaasWelcomePortal";
 import ThemeToggle from "./ThemeToggle";
 import AdminNav from "../admin/AdminNav";
-import { pageKeyFromPathname } from "../admin/adminPages";
 import { hrefForRoute, isBillingRoute, routeKeyFromPathname } from "../routes";
 
 const FONT_SANS = "'IBM Plex Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif";
@@ -575,7 +574,7 @@ export default function SaasAuthGate({ children }) {
                 </div>
                 {/* Navegação de administração: a mesma barra nas três telas (Gráficos, Marketing, Logins) */}
                 <div style={{ flex: "1 1 auto", minWidth: 0, display: "flex", justifyContent: "center" }}>
-                    <AdminNav current={pageKeyFromPathname(window.location.pathname)} />
+                    <AdminNav restricted={Boolean(authState.restricted)} />
                 </div>
                 <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
                     <span style={{ display: "inline-flex", alignItems: "center", gap: 6, color: "var(--mw-text-2, #a3a9b8)", fontWeight: 400 }}>
@@ -583,15 +582,6 @@ export default function SaasAuthGate({ children }) {
                         Feed {feedLabel}
                     </span>
                     <ThemeToggle />
-                    {!authState.restricted && (
-                        <a
-                            href={hrefForRoute("subscription")}
-                            data-testid="saas-subscription-link"
-                            style={{ color: "var(--mw-text-2, #a3a9b8)", textDecoration: "none" }}
-                        >
-                            Assinatura
-                        </a>
-                    )}
                     <button
                         data-testid="saas-logout-btn"
                         onClick={handleLogout}
