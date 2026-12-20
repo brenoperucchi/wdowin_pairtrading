@@ -146,6 +146,206 @@ def parse_occ_symbol(opt_sym: str):
     return root, expiry_date, opt_type, strike
 
 
+def _build_option_row(
+    sym: str,
+    root: str,
+    opt_type: str,
+    strike: float,
+    exp_date: datetime.date,
+    today: datetime.date,
+    now_utc: datetime.datetime,
+    min_strike: float,
+    max_strike: float,
+    oi: float,
+    vol: float,
+    iv: float,
+    default_iv: float,
+    cboe_gamma: float = 0.0,
+    min_oi_for_default_iv: float = 100.0,
+):
+    """Valida e normaliza um contrato de opção para o DataFrame unificado de GEX."""
+    dte_days = (exp_date - today).days
+    if dte_days < 0:
+        return None
+    if not (min_strike <= strike <= max_strike):
+        return None
+
+    effective_oi = oi if oi > 0 else (vol if dte_days == 0 and vol > 0 else 0.0)
+    if effective_oi <= 0:
+        return None
+
+    if iv <= 0.001 or iv > 5.0:
+        # IV inválida: só aproveita com IV padrão se o contrato tiver OI relevante; senão descarta
+        # (IV fixa em contratos ilíquidos criava walls artificiais).
+        if oi < min_oi_for_default_iv:
+            return None
+        iv = default_iv
+
+    if cboe_gamma < 0 or cboe_gamma > 10.0:
+        cboe_gamma = 0.0
+
+    bus_days = max(1, int(np.busday_count(today.isoformat(), exp_date.isoformat())))
+    T_years = _years_to_expiry(exp_date, now_utc)
+    if T_years <= 0:
+        return None  # já venceu hoje (run após 16:00 ET) — não entra no gamma
+    # Piso de ~1h de pregão para 0DTE (evita gamma explosivo nos minutos finais)
+    T = max(T_years, 1.0 / (252.0 * 6.5))
+
+    return {
+        "ticker": sym,
+        "root": root,
+        "type": opt_type,
+        "strike": strike,
+        "expiry": exp_date.isoformat(),
+        "dte_days": dte_days,
+        "bus_days": bus_days,
+        "T": T,
+        "oi": effective_oi,
+        "raw_oi": oi,
+        "volume": vol,
+        "iv": iv,
+        "cboe_gamma": cboe_gamma,
+    }
+
+
+def _summarize_chain(df: pd.DataFrame, label: str = "Multi-Exp") -> str:
+    """Gera o resumo padronizado de vencimentos da grade de opções."""
+    exp_summary = df.groupby("expiry")["oi"].sum()
+    top_expiry = exp_summary.idxmax()
+    front_expiry = sorted(df["expiry"].unique())[0]
+    n_expiries = df["expiry"].nunique()
+    return f"{front_expiry} ({label}: {n_expiries} vencs, Top OI: {top_expiry})"
+
+
+def _safe_float(val, default: float = 0.0) -> float:
+    try:
+        f = float(val)
+        return f if np.isfinite(f) else default
+    except Exception:
+        return default
+
+
+def _fetch_yfinance_chain(
+    ticker: str,
+    max_dte: int = 45,
+    strike_range_pct: float = 0.15,
+    default_iv: float = 0.18,
+    _expanded: bool = False,
+):
+    """Fallback para Yahoo Finance (yfinance) quando o snapshot da CBOE estiver obsoleto ou indisponível."""
+    if not ticker or ticker.startswith("_"):
+        return None, pd.DataFrame(), None
+
+    try:
+        import yfinance as yf
+    except Exception as e:
+        print(f"      [YFinance Fallback] yfinance indisponível para {ticker}: {e}")
+        return None, pd.DataFrame(), None
+
+    try:
+        tk = yf.Ticker(ticker)
+        spot = None
+        try:
+            fi = tk.fast_info
+            for k in ("lastPrice", "previousClose"):
+                v = _safe_float(fi.get(k) if hasattr(fi, "get") else getattr(fi, k, None), 0.0)
+                if v > 0:
+                    spot = v
+                    break
+        except Exception:
+            pass
+
+        if not spot or spot <= 0:
+            hist = tk.history(period="5d")
+            if hist is not None and not hist.empty and "Close" in hist.columns:
+                closes = hist["Close"].dropna()
+                if not closes.empty:
+                    spot = _safe_float(closes.iloc[-1], 0.0)
+
+        if not spot or spot <= 0:
+            print(f"      [YFinance Fallback] Spot inválido para {ticker}.")
+            return None, pd.DataFrame(), None
+
+        expiries = list(getattr(tk, "options", None) or [])
+        if not expiries:
+            print(f"      [YFinance Fallback] Sem vencimentos de opções para {ticker}.")
+            return spot, pd.DataFrame(), None
+
+        today = datetime.date.today()
+        now_utc = datetime.datetime.now(datetime.timezone.utc)
+        min_strike = spot * (1.0 - strike_range_pct)
+        max_strike = spot * (1.0 + strike_range_pct)
+
+        rows = []
+        for exp_str in expiries:
+            try:
+                exp_date = datetime.date.fromisoformat(str(exp_str)[:10])
+            except ValueError:
+                continue
+            dte_days = (exp_date - today).days
+            if dte_days < 0 or dte_days > max_dte:
+                continue
+            try:
+                ch = tk.option_chain(exp_str)
+            except Exception:
+                continue
+
+            for opt_type, df_side in (("CALL", getattr(ch, "calls", None)), ("PUT", getattr(ch, "puts", None))):
+                if df_side is None or df_side.empty:
+                    continue
+                for item in df_side.itertuples(index=False):
+                    strike = _safe_float(getattr(item, "strike", None), 0.0)
+                    if strike <= 0:
+                        continue
+                    sym = str(getattr(item, "contractSymbol", "") or f"{ticker}_{exp_str}_{opt_type}_{strike}")
+                    oi = _safe_float(getattr(item, "openInterest", 0.0), 0.0)
+                    vol = _safe_float(getattr(item, "volume", 0.0), 0.0)
+                    iv = _safe_float(getattr(item, "impliedVolatility", 0.0), 0.0)
+                    row = _build_option_row(
+                        sym=sym,
+                        root=ticker,
+                        opt_type=opt_type,
+                        strike=strike,
+                        exp_date=exp_date,
+                        today=today,
+                        now_utc=now_utc,
+                        min_strike=min_strike,
+                        max_strike=max_strike,
+                        oi=oi,
+                        vol=vol,
+                        iv=iv,
+                        default_iv=default_iv,
+                        cboe_gamma=0.0,
+                        min_oi_for_default_iv=10.0,
+                    )
+                    if row is not None:
+                        rows.append(row)
+
+        if len(rows) < 25 and max_dte < 120 and not _expanded:
+            return _fetch_yfinance_chain(
+                ticker=ticker,
+                max_dte=120,
+                strike_range_pct=max(strike_range_pct, 0.20),
+                default_iv=default_iv,
+                _expanded=True,
+            )
+
+        df = pd.DataFrame(rows)
+        if df.empty:
+            print(f"      [YFinance Fallback] Grade vazia após filtros para {ticker}.")
+            return spot, df, None
+
+        ref_expiry_str = _summarize_chain(df, label="Multi-Exp YF")
+        print(
+            f"      [YFinance Fallback] {ticker}: Spot ${spot:.2f} | "
+            f"{len(df)} séries ativas | OI Total: {int(df['oi'].sum()):,d}"
+        )
+        return spot, df, ref_expiry_str
+    except Exception as e:
+        print(f"      [YFinance Fallback] Erro ao buscar {ticker}: {e}")
+        return None, pd.DataFrame(), None
+
+
 def fetch_cboe_chain(
     ticker: str,
     max_dte: int = 45,
@@ -166,6 +366,15 @@ def fetch_cboe_chain(
     archive_date = os.environ.get("GEX_ARCHIVE_DATE")
     use_morning_archive = os.environ.get("GEX_USE_MORNING_ARCHIVE") == "1"
     archived_now_utc = None
+    allow_yf_fallback = not archive_date
+
+    def _yf_fallback():
+        return _fetch_yfinance_chain(
+            ticker=ticker,
+            max_dte=max_dte,
+            strike_range_pct=strike_range_pct,
+            default_iv=default_iv,
+        )
 
     if ticker in _PAYLOAD_CACHE:
         raw_json, archived_now_utc = _PAYLOAD_CACHE[ticker]
@@ -190,12 +399,12 @@ def fetch_cboe_chain(
         else:
             raw_json = _download_cboe_json(ticker, url)
             if raw_json is None:
-                return None, pd.DataFrame(), None
+                return _yf_fallback() if allow_yf_fallback else (None, pd.DataFrame(), None)
             _PAYLOAD_CACHE[ticker] = (raw_json, None)
     else:
         raw_json = _download_cboe_json(ticker, url)
         if raw_json is None:
-            return None, pd.DataFrame(), None
+            return _yf_fallback() if allow_yf_fallback else (None, pd.DataFrame(), None)
         _PAYLOAD_CACHE[ticker] = (raw_json, None)
         # Arquivo diário da resposta bruta (permite recalcular este dia no futuro)
         archive_payload("cboe", ticker, url, raw_json)
@@ -209,18 +418,18 @@ def fetch_cboe_chain(
             age_days = (datetime.datetime.now() - ts).days
             if age_days > 4:
                 print(f"      [CBOE Warning] Snapshot de {ticker} tem {age_days} dias ({ts_raw}). Descartado.")
-                return None, pd.DataFrame(), None
+                return _yf_fallback() if allow_yf_fallback else (None, pd.DataFrame(), None)
         except Exception:
             pass
 
     spot = payload.get("current_price") or payload.get("close") or payload.get("prev_day_close")
     if not spot or float(spot) <= 0:
-        return None, pd.DataFrame(), None
+        return _yf_fallback() if allow_yf_fallback else (None, pd.DataFrame(), None)
     spot = float(spot)
 
     raw_options = payload.get("options", [])
     if not raw_options:
-        return spot, pd.DataFrame(), None
+        return _yf_fallback() if allow_yf_fallback else (spot, pd.DataFrame(), None)
 
     today = datetime.date.fromisoformat(archive_date) if archive_date else datetime.date.today()
     now_utc = archived_now_utc or datetime.datetime.now(datetime.timezone.utc)
@@ -236,54 +445,28 @@ def fetch_cboe_chain(
         root, exp_date, opt_type, strike = parsed
 
         dte_days = (exp_date - today).days
-        if dte_days < 0 or dte_days > max_dte:
+        if dte_days > max_dte:
             continue
 
-        if not (min_strike <= strike <= max_strike):
-            continue
-
-        oi = float(item.get("open_interest") or 0.0)
-        vol = float(item.get("volume") or 0.0)
-
-        # Se OI for 0 no próprio dia (0DTE recém-aberto), permite usar volume se positivo
-        effective_oi = oi if oi > 0 else (vol if dte_days == 0 and vol > 0 else 0.0)
-        if effective_oi <= 0:
-            continue
-
-        iv = float(item.get("iv") or 0.0)
-        if iv <= 0.001 or iv > 5.0:
-            # IV inválida: só aproveita com IV padrão se o contrato tiver OI relevante; senão descarta
-            # (IV fixa em contratos ilíquidos criava walls artificiais).
-            if oi < 100:
-                continue
-            iv = default_iv
-
-        cboe_gamma = float(item.get("gamma") or 0.0)
-        if cboe_gamma < 0 or cboe_gamma > 10.0:
-            cboe_gamma = 0.0
-
-        bus_days = max(1, int(np.busday_count(today.isoformat(), exp_date.isoformat())))
-        T_years = _years_to_expiry(exp_date, now_utc)
-        if T_years <= 0:
-            continue  # já venceu hoje (run após 16:00 ET) — não entra no gamma
-        # Piso de ~1h de pregão para 0DTE (evita gamma explosivo nos minutos finais)
-        T = max(T_years, 1.0 / (252.0 * 6.5))
-
-        rows.append({
-            "ticker": sym,
-            "root": root,
-            "type": opt_type,
-            "strike": strike,
-            "expiry": exp_date.isoformat(),
-            "dte_days": dte_days,
-            "bus_days": bus_days,
-            "T": T,
-            "oi": effective_oi,
-            "raw_oi": oi,
-            "volume": vol,
-            "iv": iv,
-            "cboe_gamma": cboe_gamma,
-        })
+        row = _build_option_row(
+            sym=sym,
+            root=root,
+            opt_type=opt_type,
+            strike=strike,
+            exp_date=exp_date,
+            today=today,
+            now_utc=now_utc,
+            min_strike=min_strike,
+            max_strike=max_strike,
+            oi=float(item.get("open_interest") or 0.0),
+            vol=float(item.get("volume") or 0.0),
+            iv=float(item.get("iv") or 0.0),
+            default_iv=default_iv,
+            cboe_gamma=float(item.get("gamma") or 0.0),
+            min_oi_for_default_iv=100.0,
+        )
+        if row is not None:
+            rows.append(row)
 
     # Se com max_dte=45 vieram poucos contratos (ex: ETFs trimestrais como FXB/EWG/FXI),
     # expandir automaticamente para max_dte=120 dias!
@@ -297,15 +480,9 @@ def fetch_cboe_chain(
 
     df = pd.DataFrame(rows)
     if df.empty:
-        return spot, df, None
+        return _yf_fallback() if allow_yf_fallback else (spot, df, None)
 
-    # Encontrar o vencimento de maior Open Interest ou o mais próximo para referência no cabeçalho
-    exp_summary = df.groupby("expiry")["oi"].sum()
-    top_expiry = exp_summary.idxmax()
-    front_expiry = sorted(df["expiry"].unique())[0]
-    n_expiries = df["expiry"].nunique()
-    ref_expiry_str = f"{front_expiry} (Multi-Exp: {n_expiries} vencs, Top OI: {top_expiry})"
-
+    ref_expiry_str = _summarize_chain(df, label="Multi-Exp")
     return spot, df, ref_expiry_str
 
 
