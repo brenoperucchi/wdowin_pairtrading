@@ -10,6 +10,7 @@ import MetaTrader5 as mt5
 # Adicionar a pasta raiz ao sys.path para importações locais
 sys.path.append(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
+from core.mt5_client import is_mt5_symbol_expired
 from gex.engine.black76 import black76_gamma, implied_volatility_newton_raphson
 from gex.engine.b3_dol_parser import get_b3_dol_options_data
 from gex.engine.tradingview_exporter import save_walls_to_cache, export_unified_tradingview
@@ -161,10 +162,10 @@ def _get_synced_m5_price(symbol, target_ts=None, min_date=None, max_retries=5, r
             return float(tick.last), int(tick.time)
     return None, None
 
-def get_wdo_price(ref_date=None):
+def get_wdo_price(ref_date=None, extra_symbols=None):
     """
-    Busca o preço M5 sincronizado do contrato WDO ativo no MT5 e também o mapa de preços
-    dos demais contratos WDO (para cálculo exato do diferencial de carry na rolagem).
+    Busca o preço M5 sincronizado do contrato WDO ativo no MT5 e apenas dos contratos
+    extras realmente usados no cálculo de carry (ex: front-month das opções DOL na rolagem).
     """
     if not init_mt5_robust(MT5_PATH):
         print("MT5 DOL: Erro ao inicializar. Usando fallback manual.")
@@ -192,13 +193,19 @@ def get_wdo_price(ref_date=None):
     if price:
         contract_prices[wdo_symbol] = price
 
-    # Captura preços sincronizados no mesmo instante (16:55) para todos os contratos WDO recentes
-    syms = mt5.symbols_get("WDO*") or []
-    for s in syms:
-        if re.match(r'^WDO[A-Z]\d{2}$', s.name) and s.name != wdo_symbol:
-            p_other, _ = _get_synced_m5_price(s.name, target_ts=target_ts, min_date=expected_date, max_retries=2, retry_delay=1.0)
-            if p_other and p_other > 0:
-                contract_prices[s.name] = p_other
+    # Consulta no MT5 apenas contratos extras explicitamente necessários (ex: rolagem / carry)
+    for other_sym in (extra_symbols or ()):
+        other_norm = (other_sym or "").strip().upper()
+        if (
+            not other_norm
+            or other_norm == wdo_symbol
+            or not re.match(r'^WDO[A-Z]\d{2}$', other_norm)
+            or is_mt5_symbol_expired(other_norm, ref_date=ref_date)
+        ):
+            continue
+        p_other, _ = _get_synced_m5_price(other_norm, target_ts=target_ts, min_date=expected_date, max_retries=2, retry_delay=1.0)
+        if p_other and p_other > 0:
+            contract_prices[other_norm] = p_other
 
     mt5.shutdown()
     return price, wdo_symbol, contract_prices
@@ -212,9 +219,20 @@ def run_dol_gex_pipeline():
     print("=" * 60)
     
     today = datetime.date.today()
-    
-    # 1. Buscar preço atual do WDO do MT5 (sincronizado M5 16:55 + mapa de contratos para carry)
-    current_wdo, active_contract, contract_prices = get_wdo_price(today)
+
+    # 1. Carregar opções do CSV da B3 antes do MT5 para saber se há carry/rolagem entre séries
+    df_options = get_b3_dol_options_data()
+    extra_wdo_symbols = []
+    if not df_options.empty:
+        today_str = today.isoformat()
+        df_future = df_options[df_options['expiry'].str[:10] > today_str]
+        df_sel = df_future if not df_future.empty else df_options[df_options['expiry'].str[:10] >= today_str]
+        if not df_sel.empty:
+            front_month = sorted(df_sel['expiry'].unique())[0]
+            extra_wdo_symbols.append(_wdo_symbol_for_expiry(front_month))
+
+    # 2. Buscar preço atual do WDO do MT5 (somente contrato ativo + front-month se diferente)
+    current_wdo, active_contract, contract_prices = get_wdo_price(today, extra_symbols=extra_wdo_symbols)
     if not current_wdo:
         print("\nMT5 fechado ou indisponível.")
         current_wdo = 5200.0  # Fallback padrão representativo (5.20 BRL)
@@ -227,9 +245,6 @@ def run_dol_gex_pipeline():
             prices_str = ", ".join(f"{k}={v:.2f}" for k, v in sorted(contract_prices.items()))
             print(f"      Curva Futura WDO (MT5 16:55): {prices_str}")
         
-    # 2. Carregar opções do CSV da B3
-    df_options = get_b3_dol_options_data()
-    
     is_contingency = False
     if df_options.empty:
         print("\n[Aviso] B3 DOL: Nenhuma opção DOL com Open Interest encontrada no CSV.")

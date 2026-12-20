@@ -12,6 +12,7 @@ import sys
 import glob
 import time
 import shutil
+import argparse
 import subprocess
 
 ROOT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -503,7 +504,7 @@ InpBlockFrom1=08:55
 InpBlockTo1=09:02
 InpBlockFrom2=17:55
 InpBlockTo2=18:35
-InpSendPushOnStop=false
+InpSendPushOnStop=true
 InpClearStopOnRemove=false"""
 
     mon_text = make_chart_chr(
@@ -664,6 +665,11 @@ def sync_everything_to_terminals(term_dirs: list, profile_names: list, terminal_
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Compila Magic Walls e gera perfis MT5 Real/Demo.")
+    parser.add_argument("--win-sym", default=DEFAULT_WIN_SYM, help=f"Contrato WIN (padrao: {DEFAULT_WIN_SYM})")
+    parser.add_argument("--wdo-sym", default=DEFAULT_WDO_SYM, help=f"Contrato WDO (padrao: {DEFAULT_WDO_SYM})")
+    args = parser.parse_args()
+
     migrate_common_files()
     term_dirs = update_and_compile_all()
 
@@ -687,7 +693,18 @@ if __name__ == "__main__":
 
     built_names = []
     for pname, rids, use_flow, sg, sw, sd, uc_set, mon_mode in profiles_to_build:
-        build_profile(pname, rids, use_flow, stop_global=sg, stop_win=sw, stop_wdo=sd, uc_enabled_rids=uc_set, monitor_mode=mon_mode)
+        build_profile(
+            pname,
+            rids,
+            use_flow,
+            win_sym=args.win_sym,
+            wdo_sym=args.wdo_sym,
+            stop_global=sg,
+            stop_win=sw,
+            stop_wdo=sd,
+            uc_enabled_rids=uc_set,
+            monitor_mode=mon_mode,
+        )
         built_names.append(pname)
 
     # Limpar perfis antigos do repositorio mt5/Profiles/Charts

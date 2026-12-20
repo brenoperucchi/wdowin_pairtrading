@@ -200,7 +200,7 @@ void InitBenchmarks()
       // --- 4 WDO SEM-FLUXO (89005, 89007 UC, 89010 UC, 89111) ---
       SetRowConfig(6, "WDO-05", "WDO_PA_CLUSTER_NWE",     true,  5,   InpWdoBaseMagic + 5,   dt_new,  510, 64.9, 1.32,  5750.0,  720.0,  845.0,  5);
       SetRowConfig(7, "WDO-07", "WDO_OF_CLIMAX_UC",       true,  7,   InpWdoBaseMagic + 7,   dt_new,  288, 57.6, 1.38,  3320.0,  660.0,  715.0,  5);
-      SetRowConfig(8, "WDO-10", "WDO_MAINWALL_FLIP_UC",   true,  10,  InpWdoBaseMagic + 10,  dt_new,  202, 51.5, 1.48,  3345.0,  790.0,  915.0, 11);
+      SetRowConfig(8, "WDO-10", "WDO_S2_NWE_FLIP_UC",     true,  10,  InpWdoBaseMagic + 10,  dt_new,  202, 51.5, 1.48,  3345.0,  790.0,  915.0, 11);
       SetRowConfig(9, "C5-WDO", "WDO_NWE50_VWAP_MR",      true,  111, InpWdoBaseMagic + 111, dt_new,  118, 47.5, 1.56,  2790.0,  545.0,  545.0,  4);
 
       SetRowConfig(IDX_SUMMARY_WIN,       "WIN 06", "SUBTOTAL INDICE (06 ROBOS)",  false, 99,  0, dt_new, 1784, 48.5, 1.35, 15983.0, 1028.0, 1210.0, 10);
@@ -224,7 +224,7 @@ void InitBenchmarks()
       // --- 4 WDO ---
       SetRowConfig(11, "WDO-05", "WDO_PA_CLUSTER_NWE",    true,  5,   InpWdoBaseMagic + 5,   dt_new,  510, 64.9, 1.32,  5750.0,  720.0,  845.0,  5);
       SetRowConfig(12, "WDO-07", "WDO_OF_CLIMAX_UC",      true,  7,   InpWdoBaseMagic + 7,   dt_new,  288, 57.6, 1.38,  3320.0,  660.0,  715.0,  5);
-      SetRowConfig(13, "WDO-10", "WDO_MAINWALL_FLIP_UC",  true,  10,  InpWdoBaseMagic + 10,  dt_new,  202, 51.5, 1.48,  3345.0,  790.0,  915.0, 11);
+      SetRowConfig(13, "WDO-10", "WDO_S2_NWE_FLIP_UC",    true,  10,  InpWdoBaseMagic + 10,  dt_new,  202, 51.5, 1.48,  3345.0,  790.0,  915.0, 11);
       SetRowConfig(14, "C5-WDO", "WDO_NWE50_VWAP_MR",     true,  111, InpWdoBaseMagic + 111, dt_new,  118, 47.5, 1.56,  2790.0,  545.0,  545.0,  4);
 
       SetRowConfig(IDX_SUMMARY_WIN,       "WIN 11", "SUBTOTAL INDICE (11 ROBOS)",  false, 99,  0, dt_new, 2415, 48.3, 1.43, 33826.0, 1217.0, 1593.0, 11);

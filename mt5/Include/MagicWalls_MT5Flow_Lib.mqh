@@ -8,6 +8,7 @@
 #define __MW_LAB_MT5FLOW_LIB_MQH__
 
 #include <Trade\Trade.mqh>
+#include <MagicWalls_SafetyGuard.mqh>
 
 struct SMWWallLevel
   {
@@ -208,6 +209,12 @@ private:
    bool    m_is_win;
    string  m_cur_date;
    long    m_last_daily_mtime;
+   string  m_last_warn_date;
+
+   bool IsDateToken(const string s) const
+     {
+      return (StringLen(s) == 10 && StringSubstr(s, 4, 1) == "-" && StringSubstr(s, 7, 1) == "-");
+     }
 
 public:
    SMWWallLevel m_walls[];
@@ -216,7 +223,7 @@ public:
    double       m_max_gamma;
    double       m_min_gamma;
 
-   CMWWallsHistory() : m_all_n(0), m_is_win(true), m_cur_date(""), m_last_daily_mtime(0), m_n(0), m_gamma_flip(0.0), m_max_gamma(0.0), m_min_gamma(0.0) {}
+   CMWWallsHistory() : m_all_n(0), m_is_win(true), m_cur_date(""), m_last_daily_mtime(0), m_last_warn_date(""), m_n(0), m_gamma_flip(0.0), m_max_gamma(0.0), m_min_gamma(0.0) {}
 
    bool Init(bool is_win)
      {
@@ -286,21 +293,73 @@ public:
         }
       else
         {
-         string fn = m_is_win ? "magicwalls_gex_win_daily.csv" : "magicwalls_gex_wdo_daily.csv";
-         int h = FileOpen(fn, FILE_COMMON | FILE_READ | FILE_TXT | FILE_ANSI);
-         if(h != INVALID_HANDLE)
+         int h = FileOpen(daily_fn, FILE_COMMON | FILE_READ | FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_TXT | FILE_ANSI);
+         bool opened = (h != INVALID_HANDLE);
+         string stale_date = "";
+         if(opened)
            {
-            bool first = true;
+            int idx_date = -1, idx_type = -1, idx_price = -1, idx_tier = -1;
+            bool header_checked = false;
             while(!FileIsEnding(h))
               {
                string line = FileReadString(h);
-               if(first) { first = false; continue; }
+               StringTrimLeft(line);
+               StringTrimRight(line);
+               if(StringLen(line) < 3) continue;
+
                string p[];
                int np = StringSplit(line, ';', p);
-               if(np < 3) continue;
-               string tp = p[0]; double px = StringToDouble(p[1]); double tr = (np >= 3) ? StringToDouble(p[2]) : 1.0;
-               if(StringLen(p[0]) == 10 && StringSubstr(p[0], 4, 1) == "-" && np >= 4)
-                 { tp = p[1]; px = StringToDouble(p[2]); tr = StringToDouble(p[3]); }
+               if(np < 2) continue;
+               for(int k = 0; k < np; k++)
+                 {
+                  StringTrimLeft(p[k]);
+                  StringTrimRight(p[k]);
+                 }
+
+               if(!header_checked)
+                 {
+                  header_checked = true;
+                  bool looks_header = false;
+                  for(int k = 0; k < np; k++)
+                    {
+                     string col = p[k];
+                     StringToLower(col);
+                     if(col == "session_date" || col == "date" || StringFind(col, "session_date") >= 0) { idx_date = k; looks_header = true; }
+                     else if(col == "type")                     { idx_type = k; looks_header = true; }
+                     else if(col == "price")                    { idx_price = k; looks_header = true; }
+                     else if(col == "tier")                     { idx_tier = k; looks_header = true; }
+                     else if(col == "width")                    { if(idx_tier < 0) idx_tier = k; looks_header = true; }
+                    }
+                  if(looks_header) continue;
+                 }
+
+               int col_date = idx_date, col_type = idx_type, col_price = idx_price, col_tier = idx_tier;
+               if(col_type < 0 || col_price < 0)
+                 {
+                  if(np >= 5 && IsDateToken(p[0]) && IsDateToken(p[1]))
+                    { col_date = 0; col_type = 2; col_price = 3; col_tier = 4; }
+                  else if(np >= 4 && IsDateToken(p[0]))
+                    { col_date = 0; col_type = 1; col_price = 2; col_tier = 3; }
+                  else if(np >= 3)
+                    { col_date = -1; col_type = 0; col_price = 1; col_tier = 2; }
+                  else
+                     continue;
+                 }
+
+               if(col_date >= 0 && col_date < np)
+                 {
+                  string row_date = p[col_date];
+                  if(row_date != dstr)
+                    {
+                     if(stale_date == "") stale_date = row_date;
+                     continue;
+                    }
+                 }
+
+               if(col_type < 0 || col_type >= np || col_price < 0 || col_price >= np) continue;
+               string tp = p[col_type];
+               double px = StringToDouble(p[col_price]);
+               double tr = (col_tier >= 0 && col_tier < np) ? StringToDouble(p[col_tier]) : 1.0;
                if(px <= 0.0) continue;
                if(tp == "GammaFlip") { m_gamma_flip = px; continue; }
                if(tp == "MaxGamma")  { m_max_gamma = px; tr = 3.0; }
@@ -313,6 +372,22 @@ public:
                m_n++;
               }
             FileClose(h);
+           }
+
+         if(m_n > 0)
+           {
+            PrintFormat("[MW_WALLS] %s (%s): %d walls | Flip=%.2f | MaxG=%.2f | MinG=%.2f",
+                        daily_fn, dstr, m_n, m_gamma_flip, m_max_gamma, m_min_gamma);
+           }
+         else if(m_last_warn_date != dstr && MW_TimeMin(TimeCurrent()) >= 540)
+           {
+            m_last_warn_date = dstr;
+            string why = !opened
+                         ? "arquivo ausente em Common\\Files"
+                         : (stale_date != "" ? StringFormat("data desatualizada (%s != %s)", stale_date, dstr) : "0 walls validas");
+            string msg = StringFormat("[MW_WALLS ALERTA] %s (%s): %s — EA Lab operando sem Walls do dia!", daily_fn, dstr, why);
+            Print(msg);
+            Alert(msg);
            }
         }
       ArrayResize(m_walls, m_n);
@@ -732,6 +807,9 @@ private:
    datetime m_ord_ts[8];
    int      m_ord_cnt;
    bool     m_is_win;
+   double   m_max_lots;
+   ulong    m_last_guard_log_ms;
+   string   m_roll_warn_date;
 
    bool RateLimitOK()
      {
@@ -754,6 +832,80 @@ private:
       return true;
      }
 
+   bool SafetyGateOK(double lots)
+     {
+      if(MQLInfoInteger(MQL_TESTER)) return true;
+      if(MW_IsDailyStopBlocked(m_is_win)) return false;
+
+      double today_k = MW_TodayDayKey();
+      string kill_sym = "MW_KILL_" + _Symbol;
+      bool kill_active = (GlobalVariableCheck(kill_sym) && MathAbs(GlobalVariableGet(kill_sym) - today_k) < 0.5) ||
+                         (GlobalVariableCheck("MW_KILL_ALL") && MathAbs(GlobalVariableGet("MW_KILL_ALL") - today_k) < 0.5);
+      if(kill_active)
+        {
+         ulong now_ms = GetTickCount64();
+         if(now_ms - m_last_guard_log_ms >= 60000)
+           {
+            m_last_guard_log_ms = now_ms;
+            PrintFormat("[MAGIC WALLS SAFETY] Kill-switch ativo em %s (magic=%I64u)", _Symbol, m_magic);
+           }
+         return false;
+        }
+
+      if(AccountInfoInteger(ACCOUNT_MARGIN_MODE) != ACCOUNT_MARGIN_MODE_RETAIL_HEDGING)
+        {
+         ulong now_ms = GetTickCount64();
+         if(now_ms - m_last_guard_log_ms >= 60000)
+           {
+            m_last_guard_log_ms = now_ms;
+            PrintFormat("[MAGIC WALLS SAFETY] Conta nao e Hedging; ordem bloqueada em %s (magic=%I64u)", _Symbol, m_magic);
+           }
+         return false;
+        }
+
+      if(lots <= 0.0 || lots > m_max_lots + 0.01)
+        {
+         string msg = StringFormat("[MAGIC WALLS SAFETY] Lote %.2f fora do teto %.2f em %s (magic=%I64u)", lots, m_max_lots, _Symbol, m_magic);
+         Print(msg);
+         Alert(msg);
+         return false;
+        }
+
+      datetime now_t = TimeCurrent();
+      datetime exp_t = (datetime)SymbolInfoInteger(_Symbol, SYMBOL_EXPIRATION_TIME);
+      if(exp_t > 0 && now_t > 0 && now_t >= exp_t)
+        {
+         ulong now_ms = GetTickCount64();
+         if(now_ms - m_last_guard_log_ms >= 60000)
+           {
+            m_last_guard_log_ms = now_ms;
+            string msg = StringFormat("[MAGIC WALLS SAFETY] Contrato %s VENCIDO (magic=%I64u): ordem bloqueada.", _Symbol, m_magic);
+            Print(msg);
+            Alert(msg);
+           }
+         return false;
+        }
+
+      string today_str = MW_DateStr(now_t > 0 ? now_t : TimeLocal());
+      if(m_roll_warn_date != today_str)
+        {
+         datetime ref_t = (TimeLocal() >= D'2025.01.01') ? TimeLocal() : now_t;
+         string expected_sym = "";
+         if(MW_IsIndividualWinContract(_Symbol))
+            expected_sym = MW_GetActiveB3WinSymbol(ref_t);
+         else if(MW_IsIndividualWdoContract(_Symbol))
+            expected_sym = MW_GetActiveB3WdoSymbol(ref_t);
+         if(expected_sym != "" && expected_sym != _Symbol)
+           {
+            m_roll_warn_date = today_str;
+            PrintFormat("[MAGIC WALLS ROLAGEM] Simbolo %s difere do contrato ativo esperado %s (magic=%I64u).",
+                        _Symbol, expected_sym, m_magic);
+           }
+        }
+
+      return RateLimitOK();
+     }
+
 public:
    CTrade m_trade;
    ulong  m_magic;
@@ -765,6 +917,9 @@ public:
       m_tick   = tick;
       m_is_win = (tick >= 2.0);
       m_ord_cnt = 0;
+      m_max_lots = 5.0;
+      m_last_guard_log_ms = 0;
+      m_roll_warn_date = "";
       m_trade.SetExpertMagicNumber(magic);
       m_trade.SetDeviationInPoints(20);
      }
@@ -829,7 +984,7 @@ public:
 
    bool OpenMarket(int dir, double lots, double sl_px, double tp_px, string cmt)
      {
-      if(MW_IsDailyStopBlocked(m_is_win) || !RateLimitOK()) return false;
+      if(!SafetyGateOK(lots)) return false;
       double sl = (sl_px > 0.0) ? MW_RoundTick(sl_px, m_tick) : 0.0;
       double tp = (tp_px > 0.0) ? MW_RoundTick(tp_px, m_tick) : 0.0;
       if(dir == 1) return m_trade.Buy(lots, _Symbol, 0.0, sl, tp, cmt);
@@ -838,7 +993,7 @@ public:
 
    bool PlaceStop(int dir, double lots, double stop_px, double sl_px, double tp_px, datetime exp_time, string cmt)
      {
-      if(MW_IsDailyStopBlocked(m_is_win) || !RateLimitOK()) return false;
+      if(!SafetyGateOK(lots)) return false;
       double px = MW_RoundTick(stop_px, m_tick);
       double sl = (sl_px > 0.0) ? MW_RoundTick(sl_px, m_tick) : 0.0;
       double tp = (tp_px > 0.0) ? MW_RoundTick(tp_px, m_tick) : 0.0;

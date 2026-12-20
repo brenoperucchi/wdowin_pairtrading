@@ -1081,6 +1081,24 @@ public:
            }
         }
 
+      if(!MQLInfoInteger(MQL_TESTER) && ArraySize(m_gex_raw) > 0 && actual_loaded_date != "" && actual_loaded_date != target_date)
+        {
+         MqlDateTime dt_w;
+         TimeToStruct(SafeTime(), dt_w);
+         if(dt_w.hour >= 9)
+           {
+            static string s_stale_warn_date = "";
+            if(s_stale_warn_date != target_date)
+              {
+               s_stale_warn_date = target_date;
+               string msg = StringFormat("[WIN GEX ALERTA] %s operando com Walls ANTIGAS (%s != %s, fonte=%s)!",
+                                         _Symbol, actual_loaded_date, target_date, m_gex_source);
+               Print(msg);
+               Alert(msg);
+              }
+           }
+        }
+
       // Classificar níveis em m_levels_all, m_levels_walls e GammaFlip/Max/Min
       for(int i=0; i<ArraySize(m_gex_raw); i++)
         {
