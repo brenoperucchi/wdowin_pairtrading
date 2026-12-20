@@ -170,7 +170,9 @@ def b3_national_holidays(year: int) -> frozenset[date]:
         date(year, 10, 12),  # Nossa Senhora Aparecida
         date(year, 11, 2),   # Finados
         date(year, 11, 15),  # Proclamação da República
+        date(year, 12, 24),  # Véspera de Natal (sem pregão B3)
         date(year, 12, 25),  # Natal
+        date(year, 12, 31),  # Véspera de Ano Novo (sem pregão B3)
         easter - timedelta(days=48),  # Carnaval (segunda)
         easter - timedelta(days=47),  # Carnaval (terça)
         easter - timedelta(days=2),   # Sexta-Feira Santa

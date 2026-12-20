@@ -35,6 +35,11 @@ AUTO_RADAR_MAX_OPEN_POSITIONS = 6
 AUTO_RADAR_MAX_OPEN_PER_SYMBOL = 2
 
 
+def is_auto_radar_enabled() -> bool:
+    """Retorna True apenas quando novas entradas automáticas (AUTO_RADAR) estão habilitadas via env."""
+    return os.getenv("AUTO_RADAR_ENABLED", "false").strip().lower() in ("1", "true", "yes", "on")
+
+
 def _safe_round(val: Optional[float], ndigits: int = 2) -> Optional[float]:
     if val is None:
         return None
@@ -260,6 +265,7 @@ class B3OptionsJournal:
         now_brt: Optional[datetime] = None,
         max_open_positions: int = AUTO_RADAR_MAX_OPEN_POSITIONS,
         max_open_per_symbol: int = AUTO_RADAR_MAX_OPEN_PER_SYMBOL,
+        auto_enabled: Optional[bool] = None,
     ) -> dict:
         """
         Grava automaticamente oportunidades `ACTIVE` que tenham book executável (`book_executable=True`
@@ -267,6 +273,18 @@ class B3OptionsJournal:
         evita duplicar mesma estrutura `(symbol, setup_id, expiry)` já `OPEN` entre pregões
         e respeita o teto operacional Cap-6 (máx. 6 abertas / 2 por ativo).
         """
+        enabled = is_auto_radar_enabled() if auto_enabled is None else bool(auto_enabled)
+        if not enabled:
+            return {
+                "added": 0,
+                "added_ids": [],
+                "skipped_no_book": 0,
+                "skipped_already_open": 0,
+                "skipped_cap_limit": 0,
+                "paused": True,
+                "reason": "AUTO_RADAR_ENABLED=false",
+            }
+
         dt_now = now_brt or datetime.now(BRT)
         today_iso = dt_now.date().isoformat()
         created_ts = dt_now.strftime("%d/%m/%Y %H:%M:%S BRT")
