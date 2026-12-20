@@ -31,6 +31,8 @@ from core.b3_options_strategy_radar import (
 )
 
 JOURNAL_PATH = os.path.join(DATA_DIR, "b3_options_radar_journal.json")
+AUTO_RADAR_MAX_OPEN_POSITIONS = 6
+AUTO_RADAR_MAX_OPEN_PER_SYMBOL = 2
 
 
 def _safe_round(val: Optional[float], ndigits: int = 2) -> Optional[float]:
@@ -252,10 +254,18 @@ class B3OptionsJournal:
     def _build_dedup_key(entry_date_brt: str, symbol: str, key_id: str, expiry: str) -> str:
         return f"{entry_date_brt}|{symbol.upper()}|{key_id.upper()}|{expiry}"
 
-    def sync_auto_recommendations(self, screener_result: dict, now_brt: Optional[datetime] = None) -> dict:
+    def sync_auto_recommendations(
+        self,
+        screener_result: dict,
+        now_brt: Optional[datetime] = None,
+        max_open_positions: int = AUTO_RADAR_MAX_OPEN_POSITIONS,
+        max_open_per_symbol: int = AUTO_RADAR_MAX_OPEN_PER_SYMBOL,
+    ) -> dict:
         """
         Grava automaticamente oportunidades `ACTIVE` que tenham book executável (`book_executable=True`
-        e `data_source == 'MT5_LIVE'`). Nunca sobrescreve entradas já existentes (Zero Repintura).
+        e `data_source == 'MT5_LIVE'`). Nunca sobrescreve entradas já existentes (Zero Repintura),
+        evita duplicar mesma estrutura `(symbol, setup_id, expiry)` já `OPEN` entre pregões
+        e respeita o teto operacional Cap-6 (máx. 6 abertas / 2 por ativo).
         """
         dt_now = now_brt or datetime.now(BRT)
         today_iso = dt_now.date().isoformat()
@@ -264,11 +274,28 @@ class B3OptionsJournal:
 
         added_ids: list[str] = []
         skipped = 0
+        skipped_already_open = 0
+        skipped_cap_limit = 0
 
         with self._lock:
             data = self._load_unlocked()
             entries = data["entries"]
             existing_keys = {e.get("dedup_key") for e in entries if e.get("mode") == "AUTO_RADAR"}
+            open_auto = [e for e in entries if e.get("mode") == "AUTO_RADAR" and e.get("status") == "OPEN"]
+            open_struct_keys = {
+                (
+                    str(e.get("symbol") or "").upper(),
+                    str(e.get("setup_id") or "").upper(),
+                    str(e.get("expiry") or ""),
+                )
+                for e in open_auto
+            }
+            open_auto_total = len(open_auto)
+            open_auto_by_sym: dict[str, int] = {}
+            for e in open_auto:
+                esym = str(e.get("symbol") or "").upper()
+                if esym:
+                    open_auto_by_sym[esym] = open_auto_by_sym.get(esym, 0) + 1
 
             for opp in opps:
                 if str(opp.get("status")) != "ACTIVE":
@@ -285,6 +312,13 @@ class B3OptionsJournal:
                 expiry = str(opp.get("expiry") or "")
                 dedup_key = self._build_dedup_key(today_iso, sym, setup_id, expiry)
                 if dedup_key in existing_keys:
+                    continue
+                struct_key = (sym, setup_id.upper(), expiry)
+                if struct_key in open_struct_keys:
+                    skipped_already_open += 1
+                    continue
+                if open_auto_total >= max_open_positions or open_auto_by_sym.get(sym, 0) >= max_open_per_symbol:
+                    skipped_cap_limit += 1
                     continue
 
                 frozen_legs = [_freeze_leg(l) for l in legs]
@@ -347,12 +381,21 @@ class B3OptionsJournal:
                 }
                 entries.insert(0, rec)
                 existing_keys.add(dedup_key)
+                open_struct_keys.add(struct_key)
+                open_auto_total += 1
+                open_auto_by_sym[sym] = open_auto_by_sym.get(sym, 0) + 1
                 added_ids.append(pos_id)
 
             if added_ids:
                 self._save_unlocked(data)
 
-        return {"added": len(added_ids), "added_ids": added_ids, "skipped_no_book": skipped}
+        return {
+            "added": len(added_ids),
+            "added_ids": added_ids,
+            "skipped_no_book": skipped,
+            "skipped_already_open": skipped_already_open,
+            "skipped_cap_limit": skipped_cap_limit,
+        }
 
     def register_position(self, payload: dict, now_brt: Optional[datetime] = None) -> dict:
         """Registra manualmente uma operação PAPER (simulada) com snapshot congelado de entrada."""
