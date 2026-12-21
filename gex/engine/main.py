@@ -529,7 +529,13 @@ if __name__ == "__main__":
     elif len(sys.argv) == 1:
         # Modo automatico: buscar do MT5
         print("[MT5] Buscando precos automaticamente...\n")
-        f_win, s_ibov, win_bar_time = get_mt5_prices()
+        from .d1_price import StaleMarketData
+        try:
+            f_win, s_ibov, win_bar_time = get_mt5_prices()
+        except StaleMarketData as exc:
+            # Não grava Walls com preço errado: sai com 3 para o timer tentar de novo sem marcar o dia como concluído.
+            print(f"\n[ERRO] {exc}. Walls do WIN NÃO recalculadas; as anteriores ficam como estão.")
+            sys.exit(3)
         
         if f_win is None or s_ibov is None:
             print("\nFalha ao obter precos do MT5.")

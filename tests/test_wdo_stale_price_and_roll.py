@@ -51,6 +51,15 @@ def _bar(day, hour, minute, close):
     return (_ts(day, hour, minute), 0.0, 0.0, 0.0, close)
 
 
+@pytest.fixture(autouse=True)
+def _sem_fontes_externas(monkeypatch, tmp_path):
+    # o d1_price não pode ler o arquivo gravado de verdade nem consultar o motor, nem esperar entre tentativas
+    from gex.engine import d1_price
+    monkeypatch.setattr(d1_price, "PRICES_PATH", str(tmp_path / "d1_close_prices.json"))
+    monkeypatch.setattr(d1_price, "_engine_day", lambda *a, **k: None)
+    monkeypatch.setattr(d1_price.time, "sleep", lambda *_: None)
+
+
 @pytest.fixture
 def mt5_com(monkeypatch):
     def install(bars, **kw):

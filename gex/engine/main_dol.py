@@ -14,6 +14,8 @@ from gex.engine.b3_dol_parser import get_b3_dol_options_data
 from gex.engine.tradingview_exporter import save_walls_to_cache, export_unified_tradingview
 from gex.engine.mt5_prices import init_mt5_robust, get_b3_expected_wdo_contract
 from gex.engine.walls_calculator import annotate_wall_structure
+from gex.engine import d1_price
+from gex.engine.d1_price import StaleMarketData  # mesma exceção do WIN
 
 MT5_PATH = os.environ.get("MW_MT5_PATH", "C:/Program Files/MetaTrader 5/terminal64.exe")
 
@@ -81,8 +83,6 @@ def _detect_active_wdo(ref_date=None):
 
     return best
 
-class StaleMarketData(RuntimeError):
-    """O MT5 ainda não tem a barra do pregão esperado: calcular agora usaria preço velho."""
 
 
 def _bar_date(ts):
@@ -149,7 +149,14 @@ def get_wdo_price(ref_date=None, expected_date=None):
         mt5.shutdown()
         return None, None, {}
 
-    price, target_ts = _get_synced_m5_price(wdo_symbol, expected_date=expected_date)
+    if expected_date is not None:
+        # 16:55 de D-1 em cascata (gravado à noite, MT5 exato, barras do motor); nunca outro preço
+        got = d1_price.resolve(mt5, wdo_symbol, expected_date)
+        price, target_ts = (got.close, got.bar_ts) if got else (None, None)
+        if got:
+            print(f"MT5 DOL: {wdo_symbol} 16:55 de {expected_date} = {got.close:.2f} (fonte: {got.source})")
+    else:
+        price, target_ts = _get_synced_m5_price(wdo_symbol)
     if price is None and expected_date is not None:
         mt5.shutdown()
         raise StaleMarketData(f"{wdo_symbol} sem barra M5 de {expected_date} no MT5")

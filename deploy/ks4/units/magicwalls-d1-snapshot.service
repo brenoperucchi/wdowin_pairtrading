@@ -1,0 +1,8 @@
+[Unit]
+Description=Magic Walls: grava o fechamento 16:55 do pregao (WIN, IBOV, WDO) para as Walls do dia seguinte
+After=mt5-a.service
+
+[Service]
+Type=oneshot
+TimeoutStartSec=900
+ExecStart=/usr/bin/podman exec mt5-a bash /home/mt5/.mt5/drive_c/magicwalls/ops/run_d1_snapshot.sh

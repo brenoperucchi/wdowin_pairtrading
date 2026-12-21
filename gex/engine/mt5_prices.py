@@ -481,11 +481,16 @@ def _detect_active_win(ref_date=None):
     return best
 
 
-def get_mt5_prices(max_retries=6, retry_delay=5):
+def get_mt5_prices(max_retries=6, retry_delay=5, strict=True):
     """
     Conecta ao MT5 e retorna (F_WIN, S_IBOV) sincronizados.
     Aplica um mecanismo de retry com sleep para aguardar a sincronização de rede do terminal.
-    
+
+    strict (padrão): os dois preços são a barra 16:55 do pregão esperado (D-1), vinda de gex/engine/d1_price.py
+    (gravado à noite, MT5 exato ou barras do motor). Sem ela levanta StaleMarketData e o cálculo não roda: em 27/11/2026
+    o MT5 atrasado levou o WIN estimado pelo IBOV do Yahoo e as Walls saíram deslocadas. strict=False mantém o
+    comportamento antigo (última barra disponível).
+
     Returns:
         tuple: (f_win, s_ibov, win_bar_time) ou (None, None, None) se falhar
     """
@@ -530,6 +535,34 @@ def get_mt5_prices(max_retries=6, retry_delay=5):
         return None, None, None
 
     expected_date = _get_expected_trading_day()
+    if strict:
+        from gex.engine import d1_price
+        win_symbol = _detect_active_win()
+        if win_symbol is None:
+            mt5.symbol_select("WIN$N", True)
+            tick = mt5.symbol_info_tick("WIN$N")
+            win_symbol = "WIN$N" if tick and tick.last > 0 else None
+        if win_symbol is None:
+            print("MT5: Nenhum contrato WIN ativo encontrado.")
+            mt5.shutdown()
+            return None, None, None
+        got_win = d1_price.resolve(mt5, win_symbol, expected_date, attempts=max_retries, delay=retry_delay)
+        got_ibov = d1_price.resolve(mt5, SYMBOL_IBOV, expected_date, attempts=max_retries, delay=retry_delay,
+                                    use_engine=False) if got_win else None
+        mt5.shutdown()
+        if not (got_win and got_ibov):
+            raise d1_price.StaleMarketData(f"sem a barra 16:55 de {expected_date} para {win_symbol} e {SYMBOL_IBOV}")
+        f_win, s_ibov = got_win.close, got_ibov.close
+        win_bar_time = datetime.fromtimestamp(got_win.bar_ts, timezone.utc)
+        factor = f_win / s_ibov
+        print(f"MT5: Precos capturados (M5 Close das 16:55 de {expected_date})")
+        print(f"  S_IBOV ({SYMBOL_IBOV}):      {s_ibov:.2f}  (fonte: {got_ibov.source})")
+        print(f"  F_WIN  ({win_symbol}):  {f_win:.2f}  (fonte: {got_win.source})")
+        print(f"  Factor:                   {factor:.6f}")
+        if factor < 1.005 or factor > 1.040:
+            print(f"  ALERTA: Factor {factor:.4f} fora do range (1.005 - 1.040)!")
+        return f_win, s_ibov, win_bar_time
+
     rates_ibov = None
     rates_win = None
     win_symbol = None

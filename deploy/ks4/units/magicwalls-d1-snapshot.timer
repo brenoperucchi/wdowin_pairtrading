@@ -1,0 +1,11 @@
+[Unit]
+Description=Magic Walls: fechamento 16:55 do pregao, 18:50 e 20:30 (horario de Brasilia)
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 18:50:00 America/Sao_Paulo
+OnCalendar=Mon..Fri *-*-* 20:30:00 America/Sao_Paulo
+Persistent=false
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target
