@@ -58,7 +58,18 @@ def test_is_pre_market_window_boundaries():
 
 
 def test_has_walls_for_date():
-    assert _has_walls_for_date("2026-12-15") is True
+    import os
+    daily_csv = os.path.join("mt5", "Files", "magicwalls_gex_win_daily.csv")
+    latest_date = None
+    with open(daily_csv, "r", encoding="utf-8", errors="ignore") as f:
+        for line in f:
+            s = line.strip()
+            if not s or "session_date" in s:
+                continue
+            latest_date = s.split(";")[0].strip()
+            break
+    assert latest_date
+    assert _has_walls_for_date(latest_date) is True
     assert _has_walls_for_date("2099-01-01") is False
 
 
@@ -130,6 +141,7 @@ def test_flow_engine_update_activates_pre_market_at_0845_brt():
     }
 
     with patch("core.profit_mt5_flow_engine.datetime", _FakeDateTime), \
+         patch("core.profit_mt5_flow_engine._has_walls_for_date", return_value=True), \
          patch.object(engine, "_poll_mt5_ticks"), \
          patch.object(engine, "_poll_profit_rtd_folder"), \
          patch.object(engine, "_detect_mt5_contracts"), \
@@ -155,3 +167,118 @@ def test_flow_engine_update_activates_pre_market_at_0845_brt():
         assert len(enriched_series) == 18
         assert all(bar.get("is_prev_day") is True and "smart_swing_wave" in bar for bar in enriched_series)
         assert asset_p["caminho_a"]["signals_log"] == []
+
+
+def test_flow_engine_per_asset_pre_market_when_wdo_opens_before_win():
+    import numpy as np
+
+    class _FakeDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            if tz is not None:
+                return datetime(2026, 12, 16, 9, 2, 0, tzinfo=BRT_TZ).astimezone(tz)
+            return datetime(2026, 12, 16, 9, 2, 0)
+
+    engine = ProfitMt5FlowEngine()
+    fake_prev = {
+        "ok": True,
+        "is_historical": True,
+        "selected_date": "2026-12-15",
+        "WIN": {
+            "active_contract": "WINZ26",
+            "last_price": 162750.0,
+            "m5_cvd_series": _sample_d1_bars(24, base_px=162700.0, step=25.0),
+        },
+        "WDO": {
+            "active_contract": "WDOF27",
+            "last_price": 5797.0,
+            "m5_cvd_series": _sample_d1_bars(24, base_px=5795.0, step=1.5),
+        },
+    }
+
+    def _mock_poll_ticks(today_iso=None):
+        engine.win_state.active_contract = "WING27"
+        engine.wdo_state.active_contract = "WDOF27"
+        t0 = int(datetime(2026, 12, 16, 9, 0, 10, tzinfo=timezone.utc).timestamp())
+        engine.wdo_state.ingest_batch_vectorized(
+            np.array([t0], dtype=np.int64),
+            np.array([5803.5], dtype=np.float64),
+            np.array([30.0], dtype=np.float64),
+            np.array([1], dtype=np.int8),
+        )
+
+    with patch("core.profit_mt5_flow_engine.datetime", _FakeDateTime), \
+         patch.object(engine, "_poll_mt5_ticks", side_effect=_mock_poll_ticks), \
+         patch.object(engine, "_poll_profit_rtd_folder"), \
+         patch.object(engine, "_detect_mt5_contracts"), \
+         patch.object(engine, "_get_latest_non_empty_prev_session", return_value=fake_prev), \
+         patch.object(engine, "_resolve_prev_close", side_effect=lambda sym, dt, c="": 165720.0 if sym == "WIN" else 5797.0), \
+         patch("core.options_live_radar_engine.options_radar_singleton.update", return_value={"ok": False}):
+        snap = engine.update(force=True)
+
+    assert snap["ok"] is True
+    assert snap["is_pre_market"] is False
+    assert snap["selected_date"] == "2026-12-16"
+
+    win_p = snap["WIN"]
+    assert win_p["is_pre_market"] is True
+    assert win_p["active_contract"] == "WING27"
+    assert len(win_p["m5_cvd_series"]) == 18
+    assert all(bar.get("is_prev_day") is True for bar in win_p["m5_cvd_series"])
+    assert win_p["walls_radar"]["support_walls"] or win_p["walls_radar"]["resistance_walls"]
+
+    wdo_p = snap["WDO"]
+    assert wdo_p["is_pre_market"] is False
+    assert wdo_p["active_contract"] == "WDOF27"
+    assert len(wdo_p["m5_cvd_series"]) == 19
+    assert sum(1 for bar in wdo_p["m5_cvd_series"] if bar.get("is_prev_day")) == 18
+    assert sum(1 for bar in wdo_p["m5_cvd_series"] if not bar.get("is_prev_day")) == 1
+    assert wdo_p["m5_cvd_series"][-1]["close"] == 5803.5
+
+
+def test_prev_day_warmup_shifts_rollover_carry_when_contract_changes():
+    class _FakeDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            if tz is not None:
+                return datetime(2026, 12, 16, 8, 45, 0, tzinfo=BRT_TZ).astimezone(tz)
+            return datetime(2026, 12, 16, 8, 45, 0)
+
+    engine = ProfitMt5FlowEngine()
+    d1_win = _sample_d1_bars(24, base_px=162700.0, step=25.0)
+    raw_last_close = d1_win[-1]["close"]
+    fake_prev = {
+        "ok": True,
+        "is_historical": True,
+        "selected_date": "2026-12-15",
+        "WIN": {
+            "active_contract": "WINZ26",
+            "last_price": raw_last_close,
+            "m5_cvd_series": d1_win,
+        },
+        "WDO": {
+            "active_contract": "WDOF27",
+            "last_price": 5797.0,
+            "m5_cvd_series": _sample_d1_bars(24, base_px=5795.0, step=1.5),
+        },
+    }
+
+    def _mock_contracts(force_refresh=False):
+        engine.win_state.active_contract = "WING27"
+        engine.wdo_state.active_contract = "WDOF27"
+
+    with patch("core.profit_mt5_flow_engine.datetime", _FakeDateTime), \
+         patch("core.profit_mt5_flow_engine._has_walls_for_date", return_value=True), \
+         patch.object(engine, "_poll_mt5_ticks"), \
+         patch.object(engine, "_poll_profit_rtd_folder"), \
+         patch.object(engine, "_detect_mt5_contracts", side_effect=_mock_contracts), \
+         patch.object(engine, "_get_latest_non_empty_prev_session", return_value=fake_prev), \
+         patch.object(engine, "_resolve_prev_close", side_effect=lambda sym, dt, c="": 165720.0 if sym == "WIN" else 5797.0), \
+         patch("core.options_live_radar_engine.options_radar_singleton.update", return_value={"ok": False}):
+        snap = engine.update(force=True)
+
+    win_warmup = snap["WIN"]["m5_cvd_series"]
+    assert len(win_warmup) == 18
+    assert win_warmup[-1]["close"] == 165720.0
+    assert all(165000.0 <= bar["close"] <= 166500.0 for bar in win_warmup)
+    assert snap["WIN"]["walls_radar"]["support_walls"] or snap["WIN"]["walls_radar"]["resistance_walls"]

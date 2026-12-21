@@ -578,27 +578,41 @@ function FluxoRealAsgChart({
     if (!rawSeries || rawSeries.length < 1) {
         return (
             <div className="mw-card" style={{
-                height: "min(540px, 62vh)",
+                height: isSideBySide ? 540 : "min(540px, 62vh)",
                 minHeight: 260,
                 display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                color: "var(--mw-text-3)",
-                fontSize: 13,
-                padding: "16px 20px",
-                textAlign: "center",
+                flexDirection: "column",
+                overflow: "hidden",
             }}>
-                Aguardando barras M5 da sessão para exibir o gráfico.
+                {embeddedHeader}
+                <div style={{
+                    flex: 1,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    color: "var(--mw-text-3)",
+                    fontSize: 13,
+                    padding: "16px 20px",
+                    textAlign: "center",
+                }}>
+                    Aguardando barras M5 da sessão para exibir o gráfico.
+                </div>
             </div>
         );
     }
 
     const indexedSeries = rawSeries.map((pt, i) => ({ ...pt, _origIdx: i }));
-    const hasPrevDayWarmup = indexedSeries.some(pt => pt.is_prev_day) && indexedSeries.some(pt => !pt.is_prev_day);
+    const todayOnlyBars = indexedSeries.filter((pt) => pt && !pt.is_prev_day);
+    const prevOnlyBars = indexedSeries.filter((pt) => pt && pt.is_prev_day);
+    const hasPrevDayWarmup = prevOnlyBars.length > 0 && todayOnlyBars.length > 0;
+    const MIN_STANDALONE_TODAY_BARS = 6; // Até 09:25 (1..5 barras M5), mantém 12 velas D-1 esmaecidas à esquerda + divisória HOJE 09:00
+    const keepMorningPrevContext = hasPrevDayWarmup && todayOnlyBars.length < MIN_STANDALONE_TODAY_BARS;
 
     let baseSeries = indexedSeries;
     if (viewMode === "HOJE" && hasPrevDayWarmup) {
-        baseSeries = indexedSeries.filter(pt => !pt.is_prev_day);
+        baseSeries = keepMorningPrevContext
+            ? [...prevOnlyBars.slice(-12), ...todayOnlyBars]
+            : todayOnlyBars;
     }
     if (baseSeries.length < 1) baseSeries = indexedSeries;
 
@@ -638,6 +652,7 @@ function FluxoRealAsgChart({
     const plotW = width - padL - padR;
 
     const isPreMarketChart = Boolean(isPreMarket || (series.length > 0 && series.every((pt) => pt?.is_prev_day)));
+    const isEarlyMorningSplit = Boolean(!isPreMarketChart && keepMorningPrevContext && viewMode === "HOJE");
     const innerPadL = isNarrow ? 10 : 14;
     const baseRightGap = isNarrow ? Math.min(rightGapPx, 16) : rightGapPx;
     const vpReserveW = (!isPreMarketChart && showVolumeProfile) ? Math.round(Math.max(28, Math.min(130, plotW * 0.18))) : 0;
@@ -646,7 +661,9 @@ function FluxoRealAsgChart({
     const n = series.length;
     const totalSlots = isPreMarketChart
         ? Math.max(Math.round(n * 1.85), n + 14)
-        : Math.max(n - 1, 14);
+        : isEarlyMorningSplit
+            ? Math.max(n + 8, 22)
+            : Math.max(n - 1, 14);
     const stepX = usableW / Math.max(1, totalSlots);
     const candleW = Math.max(3.0, Math.min(11.5, stepX * 0.64));
     const toX = (idx) => padL + innerPadL + (idx / Math.max(1, totalSlots)) * usableW;
@@ -659,13 +676,35 @@ function FluxoRealAsgChart({
     let minP = Infinity;
     let maxP = -Infinity;
     const visTodayTimes = new Set();
+    let todayMinP = Infinity;
+    let todayMaxP = -Infinity;
     series.forEach(pt => {
         const l = Number(pt.low || pt.close);
         const h = Number(pt.high || pt.close);
-        if (l > 0 && l < minP) minP = l;
-        if (h > 0 && h > maxP) maxP = h;
+        if (!pt.is_prev_day) {
+            if (l > 0 && l < todayMinP) todayMinP = l;
+            if (h > 0 && h > todayMaxP) todayMaxP = h;
+        }
         if (!pt.is_prev_day && pt.time) visTodayTimes.add(pt.time);
-        if (showNweLine && getNweLine(pt) > 0) {
+    });
+    const useTodayWindowBand = firstTodayLocalIdx > 0 && todayMinP < Infinity && todayMaxP > -Infinity;
+    const todayMidP = useTodayWindowBand ? (todayMinP + todayMaxP) / 2 : 0;
+    const maxPrevBand = useTodayWindowBand ? todayMidP * 0.015 : Infinity;
+    if (useTodayWindowBand) {
+        minP = todayMinP;
+        maxP = todayMaxP;
+    }
+    series.forEach(pt => {
+        const l = Number(pt.low || pt.close);
+        const h = Number(pt.high || pt.close);
+        if (!useTodayWindowBand || !pt.is_prev_day) {
+            if (l > 0 && l < minP) minP = l;
+            if (h > 0 && h > maxP) maxP = h;
+        } else {
+            if (l > 0 && Math.abs(l - todayMidP) <= maxPrevBand && l < minP) minP = l;
+            if (h > 0 && Math.abs(h - todayMidP) <= maxPrevBand && h > maxP) maxP = h;
+        }
+        if (showNweLine && getNweLine(pt) > 0 && (!useTodayWindowBand || !pt.is_prev_day)) {
             const nl = getNweLine(pt);
             const nu = getNweUpper(pt) || nl;
             const nlo = getNweLower(pt) || nl;
@@ -713,8 +752,10 @@ function FluxoRealAsgChart({
             if (nearResZone) maxP = Math.max(maxP, nearResZone + halfW);
         }
     } else if (priceAutoScale) {
-        if (sup0 && sup0 > 0 && (minP - sup0) <= rngRaw * 0.45) minP = Math.min(minP, sup0);
-        if (res0 && res0 > 0 && (res0 - maxP) <= rngRaw * 0.45) maxP = Math.max(maxP, res0);
+        const refCenter = useTodayWindowBand ? todayMidP : ((minP + maxP) / 2);
+        const maxAutoSpread = useTodayWindowBand ? Math.max(rngRaw * 0.45, refCenter * 0.012) : (rngRaw * 0.45);
+        if (sup0 && sup0 > 0 && (minP - sup0) <= maxAutoSpread) minP = Math.min(minP, sup0);
+        if (res0 && res0 > 0 && (res0 - maxP) <= maxAutoSpread) maxP = Math.max(maxP, res0);
     }
 
     const baseMidP = (maxP + minP) / 2;
@@ -3264,24 +3305,27 @@ function FluxoRealAsgChart({
                         .map((w) => {
                             const px = Number(w.price);
                             const wd = Number(w.width || 2);
+                            const isPivot = refPx > 0 && Math.abs(px - refPx) <= halfW;
                             const isSup = refPx > 0 ? px <= refPx : true;
-                            const topOff = (!isSup && wd === 2 && isHv) ? extPts : halfW;
-                            const botOff = (isSup && wd === 2 && isHv) ? extPts : halfW;
+                            const isExtended = !isPivot && Boolean(wd === 2 && isHv);
+                            const topOff = (!isSup && isExtended) ? extPts : halfW;
+                            const botOff = (isSup && isExtended) ? extPts : halfW;
                             return {
                                 px,
                                 wd,
                                 absGex: lookupRealAbsGex(px, Math.abs(Number(w.gex_raw ?? w.gex ?? 0))),
                                 isSup,
+                                isPivot,
                                 isLocalFallback: false,
-                                isExtended: Boolean(wd === 2 && isHv),
+                                isExtended,
                                 topP: px + topOff,
                                 botP: px - botOff,
                             };
                         });
 
                     if (w1FallbackOn) {
-                        const hasSup = fixedDayBoxes.some((b) => b.isSup && (reachLim <= 0 || refPx <= 0 || Math.abs(b.px - refPx) <= reachLim));
-                        const hasRes = fixedDayBoxes.some((b) => !b.isSup && (reachLim <= 0 || refPx <= 0 || Math.abs(b.px - refPx) <= reachLim));
+                        const hasSup = fixedDayBoxes.some((b) => !b.isPivot && b.isSup && (reachLim <= 0 || refPx <= 0 || Math.abs(b.px - refPx) <= reachLim));
+                        const hasRes = fixedDayBoxes.some((b) => !b.isPivot && !b.isSup && (reachLim <= 0 || refPx <= 0 || Math.abs(b.px - refPx) <= reachLim));
                         const pickBestW1 = (wantSup) => {
                             const cands = rawWallsList
                                 .filter((w) => w && String(w.type || "") === "Wall" && Number(w.width || 1) === 1 && Number(w.price) > 0)
@@ -3299,9 +3343,10 @@ function FluxoRealAsgChart({
                                     return true;
                                 });
                             if (!cands.length) return null;
+                            const outsideHalf = refPx > 0 ? cands.filter((c) => Math.abs(c.px - refPx) > halfW) : cands;
                             const minSep = halfW * 0.25;
                             const away = refPx > 0 ? cands.filter((c) => Math.abs(c.px - refPx) >= minSep) : cands;
-                            const pool = away.length ? away : cands;
+                            const pool = outsideHalf.length ? outsideHalf : (away.length ? away : cands);
                             pool.sort((a, b) => {
                                 if (Math.abs(b.absGex - a.absGex) > 1e-3) return b.absGex - a.absGex;
                                 const da = refPx > 0 ? Math.abs(a.px - refPx) : 0;
@@ -3314,6 +3359,7 @@ function FluxoRealAsgChart({
                                 wd: 1,
                                 absGex: best.absGex,
                                 isSup: wantSup,
+                                isPivot: false,
                                 isLocalFallback: true,
                                 isExtended: false,
                                 topP: best.px + halfW,
@@ -3339,11 +3385,17 @@ function FluxoRealAsgChart({
                         const yTop = Math.max(p1Top, toY1(Math.min(maxP, b.topP)));
                         const yBot = Math.min(p1Bot, toY1(Math.max(minP, b.botP)));
                         const boxH = Math.max(6, yBot - yTop);
-                        const strokeCol = b.isSup ? "#4cc38a" : "#e5484d";
-                        const fillCol = b.isLocalFallback
+                        const strokeCol = b.isPivot
+                            ? "#d4a259"
+                            : (b.isSup ? "#4cc38a" : "#e5484d");
+                        const fillCol = b.isPivot
+                            ? "rgba(212, 162, 89, 0.09)"
+                            : b.isLocalFallback
                             ? (b.isSup ? "rgba(76, 195, 138, 0.08)" : "rgba(229, 72, 77, 0.08)")
                             : (b.isSup ? "rgba(76, 195, 138, 0.13)" : "rgba(229, 72, 77, 0.12)");
-                        const borderCol = b.isLocalFallback
+                        const borderCol = b.isPivot
+                            ? "rgba(212, 162, 89, 0.50)"
+                            : b.isLocalFallback
                             ? (b.isSup ? "rgba(76, 195, 138, 0.42)" : "rgba(229, 72, 77, 0.42)")
                             : (b.isSup ? "rgba(76, 195, 138, 0.58)" : "rgba(229, 72, 77, 0.58)");
 
@@ -3355,7 +3407,11 @@ function FluxoRealAsgChart({
                             gexTag ? gexTag : "",
                             (w1HoldPct !== undefined && w1HoldPct !== null) ? `20t: ${Number(w1HoldPct).toFixed(0)}%` : "",
                         ].filter(Boolean).join(" · ");
-                        const pillText = simpleMode
+                        const pillText = b.isPivot
+                            ? (simpleMode
+                                ? `PIVÔ NEUTRO (${tierTag}) · ${rangeTag}`
+                                : `PIVÔ / ZONA NEUTRA (NA ABERTURA) · ${tierTag} · ${rangeTag}`)
+                            : simpleMode
                             ? `ZONA ${sideTag} (${tierTag}) · ${rangeTag}`
                             : (b.isLocalFallback
                                 ? `ZONA LOCAL ${gexTag ? "TOP |GEX| " : ""}${sideTag} · W1${w1Meta ? ` (${w1Meta})` : ""} · ${rangeTag}`
@@ -3364,7 +3420,12 @@ function FluxoRealAsgChart({
                                     : `ZONA REVERSÃO ${sideTag} · ${tierTag} · ${rangeTag}`));
                         const pillW = Math.min(plotW - 24, Math.round(pillText.length * 6.0 + 16));
 
-                        let pillY = b.isSup ? Math.max(p1Top + 4, yTop - 21) : Math.min(p1Bot - 22, yBot + 4);
+                        let pillY = b.isPivot
+                            ? Math.min(p1Bot - 22, Math.max(p1Top + 4, yBot - 22))
+                            : (b.isSup ? Math.max(p1Top + 4, yTop - 21) : Math.min(p1Bot - 22, yBot + 4));
+                        if (b.isPivot && !usedLabelYs.every((uy) => Math.abs(uy - pillY) >= 22)) {
+                            pillY = Math.min(p1Bot - 22, Math.max(p1Top + 4, yTop + 4));
+                        }
                         const canDrawPill = usedLabelYs.every((uy) => Math.abs(uy - pillY) >= 22);
                         if (canDrawPill) usedLabelYs.push(pillY);
 
@@ -3379,7 +3440,7 @@ function FluxoRealAsgChart({
                                     fill={fillCol}
                                     stroke={borderCol}
                                     strokeWidth={b.isLocalFallback ? "0.9" : "1"}
-                                    strokeDasharray={b.isLocalFallback ? "3,3" : "5,3"}
+                                    strokeDasharray={b.isPivot ? "4,4" : (b.isLocalFallback ? "3,3" : "5,3")}
                                 />
                                 {canDrawPill && (
                                     <g>
@@ -3697,7 +3758,17 @@ function FluxoRealAsgChart({
 
                 {/* Divisória Vertical indicando o início do Pregão de Hoje */}
                 {firstTodayLocalIdx > 0 && (
-                    <g>
+                    <g pointerEvents="none">
+                        <text
+                            x={padL + 10}
+                            y={p1Top + 13}
+                            fill="#64748b"
+                            fontSize="8.5"
+                            fontWeight="600"
+                            fontFamily="var(--mono)"
+                        >
+                            ONTEM (D-1)
+                        </text>
                         <line
                             x1={toX(firstTodayLocalIdx) - stepX * 0.45}
                             y1={p1Top}
@@ -4018,7 +4089,7 @@ function FluxoRealAsgChart({
                     const bodyH = Math.max(2.0, Math.abs(yC - yO));
 
                     return (
-                        <g key={`p-candle-${idx}`} opacity={isPreMarketChart && pt.is_prev_day ? "0.42" : undefined}>
+                        <g key={`p-candle-${idx}`} opacity={pt.is_prev_day ? "0.38" : undefined}>
                             <line x1={x} y1={yH} x2={x} y2={yL} stroke={wickCol} strokeWidth="1.2" strokeOpacity="0.9" />
                             <rect
                                 x={x - candleW / 2}
@@ -5454,6 +5525,9 @@ function FluxoRealAsgChart({
                                     const col = isPos ? "#4cc38a" : "#e5484d";
                                     const barTop = Math.min(yH, yZeroClamped);
                                     const barH = Math.max(1.2, Math.abs(yZeroClamped - yH));
+                                    const histOp = series[sb.idx]?.is_prev_day
+                                        ? (showLineWave ? "0.22" : "0.42")
+                                        : (showLineWave ? "0.38" : "0.88");
 
                                     return (
                                         <rect
@@ -5463,35 +5537,98 @@ function FluxoRealAsgChart({
                                             width={candleW}
                                             height={barH}
                                             fill={col}
-                                            opacity={showLineWave ? "0.38" : "0.88"}
+                                            opacity={histOp}
                                             rx="0.5"
                                         />
                                     );
                                 })}
 
                                 {/* Camada 2: Linha Azul de Fluxo Smart Money */}
-                                {showLineWave && subPanelBars.length >= 2 && (
-                                    <g>
-                                        {smWinVisualMode === "HIST_LINE" && (
+                                {showLineWave && subPanelBars.length >= 2 && (() => {
+                                    if (firstTodayLocalIdx > 0) {
+                                        const prevSub = subPanelBars.filter((sb) => sb.idx <= firstTodayLocalIdx);
+                                        const todaySub = subPanelBars.filter((sb) => sb.idx >= Math.max(0, firstTodayLocalIdx - 1));
+                                        const prevPts = prevSub.map((sb) => `${toX(sb.idx).toFixed(1)},${toYSwingWave(sb.smartSwingWave).toFixed(1)}`).join(" ");
+                                        const todayPts = todaySub.map((sb) => `${toX(sb.idx).toFixed(1)},${toYSwingWave(sb.smartSwingWave).toFixed(1)}`).join(" ");
+                                        return (
+                                            <g>
+                                                {prevSub.length >= 2 && (
+                                                    <polyline
+                                                        fill="none"
+                                                        stroke="#38bdf8"
+                                                        strokeWidth="1.9"
+                                                        strokeLinejoin="round"
+                                                        strokeLinecap="round"
+                                                        points={prevPts}
+                                                        opacity="0.35"
+                                                    />
+                                                )}
+                                                {todaySub.length >= 2 && (
+                                                    <>
+                                                        {smWinVisualMode === "HIST_LINE" && (
+                                                            <polyline
+                                                                fill="none"
+                                                                stroke="#0a0c12"
+                                                                strokeWidth="3.4"
+                                                                strokeLinejoin="round"
+                                                                strokeLinecap="round"
+                                                                points={todayPts}
+                                                                opacity="0.80"
+                                                            />
+                                                        )}
+                                                        <polyline
+                                                            fill="none"
+                                                            stroke="#38bdf8"
+                                                            strokeWidth="2.15"
+                                                            strokeLinejoin="round"
+                                                            strokeLinecap="round"
+                                                            points={todayPts}
+                                                            opacity="0.98"
+                                                        />
+                                                    </>
+                                                )}
+                                                <circle cx={toX(lastSb.idx)} cy={lastWaveY} r="2.8" fill="#38bdf8" />
+                                            </g>
+                                        );
+                                    }
+                                    return (
+                                        <g>
+                                            {smWinVisualMode === "HIST_LINE" && (
+                                                <polyline
+                                                    fill="none"
+                                                    stroke="#0a0c12"
+                                                    strokeWidth="3.4"
+                                                    strokeLinejoin="round"
+                                                    strokeLinecap="round"
+                                                    points={wavePts}
+                                                    opacity="0.80"
+                                                />
+                                            )}
                                             <polyline
                                                 fill="none"
-                                                stroke="#0a0c12"
-                                                strokeWidth="3.4"
+                                                stroke="#38bdf8"
+                                                strokeWidth="2.15"
                                                 strokeLinejoin="round"
                                                 strokeLinecap="round"
                                                 points={wavePts}
-                                                opacity="0.80"
+                                                opacity={isPreMarketChart ? "0.45" : "0.96"}
                                             />
-                                        )}
-                                        <polyline
-                                            fill="none"
+                                        </g>
+                                    );
+                                })()}
+                                {showLineWave && subPanelBars.length === 1 && (
+                                    <g>
+                                        <line
+                                            x1={toX(lastSb.idx) - candleW * 0.5}
+                                            y1={lastWaveY}
+                                            x2={toX(lastSb.idx) + candleW * 0.5}
+                                            y2={lastWaveY}
                                             stroke="#38bdf8"
                                             strokeWidth="2.15"
-                                            strokeLinejoin="round"
                                             strokeLinecap="round"
-                                            points={wavePts}
-                                            opacity={isPreMarketChart ? "0.45" : "0.96"}
+                                            opacity="0.96"
                                         />
+                                        <circle cx={toX(lastSb.idx)} cy={lastWaveY} r="3" fill="#38bdf8" />
                                     </g>
                                 )}
 
@@ -8136,7 +8273,8 @@ function SingleAssetCockpitView({ symKey, payload, manualMode = false, sessionDa
         dayNetBrl += (sig.brl_1c !== undefined && sig.brl_1c !== null) ? Number(sig.brl_1c) : (tPts * brlPerPt);
     });
     const isHistorical = Boolean(compassData?.is_historical);
-    const isPreMarket = Boolean(!isHistorical && (compassData?.is_pre_market || payload?.is_pre_market));
+    const isPreMarket = Boolean(!isHistorical && (typeof payload?.is_pre_market === "boolean" ? payload.is_pre_market : compassData?.is_pre_market));
+    const isAuctionHold = Boolean(isPreMarket && !compassData?.is_pre_market);
     const drawerCollapsedActive = !manualMode && isWallsFlow && isCapitalCollapsed;
     const lotBaseTag = isWallsFlow ? (symKey === "WIN" ? "2L" : "1L") : "1c";
     const netCol = dayNetBrl >= 0 ? "#4cc38a" : "#e5484d";
@@ -8202,7 +8340,7 @@ function SingleAssetCockpitView({ symKey, payload, manualMode = false, sessionDa
                             flexShrink: 0,
                         }}>
                             <span style={{ width: 6, height: 6, borderRadius: 999, backgroundColor: isPreMarket ? "#38bdf8" : winCol, display: "inline-block" }} />
-                            <span>{isPreMarket ? "Pré-mercado · Abertura 09:00" : `${winDir >= 0 ? "Janela comprada" : "Janela vendida"} · ${asgHud.window_start_time || "09:00"}`}</span>
+                            <span>{isPreMarket ? (isAuctionHold ? "Pré-mercado · Leilão de abertura" : "Pré-mercado · Abertura 09:00") : `${winDir >= 0 ? "Janela comprada" : "Janela vendida"} · ${asgHud.window_start_time || "09:00"}`}</span>
                         </span>
                     )}
                 </div>
@@ -8329,7 +8467,7 @@ function SingleAssetCockpitView({ symKey, payload, manualMode = false, sessionDa
                                 color: "var(--mw-text-1)",
                             }}>
                                 <span style={{ width: 6, height: 6, borderRadius: 999, backgroundColor: isPreMarket ? "#38bdf8" : winCol, display: "inline-block" }} />
-                                <span>{isPreMarket ? "Pré-mercado · Abertura 09:00" : `${winDir >= 0 ? "Janela comprada" : "Janela vendida"} · ${asgHud.window_start_time || "09:00"}`}</span>
+                                <span>{isPreMarket ? (isAuctionHold ? "Pré-mercado · Leilão de abertura" : "Pré-mercado · Abertura 09:00") : `${winDir >= 0 ? "Janela comprada" : "Janela vendida"} · ${asgHud.window_start_time || "09:00"}`}</span>
                             </span>
                         )}
                     </div>

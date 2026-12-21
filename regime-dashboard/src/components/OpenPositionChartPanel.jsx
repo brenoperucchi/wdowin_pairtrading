@@ -28,6 +28,58 @@ function getTodayBrtIso() {
     }
 }
 
+const _b3HolidayCache = new Map();
+
+function _isoUtcDate(year, month1, day) {
+    return new Date(Date.UTC(year, month1 - 1, day)).toISOString().slice(0, 10);
+}
+
+function _addDaysUtcIso(year, month1, day, offsetDays) {
+    const dt = new Date(Date.UTC(year, month1 - 1, day + offsetDays));
+    return dt.toISOString().slice(0, 10);
+}
+
+function getB3HolidaysSet(year) {
+    const y = Number(year);
+    if (_b3HolidayCache.has(y)) return _b3HolidayCache.get(y);
+    const a = y % 19;
+    const b = Math.floor(y / 100);
+    const c = y % 100;
+    const d = Math.floor(b / 4);
+    const e = b % 4;
+    const f = Math.floor((b + 8) / 25);
+    const g = Math.floor((b - f + 1) / 3);
+    const h = (19 * a + b - d - g + 15) % 30;
+    const i = Math.floor(c / 4);
+    const k = c % 4;
+    const l = (32 + 2 * e + 2 * i - h - k) % 7;
+    const m = Math.floor((a + 11 * h + 22 * l) / 451);
+    const easterMonth = Math.floor((h + l - 7 * m + 114) / 31);
+    const easterDay = ((h + l - 7 * m + 114) % 31) + 1;
+
+    const set = new Set([
+        _isoUtcDate(y, 1, 1),   // Confraternização Universal
+        _isoUtcDate(y, 4, 21),  // Tiradentes
+        _isoUtcDate(y, 5, 1),   // Dia do Trabalho
+        _isoUtcDate(y, 9, 7),   // Independência
+        _isoUtcDate(y, 10, 12), // Nossa Senhora Aparecida
+        _isoUtcDate(y, 11, 2),  // Finados
+        _isoUtcDate(y, 11, 15), // Proclamação da República
+        _isoUtcDate(y, 12, 24), // Véspera de Natal (sem pregão B3)
+        _isoUtcDate(y, 12, 25), // Natal
+        _isoUtcDate(y, 12, 31), // Véspera de Ano Novo (sem pregão B3)
+        _addDaysUtcIso(y, easterMonth, easterDay, -48), // Carnaval (segunda)
+        _addDaysUtcIso(y, easterMonth, easterDay, -47), // Carnaval (terça)
+        _addDaysUtcIso(y, easterMonth, easterDay, -2),  // Sexta-Feira Santa
+        _addDaysUtcIso(y, easterMonth, easterDay, 60),  // Corpus Christi
+    ]);
+    if (y >= 2024) {
+        set.add(_isoUtcDate(y, 11, 20)); // Consciência Negra
+    }
+    _b3HolidayCache.set(y, set);
+    return set;
+}
+
 function countWeekdaysBetween(fromIso, toIso) {
     if (!fromIso || !toIso || toIso <= fromIso) return 0;
     const cur = new Date(`${fromIso}T12:00:00Z`);
@@ -37,7 +89,11 @@ function countWeekdaysBetween(fromIso, toIso) {
     while (cur < end && count < 400) {
         cur.setUTCDate(cur.getUTCDate() + 1);
         const day = cur.getUTCDay();
-        if (day !== 0 && day !== 6) count += 1;
+        if (day !== 0 && day !== 6) {
+            const iso = cur.toISOString().slice(0, 10);
+            const hols = getB3HolidaysSet(cur.getUTCFullYear());
+            if (!hols.has(iso)) count += 1;
+        }
     }
     return count;
 }
