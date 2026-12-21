@@ -17,6 +17,7 @@ input bool                InpDrawLevels    = true;   // Desenhar MagicWalls no G
 input bool                InpShowHud       = false;  // Mostrar Painel HUD
 input string              InpWdoSymbol     = "WDO$N"; // Símbolo do Dólar (se usado)
 input bool                InpUseFlowFilter = false;   // Filtro de Fluxo Institucional Nativo (CopyTicks)
+input bool                InpUseUcFilter   = false;   // Filtro ULTRA_CLEAN (EST-04: dir*(close-nwe)/atr >= 0.25)
 input string              InpMaxEntryTime  = "16:00"; // Horario Limite Novas Entradas (HH:MM, vazio=off)
 
 CMagicWallsGexNweEngine g_engine;
@@ -31,6 +32,7 @@ int OnInit()
       false,false,false,false,false,false,false,false
    );
    g_engine.SetUseFlowFilter(InpUseFlowFilter);
+   g_engine.SetUseUCFilter(InpUseUcFilter);
    g_engine.SetMaxEntryTime(InpMaxEntryTime);
    return(INIT_SUCCEEDED);
   }

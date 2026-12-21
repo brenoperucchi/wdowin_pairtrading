@@ -1,40 +1,35 @@
 ============================================================
-  CALENDARIO ECONOMICO (BRASIL & EUA) - 17/12/2026
+  CALENDARIO ECONOMICO (BRASIL & EUA) - 18/12/2026
   Fuso Horario: Brasilia (GMT-3) | Fonte: Investing.com
 ============================================================
 
  [!] ALTO IMPACTO (Volatilidade Maxima / Foco Operacional):
-   - [08:00] [BRL] Relatório Trimestral de Inflação
-   - [10:30] [USD] Pedidos Iniciais por Seguro-Desemprego [Prev: 193K | Proj: 195K]
-   - [10:30] [USD] Índice de Atividade Industrial Fed Filadélfia (Dec) [Prev: 6,3 | Proj: 12,3]
-   - [18:30] [USD] Balanço Patrimonial do Federal Reserve [Prev: 6.743B]
+   - [08:30] [BRL] Investimento Estrangeiro Direto (USD) (Nov) [Prev: 9,09B | Proj: 8,75B]
+   - [08:30] [BRL] Transações Correntes (USD) (Nov) [Prev: -3,97B | Proj: -4,30B]
 
  [*] MEDIO IMPACTO:
-   - [09:00] [BRL] Reunião do CMN
-   - [10:30] [USD] Construção de Novas Casas (Mensal) (Nov) [Prev: 9,9%]
-   - [10:30] [USD] Construção de Novas Casas (Nov) [Prev: 1,309M | Proj: 1,260M]
-   - [10:30] [USD] Licenças de Construção (Nov) [Prev: 1,297M | Proj: 1,310M]
-   - [10:30] [USD] Pedidos Contínuos por Seguro-Desemprego [Prev: 1.661K]
-   - [10:30] [USD] Preços de Bens Exportados (Mensal) (Nov) [Prev: 1,1% | Proj: -0,8%]
-   - [10:30] [USD] Preços de Bens Importados (Mensal) (Nov) [Prev: 1,1% | Proj: -0,4%]
-   - [10:30] [USD] Relatório de Empregos Fed Filadélfia (Dec) [Prev: 11,6]
-   - [12:00] [USD] GDPNow do Fed de Atlanta (Q4)
-   - [12:00] [USD] Vendas Pendentes de Moradias (Mensal) (Nov) [Prev: -4,7% | Proj: 0,2%]
+   - [10:30] [USD] Transações Correntes (Q3) [Prev: -246,0B | Proj: -328,0B]
+   - [12:00] [USD] Confiança do Consumidor Michigan - Leitura Final (Dec) [Prev: 58,8 | Proj: 58,8]
+   - [12:00] [USD] Expectativas de Inflação a 5 anos Michigan (Dec) [Prev: 3,3% | Proj: 3,2%]
+   - [12:00] [USD] Expectativas de Inflação Michigan (Dec) [Prev: 3,7% | Proj: 3,5%]
+   - [12:00] [USD] Índice de Indicadores Antecedentes dos EUA (Mensal) (Nov) [Prev: -0,3% | Proj: -0,1%]
+   - [12:00] [USD] Índice Michigan de Percepção do Consumidor (Dec) [Prev: 51,5 | Proj: 55,7]
+   - [15:00] [USD] Contagem de Sondas Baker Hughes [Prev: 472 | Proj: 471]
+   - [15:00] [USD] Contagem Total de Sondas dos EUA por Baker Hughes [Prev: 608]
+   - [17:30] [USD] Nasdaq 100 - Posições líquidas de especuladores no relatório da CFTC [Prev: 27,9K]
+   - [17:30] [USD] Ouro - Posições líquidas de especuladores no relatório da CFTC [Prev: 160,3K]
+   - [17:30] [USD] Petróleo - Posições líquidas de especuladores no relatório da CFTC [Prev: 41,9K]
+   - [17:30] [USD] S&P 500 - Posições líquidas de especuladores no relatório da CFTC [Prev: -68,5K]
+   - [17:30] [BRL] BRL – Posições líquidas de especuladores no relatório da CFTC [Prev: 16,5K]
 
  [-] BAIXO IMPACTO / CFTC:
-   - [10:30] [USD] Licenças de Construção (Mensal) (Nov) [Prev: -7,2%]
-   - [10:30] [USD] Medida de Novos Pedidos Fed Filadélfia (Dec) [Prev: -0,4]
-   - [10:30] [USD] Média de Pedidos de Seguro-Desemprego (4 Semanas) [Prev: 191,75K]
-   - [10:30] [USD] Preços Pagos Fed Filadéfia (Dec) [Prev: 58,20]
-   - [10:30] [USD] Índice CAPEX Fed Filadélfia (Dec) [Prev: 18,90]
-   - [10:30] [USD] Índice de Condições Empresariais do Fed Filadélfia (Dec) [Prev: 33,6]
-   - [10:30] [USD] Índice de Preços de Importação (Anual) (Nov) [Prev: 8,1%]
-   - [12:00] [USD] Vendas Pendentes de Moradias (Nov) [Prev: 63,0]
-   - [12:30] [USD] Estoque de Gás Natural [Prev: -23B | Proj: -43B]
-   - [13:00] [USD] Índice Composto Fed Kansas (Dec) [Prev: 18]
-   - [13:00] [USD] Índice de Atividade Industrial Fed KC (Dec) [Prev: 23]
-   - [13:30] [USD] Leilão Americano Bill a 4 semanas [Prev: 4,105%]
-   - [13:30] [USD] Leilão Americano Bill a 8 semanas [Prev: 4,200%]
-   - [18:30] [USD] Saldos de reservas com bancos do Federal Reserve [Prev: 3,042T]
+   - [12:00] [USD] Índice de Condições Atuais Michigan (Dec) [Prev: 49,4 | Proj: 50,8]
+   - [17:30] [USD] Alumínio: Posições líquidas de especuladores no relatório da CFTC [Prev: -2,4K]
+   - [17:30] [USD] Cobre - Posições líquidas de especuladores no relatório da CFTC [Prev: 11,8K]
+   - [17:30] [USD] Gás Natural: Posições líquidas de especuladores no relatório da CFTC [Prev: -254,5K]
+   - [17:30] [USD] Milho: Posições líquidas de especuladores no relatório da CFTC [Prev: -3,9K]
+   - [17:30] [USD] Prata - Posições líquidas de especuladores no relatório da CFTC [Prev: 12,6K]
+   - [17:30] [USD] Soja: Posições líquidas de especuladores no relatório da CFTC [Prev: 154,0K]
+   - [17:30] [USD] Trigo: Posições líquidas de especuladores no relatório da CFTC [Prev: -60,8K]
 
 ============================================================

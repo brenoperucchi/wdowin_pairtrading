@@ -11,6 +11,7 @@
 #include <Trade\PositionInfo.mqh>
 #include <Trade\OrderInfo.mqh>
 #include <MagicWalls_SafetyGuard.mqh>
+#include <MagicWalls_MT5Flow_Lib.mqh>
 
 enum ENUM_MW_WDO_EXEC_MODE
   {
@@ -145,6 +146,12 @@ private:
    double            m_flip_avoid_pts;      // Filtro NO_FLIP_10: bloqueia entradas a |close - GammaFlip| < X pts
    bool              m_has_gex_polarity;    // True quando o CSV/JSON do dia carregou gex != 0 nas Walls
 
+   // ULTRA_CLEAN Causal Filter (100% Sem-Fluxo: NWE / GammaFlip)
+   bool              m_use_uc_filter;
+   CMWFlowHistory    m_uc_flow;
+   CMWSessionEngine  m_uc_eng;
+   datetime          m_uc_last_bar_time;
+
 public:
                      CMagicWallsWdoGexNweEngine()
      {
@@ -178,6 +185,8 @@ public:
       m_block_put_wall = false;
       m_flip_avoid_pts = 0.0;
       m_has_gex_polarity = false;
+      m_use_uc_filter = false;
+      m_uc_last_bar_time = 0;
      }
 
    int               ParseEntryCutoffMinutes(string hhmm)
@@ -218,6 +227,40 @@ public:
       m_flip_avoid_pts = MathMax(0.0, flip_avoid_pts);
       if(!MQLInfoInteger(MQL_TESTER))
          RenderHudComment();
+     }
+
+   void              SetUseUCFilter(bool use_uc)
+     {
+      m_use_uc_filter = use_uc;
+      if(m_use_uc_filter && !MQLInfoInteger(MQL_TESTER))
+        {
+         m_uc_eng.ReplayTodayClosedBars(_Symbol, m_uc_flow, false);
+         if(m_uc_eng.m_nb > 0)
+            m_uc_last_bar_time = m_uc_eng.m_bars[m_uc_eng.m_nb - 1].bar_time;
+        }
+     }
+
+   bool              PassUCFilter(int k, int dir)
+     {
+      if(!m_use_uc_filter)
+         return true;
+      if(m_uc_eng.m_nb <= 0)
+         return true;
+      SMWBarState st = m_uc_eng.m_bars[m_uc_eng.m_nb - 1];
+      if(k == 7)
+        {
+         if(st.atr14 <= 0.0)
+            return false;
+         double dist_nwe = (double)dir * (st.close - st.nwe_c) / st.atr14;
+         return (dist_nwe <= -0.25);
+        }
+      if(k == 10)
+        {
+         if(m_gamma_flip <= 0.0)
+            return true;
+         return ((double)dir * (st.close - m_gamma_flip) <= 0.0);
+        }
+      return true;
      }
 
    bool              PassNativeFlowFilter(int k, int sig_dir, const MqlRates &b1)
@@ -384,6 +427,9 @@ public:
       m_trade.SetExpertMagicNumber(m_base_magic);
       m_trade.SetDeviationInPoints(100);
       m_trade.SetTypeFillingBySymbol(_Symbol);
+      m_uc_flow.Load(false);
+      m_uc_eng.Init(false);
+      m_uc_last_bar_time = 0;
 
       string names[17] =
         {
@@ -453,14 +499,17 @@ public:
          GlobalVariablesDeleteAll("MW_WDO_TIME_");
         }
 
+      datetime t_ref_init = (TimeLocal() >= D'2025.01.01') ? TimeLocal() : SafeTime();
+      string active_win_init = MW_GetActiveB3WinSymbol(t_ref_init);
+      string active_wdo_init = MW_GetActiveB3WdoSymbol(t_ref_init);
       SymbolSelect("WIN$N", true);
-      SymbolSelect("WINZ26", true);
+      SymbolSelect(active_win_init, true);
 
       m_state_reconciled = MQLInfoInteger(MQL_TESTER) ? true : false;
       if(!MQLInfoInteger(MQL_TESTER))
         {
-         SymbolSelect("WDOX26", true);
-         SymbolSelect("WDOZ26", true);
+         SymbolSelect(active_wdo_init, true);
+         MaybeAutoRollWdoChart();
          SymbolSelect(_Symbol, true);
          m_last_m5_bar_time = iTime(_Symbol, PERIOD_M5, 0);
          datetime t_ref = SafeTime();
@@ -1290,9 +1339,10 @@ public:
       m_win_z_1 = 0.0;
 
       double wc[];
+      string active_win_sym = MW_GetActiveB3WinSymbol(b1_time);
       int copied = CopyClose("WIN$N", PERIOD_M5, b1_time, 25, wc);
-      if(copied < 25)
-         copied = CopyClose("WINZ26", PERIOD_M5, b1_time, 25, wc);
+      if(copied < 25 && active_win_sym != "")
+         copied = CopyClose(active_win_sym, PERIOD_M5, b1_time, 25, wc);
       if(copied < 25)
          return;
 
@@ -1480,6 +1530,8 @@ public:
      {
       if(m_use_flow_filter && m_flow_gate_active && !PassNativeFlowFilter(k, dir, m_flow_gate_b1))
          return;
+      if(m_use_uc_filter && m_flow_gate_active && !PassUCFilter(k, dir))
+         return;
       if(m_flow_gate_active && !PassGexStructuralFilter(k, m_flow_gate_b1))
          return;
       double p05 = Round05(entry_p);
@@ -1533,6 +1585,8 @@ public:
                                      double tp_avg, double max_sl, double be_trig, double be_lock=1.5, int max_hold=26)
      {
       if(m_use_flow_filter && m_flow_gate_active && !PassNativeFlowFilter(k, dir, m_flow_gate_b1))
+         return;
+      if(m_use_uc_filter && m_flow_gate_active && !PassUCFilter(k, dir))
          return;
       if(m_flow_gate_active && !PassGexStructuralFilter(k, m_flow_gate_b1))
          return;
@@ -1994,6 +2048,52 @@ public:
         }
      }
 
+   bool              HasOwnOpenOrPendingOnSymbol()
+     {
+      for(int i=PositionsTotal()-1; i>=0; i--)
+        {
+         if(m_pos.SelectByIndex(i) && m_pos.Symbol() == _Symbol)
+           {
+            if(m_exec_mode != WDO_EXEC_HEDGING_DIRECT_MAGIC)
+               return true;
+            long mg = m_pos.Magic();
+            if(mg >= m_base_magic && mg <= m_base_magic + 16)
+               return true;
+           }
+        }
+      for(int i=OrdersTotal()-1; i>=0; i--)
+        {
+         if(m_ord.SelectByIndex(i) && m_ord.Symbol() == _Symbol)
+           {
+            if(m_exec_mode != WDO_EXEC_HEDGING_DIRECT_MAGIC)
+               return true;
+            long mg = m_ord.Magic();
+            if(mg >= m_base_magic && mg <= m_base_magic + 16)
+               return true;
+           }
+        }
+      return false;
+     }
+
+   bool              MaybeAutoRollWdoChart()
+     {
+      if(MQLInfoInteger(MQL_TESTER))
+         return false;
+      datetime t_ref = (TimeLocal() >= D'2025.01.01') ? TimeLocal() : SafeTime();
+      string active_wdo = MW_GetActiveB3WdoSymbol(t_ref);
+      SymbolSelect(active_wdo, true);
+      if(StringFind(_Symbol, "$") >= 0 || (MW_IsIndividualWdoContract(_Symbol) && _Symbol != active_wdo))
+        {
+         if(!HasOwnOpenOrPendingOnSymbol() && SymbolInfoInteger(active_wdo, SYMBOL_EXIST) != 0)
+           {
+            PrintFormat("[MAGIC WALLS WDO] Rolagem B3: migrando grafico de %s para %s", _Symbol, active_wdo);
+            ChartSetSymbolPeriod(0, active_wdo, PERIOD_M5);
+            return true;
+           }
+        }
+      return false;
+     }
+
    void              OnTickProcess()
      {
       datetime now = SafeTime();
@@ -2021,6 +2121,9 @@ public:
          m_state_reconciled = true;
          RenderHudComment();
         }
+
+      if(!MQLInfoInteger(MQL_TESTER) && today_str != m_loaded_date && MaybeAutoRollWdoChart())
+         return;
 
       LoadDailyGexWalls(today_str);
 
@@ -2237,22 +2340,8 @@ public:
                  }
               }
 
-            if(!MQLInfoInteger(MQL_TESTER) && !m_slots[k].be_active && m_slots[k].be_trig > 0.0)
-              {
-               double fav_intrabar = (d == 1) ? (last_px - m_slots[k].avg_price) : (m_slots[k].avg_price - last_px);
-               if(fav_intrabar > m_slots[k].max_fav_pts)
-                  m_slots[k].max_fav_pts = fav_intrabar;
-               if(m_slots[k].max_fav_pts >= m_slots[k].be_trig)
-                 {
-                  double cand_sl_be = CalcWdoStage1StopPrice(k);
-                  if((d == 1 && last_px > cand_sl_be + 0.5) || (d == -1 && last_px < cand_sl_be - 0.5))
-                    {
-                     m_slots[k].curr_sl = (d == 1) ? MathMax(m_slots[k].curr_sl, cand_sl_be) : MathMin(m_slots[k].curr_sl, cand_sl_be);
-                     m_slots[k].be_active = true;
-                     SaveVirtualStateToDisk();
-                    }
-                 }
-              }
+            // Paridade 100% Live = Backtest: BE dos robôs WDO M5 roda exclusivamente no fechamento da barra M5 (OnNewM5Bar).
+            // (Bloco intrabar Live-only removido após auditoria 2026 provar perda de -R$ 510/ano e divergência Live vs BT.)
 
             if(m_exec_mode == WDO_EXEC_NETTING_VIRTUAL_SYNC)
               {
@@ -2298,6 +2387,11 @@ public:
       double new_bar_open = (CopyRates(_Symbol, PERIOD_M5, 0, 1, r0) >= 1) ? r0[0].open : rates[copied - 1].close;
 
       MqlRates b1 = rates[copied - 1];
+      if(m_use_uc_filter && b1.time != m_uc_last_bar_time)
+        {
+         m_uc_eng.OnClosedBar(_Symbol, b1, m_uc_flow, false);
+         m_uc_last_bar_time = b1.time;
+        }
       string b1_date = DateStr(b1.time);
       int b1_tmin = TimeMinutes(b1.time);
       int new_tmin = TimeMinutes(new_bar_time);
@@ -2352,6 +2446,7 @@ public:
                     {
                      m_slots[k].curr_sl = (d == 1) ? MathMax(m_slots[k].curr_sl, cand_sl) : MathMin(m_slots[k].curr_sl, cand_sl);
                      m_slots[k].be_active = true;
+                     SaveVirtualStateToDisk();
                     }
                  }
                if(m_slots[k].be_mode == 2 && !m_slots[k].be_stage2_active && m_slots[k].max_fav_pts >= MathMax(11.5, m_slots[k].be_trig + 4.5))
@@ -2382,6 +2477,7 @@ public:
                     {
                      m_slots[k].curr_sl = (d == 1) ? MathMax(m_slots[k].curr_sl, cand_sl) : MathMin(m_slots[k].curr_sl, cand_sl);
                      m_slots[k].be_active = true;
+                     SaveVirtualStateToDisk();
                     }
                  }
 
@@ -2888,6 +2984,8 @@ public:
                                      double def_wall=0.0, int be_mode=0, double wall_buf=0.0, int valid_bars=1)
      {
       if(m_use_flow_filter && m_flow_gate_active && !PassNativeFlowFilter(k, dir, m_flow_gate_b1))
+         return;
+      if(m_use_uc_filter && m_flow_gate_active && !PassUCFilter(k, dir))
          return;
       if(m_flow_gate_active && !PassGexStructuralFilter(k, m_flow_gate_b1))
          return;

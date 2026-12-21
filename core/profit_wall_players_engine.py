@@ -791,7 +791,14 @@ def _build_from_profit_min_m1_m5(
     `flag=13` (`rlp_qty`), nº de negócios (`buy_trd`, `sell_trd`) e resolução intrabar M1 nas Walls.
     """
     is_win = (asset_up == "WIN")
-    contract_name = day_rec.get("contract") or ("WINZ26" if is_win else "WDOX26")
+    contract_name = day_rec.get("contract")
+    if not contract_name:
+        try:
+            from gex.engine.mt5_prices import get_b3_expected_win_contract, get_b3_expected_wdo_contract
+            ref_d = datetime.strptime(iso_date, "%Y-%m-%d").date()
+            contract_name = get_b3_expected_win_contract(ref_d)[0] if is_win else get_b3_expected_wdo_contract(ref_d)[0]
+        except Exception:
+            contract_name = "WING27" if is_win else "WDOF27"
     m1_raw = day_rec.get("m1")
     m5_raw = day_rec.get("m5")
 

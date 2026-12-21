@@ -312,6 +312,17 @@ def get_b3_win_expiry_date(year, month):
     return expiry
 
 
+def get_b3_wdo_expiry_date(year, month):
+    """
+    Retorna a data de vencimento do contrato futuro de Dólar (WDO/DOL) na B3:
+    o 1º dia útil do mês de vencimento.
+    """
+    expiry = datetime(year, month, 1).date()
+    while not _is_b3_business_day(expiry):
+        expiry += timedelta(days=1)
+    return expiry
+
+
 def get_b3_expected_win_contract(ref_date=None):
     """
     Determina de forma determinística o contrato WIN ativo para o pregão de `ref_date`,

@@ -7,11 +7,25 @@ gera os perfis MagicWalls_8, MagicWalls_9 (sem WDO-01) e MagicWalls_10 e sincron
 (removendo perfis/arquivos antigos Jumba_* de forma segura sem tocar nos processos abertos).
 """
 import os
+import re
+import sys
 import glob
+import time
 import shutil
 import subprocess
 
 ROOT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+if ROOT_DIR not in sys.path:
+    sys.path.insert(0, ROOT_DIR)
+
+try:
+    from gex.engine.mt5_prices import get_b3_expected_win_contract, get_b3_expected_wdo_contract
+    DEFAULT_WIN_SYM = get_b3_expected_win_contract()[0] or "WING27"
+    DEFAULT_WDO_SYM = get_b3_expected_wdo_contract()[0] or "WDOF27"
+except Exception:
+    DEFAULT_WIN_SYM = "WING27"
+    DEFAULT_WDO_SYM = "WDOF27"
+
 MT5_DIR = os.path.join(ROOT_DIR, "mt5")
 EXPERTS_DIR = os.path.join(MT5_DIR, "Experts")
 SUB_EXPERTS_DIR = os.path.join(EXPERTS_DIR, "MagicWalls")
@@ -103,8 +117,8 @@ def update_and_compile_all():
         dst_mq5 = os.path.join(primary_mql5, "Experts", "MagicWalls", base)
         shutil.copy2(fp, dst_mq5)
         ex5_fp = compile_file(METAEDITOR, dst_mq5)
-        shutil.copy2(ex5_fp, os.path.join(EXPERTS_DIR, os.path.basename(ex5_fp)))
-        shutil.copy2(ex5_fp, os.path.join(SUB_EXPERTS_DIR, os.path.basename(ex5_fp)))
+        _safe_copy2(ex5_fp, os.path.join(EXPERTS_DIR, os.path.basename(ex5_fp)))
+        _safe_copy2(ex5_fp, os.path.join(SUB_EXPERTS_DIR, os.path.basename(ex5_fp)))
         compiled_eas += 1
 
     # 2. Compila todos os Indicadores MagicWalls_*.mq5
@@ -123,7 +137,7 @@ def update_and_compile_all():
 
 ROBOT_SPECS = {
     "EST_01": ("WIN", 88001, 5, "EST-01 M5", "MagicWalls_EST01_Scalper_Hibrido_NY"),
-    "EST_04": ("WIN", 88004, 5, "EST-04 M5", "MagicWalls_EST04_Pullback_Reteste_Wall"),
+    "EST_04": ("WIN", 88004, 5, "EST-04 M5 [UC]", "MagicWalls_EST04_Pullback_Reteste_Wall"),
     "EST_07": ("WIN", 88007, 5, "EST-07 M5", "MagicWalls_EST07_Breakout_Momentum_NY"),
     "EST_09": ("WIN", 88009, 5, "EST-09 M5 [MaxTr=2/d]", "MagicWalls_EST09_Breakout_Stop_Wall"),
     "EST_10": ("WIN", 88010, 5, "EST-10 M5 [MaxTr=1/d]", "MagicWalls_EST10_Breakout_Stop_Wick"),
@@ -132,10 +146,18 @@ ROBOT_SPECS = {
     "EST_15": ("WIN", 88015, 5, "EST-15 M5", "MagicWalls_EST15_Posicional_EOD_Breakout"),
     "EST_16": ("WIN", 88016, 5, "EST-16 M5", "MagicWalls_EST16_Posicional_EOD_Fade"),
     "L3_WIN": ("WIN", 88017, 1, "L3-WIN M1 [Adapt Limit]", "MagicWalls_L3_AdaptiveLimit_WIN"),
+    "C4_WIN": ("WIN", 88112, 5, "C4-WIN M5 [FlatVWAP MR]", "MagicWalls_C4_WIN_FlatVwapMR"),
+    "PAINEL_WIN": ("WIN", 88201, 5, "PAINEL-WIN M5 [ConvDiv 80/20]", "MagicWalls_Painel_ConvDiv_WIN"),
+    "T3_WIN": ("WIN", 88101, 5, "T3-WIN M5 [VolDHL Trend]", "MagicWalls_T3_WIN_VolDHL"),
+    "T1_WIN": ("WIN", 88102, 5, "T1-WIN M5 [DayHL NEG Hedge]", "MagicWalls_T1_WIN_DayHL_NEG"),
+    "C8_WIN": ("WIN", 88113, 5, "C8-WIN M5 [WallFlip NEG]", "MagicWalls_C8_WIN_WallFlipNEG"),
+    "C1_WIN": ("WIN", 88114, 5, "C1-WIN M5 [Spring VWAP]", "MagicWalls_C1_WIN_SpringVWAP"),
     "WDO_01": ("WDO", 89001, 5, "WDO-01 M5", "MagicWalls_WDO01_Scalper_Hibrido_NY"),
     "WDO_05": ("WDO", 89005, 5, "WDO-05 M5", "MagicWalls_WDO05_Cluster_NWE30_NWE50"),
-    "WDO_07": ("WDO", 89007, 5, "WDO-07 M5", "MagicWalls_WDO07_Absorcao_Mkt_NY"),
+    "WDO_07": ("WDO", 89007, 5, "WDO-07 M5 [UC]", "MagicWalls_WDO07_Absorcao_Mkt_NY"),
     "WDO_09": ("WDO", 89009, 5, "WDO-09 M5", "MagicWalls_WDO09_Stop_Limit_Wall_NY"),
+    "WDO_10": ("WDO", 89010, 5, "WDO-10 M5 [Flip UC]", "MagicWalls_WDO10_Stop_Limit_Main_Walls"),
+    "C5_WDO": ("WDO", 89111, 5, "C5-WDO M5 [NWE50 MR]", "MagicWalls_C5_WDO_Nwe50MR"),
 }
 
 
@@ -305,14 +327,18 @@ def build_profile(
     profile_name: str,
     robot_ids: list,
     use_flow_filter: bool,
-    win_sym: str = "WINZ26",
-    wdo_sym: str = "WDOF27",
+    win_sym: str = DEFAULT_WIN_SYM,
+    wdo_sym: str = DEFAULT_WDO_SYM,
     stop_global: float = 950.0,
     stop_win: float = 400.0,
     stop_wdo: float = 0.0,
     win_max_entry: str = "16:00",
     wdo_max_entry: str = "15:00",
+    uc_enabled_rids: set = None,
+    monitor_mode: int = 0,
 ):
+    if uc_enabled_rids is None:
+        uc_enabled_rids = set()
     out_dir = os.path.join(PROFILES_DIR, profile_name)
     os.makedirs(out_dir, exist_ok=True)
     for old_f in glob.glob(os.path.join(out_dir, "*")):
@@ -384,7 +410,22 @@ InpCardY=24
 InpFontSize=8
 </inputs>
 </indicator>"""
+        elif rid == "PAINEL_WIN":
+            ea_inputs = f"""InpIsWin=true
+InpPairSymbol={wdo_sym}
+InpLots=1.0
+InpMagicNumber=88201
+InpMinEntryMin=545
+InpMaxEntryMin=1005
+InpEodCloseMin=1050
+InpPairLookback=6
+InpPairMinTier=2.0
+InpVwapMinAtr=0.8"""
+        elif rid in ("C4_WIN", "C5_WDO", "T3_WIN", "T1_WIN", "C8_WIN", "C1_WIN"):
+            ea_inputs = f"""InpMagic={magic}
+InpLots=1.0"""
         elif asset == "WIN":
+            uc_line = f"\nInpUseUcFilter={'true' if rid in uc_enabled_rids else 'false'}" if rid in ("EST_04", "EST_07") else ""
             ea_inputs = f"""InpExecMode=1
 InpLotMultiplier=1.0
 InpMaxDailyLoss=1000.0
@@ -392,19 +433,19 @@ InpMagicNumber={magic}
 InpDrawLevels=true
 InpShowHud=false
 InpWdoSymbol={wdo_sym}
-InpUseFlowFilter={flow_str}
+InpUseFlowFilter={flow_str}{uc_line}
 InpMaxEntryTime={win_max_entry}"""
         else:
+            uc_line = f"\nInpUseUcFilter={'true' if rid in uc_enabled_rids else 'false'}" if rid in ("WDO_07", "WDO_10") else ""
+            extra_wdo = "\nInpBlockPutWall=true\nInpFlipAvoidPts=10.0" if rid in ("WDO_05", "WDO_07") else ""
             ea_inputs = f"""InpBaseMagic=89000
 InpLotMultiplier=1.0
 InpMaxDailyLossBRL=2000.0
 InpExecMode=0
 InpDrawGexLevels=true
 InpShowHud=true
-InpUseFlowFilter={flow_str}
-InpMaxEntryTime={wdo_max_entry}
-InpBlockPutWall=true
-InpFlipAvoidPts=10.0"""
+InpUseFlowFilter={flow_str}{uc_line}
+InpMaxEntryTime={wdo_max_entry}{extra_wdo}"""
 
         chr_text = make_chart_chr(
             chart_id=chart_id,
@@ -435,12 +476,13 @@ InpFlipAvoidPts=10.0"""
     bottom = top + cell_h
     mon_id = 148000000000000000 + m_idx
     mon_title = f"MAGIC WALLS MONITOR LIVE ({len(robot_ids)} ROBOS)"
-    mon_inputs = f"""InpWinBaseMagic=88000
+    mon_inputs = f"""InpPortfolioMode={monitor_mode}
+InpWinBaseMagic=88000
 InpWdoBaseMagic=89000
 InpBtDdReference=0
 InpHistorySource=0
 InpRefreshSeconds=2
-InpHistoryStartDate=1735689600
+InpHistoryStartDate=1797552000
 InpResetReplacedSlots=true
 InpIncludeFloatingDD=true
 InpExportCsvReport=true
@@ -500,9 +542,36 @@ def safe_remove_path(p: str):
         pass
 
 
-def sync_everything_to_terminals(term_dirs: list, profile_names: list):
-    keep_set = set(profile_names)
+def _read_chr_text(fp: str) -> str:
+    with open(fp, "rb") as f:
+        raw = f.read()
+    if raw.startswith(b"\xff\xfe") or raw.startswith(b"\xfe\xff"):
+        return raw.decode("utf-16", errors="ignore")
+    for enc in ("utf-8-sig", "utf-16", "latin-1"):
+        try:
+            return raw.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("latin-1", errors="ignore")
+
+
+def _safe_copy2(src: str, dst: str) -> None:
+    for attempt in range(4):
+        try:
+            shutil.copy2(src, dst)
+            return
+        except (PermissionError, OSError) as exc:
+            if attempt < 3:
+                time.sleep(0.25)
+            else:
+                print(f"  [AVISO] Nao foi possivel copiar {os.path.basename(src)} -> {dst}: {exc}")
+
+
+def sync_everything_to_terminals(term_dirs: list, profile_names: list, terminal_profile_map: dict = None):
     for tdir in term_dirs:
+        tid = os.path.basename(tdir)
+        active_profiles = terminal_profile_map.get(tid, profile_names) if terminal_profile_map else profile_names
+        keep_set = set(active_profiles)
         mql5_dir = os.path.join(tdir, "MQL5")
         if not os.path.isdir(mql5_dir):
             continue
@@ -513,7 +582,7 @@ def sync_everything_to_terminals(term_dirs: list, profile_names: list):
         for old_inc in glob.glob(os.path.join(inc_dst, "Jumba_*.mqh")):
             safe_remove_path(old_inc)
         for mqh in glob.glob(os.path.join(INCLUDE_DIR, "MagicWalls_*.mqh")):
-            shutil.copy2(mqh, os.path.join(inc_dst, os.path.basename(mqh)))
+            _safe_copy2(mqh, os.path.join(inc_dst, os.path.basename(mqh)))
 
         # 2. Experts (instala Experts/MagicWalls/ + Experts/ e limpa Jumba_* antigos)
         exp_dst = os.path.join(mql5_dir, "Experts")
@@ -521,8 +590,8 @@ def sync_everything_to_terminals(term_dirs: list, profile_names: list):
         os.makedirs(sub_dst, exist_ok=True)
         for f in glob.glob(os.path.join(SUB_EXPERTS_DIR, "MagicWalls_*.*")):
             if f.endswith((".mq5", ".ex5")):
-                shutil.copy2(f, os.path.join(exp_dst, os.path.basename(f)))
-                shutil.copy2(f, os.path.join(sub_dst, os.path.basename(f)))
+                _safe_copy2(f, os.path.join(exp_dst, os.path.basename(f)))
+                _safe_copy2(f, os.path.join(sub_dst, os.path.basename(f)))
         safe_remove_path(os.path.join(exp_dst, "Jumba_GEX_NWE"))
         for old_e in glob.glob(os.path.join(exp_dst, "Jumba_*.*")):
             safe_remove_path(old_e)
@@ -532,10 +601,10 @@ def sync_everything_to_terminals(term_dirs: list, profile_names: list):
         os.makedirs(ind_dst, exist_ok=True)
         for f in glob.glob(os.path.join(IND_SUB_DIR, "MagicWalls_*.*")):
             if f.endswith((".mq5", ".ex5")):
-                shutil.copy2(f, os.path.join(ind_dst, os.path.basename(f)))
+                _safe_copy2(f, os.path.join(ind_dst, os.path.basename(f)))
         safe_remove_path(os.path.join(mql5_dir, "Indicators", "Jumba_GEX_NWE"))
 
-        # 4. Profiles (instala apenas MagicWalls_8 e MagicWalls_10; remove Jumba_* e MagicWalls_* antigos)
+        # 4. Profiles (instala apenas MagicWalls_8..11; preserva graficos manuais extras sem EA e remove antigos)
         for prof_sub in [
             os.path.join(mql5_dir, "Profiles", "Charts"),
             os.path.join(tdir, "profiles", "Charts"),
@@ -545,12 +614,47 @@ def sync_everything_to_terminals(term_dirs: list, profile_names: list):
                 full_p = os.path.join(prof_sub, existing)
                 if os.path.isdir(full_p) and (existing.startswith("Jumba_") or (existing.startswith("MagicWalls_") and existing not in keep_set)):
                     safe_remove_path(full_p)
-            for pname in profile_names:
+            for pname in active_profiles:
                 src_p = os.path.join(PROFILES_DIR, pname)
                 dst_p = os.path.join(prof_sub, pname)
-                if os.path.exists(dst_p):
+                manual_chrs = []
+                if os.path.isdir(dst_p):
+                    for chr_fp in sorted(glob.glob(os.path.join(dst_p, "*.chr"))):
+                        txt = _read_chr_text(chr_fp)
+                        if "<expert>" not in txt.lower():
+                            manual_chrs.append(txt)
                     safe_remove_path(dst_p)
                 shutil.copytree(src_p, dst_p)
+                if manual_chrs:
+                    base_chrs = sorted(glob.glob(os.path.join(dst_p, "*.chr")))
+                    next_idx = len(base_chrs) + 1
+                    extra_names = []
+                    for m_txt in manual_chrs:
+                        m_txt = re.sub(
+                            r"^(symbol=)WIN[A-Z]\d{2}(\s*)$",
+                            rf"\g<1>{DEFAULT_WIN_SYM}\2",
+                            m_txt,
+                            flags=re.MULTILINE,
+                        )
+                        m_txt = re.sub(
+                            r"^(symbol=)WDO[A-Z]\d{2}(\s*)$",
+                            rf"\g<1>{DEFAULT_WDO_SYM}\2",
+                            m_txt,
+                            flags=re.MULTILINE,
+                        )
+                        m_txt = m_txt.replace("\r\n", "\n").replace("\n", "\r\n")
+                        new_fn = f"chart{next_idx:02d}.chr"
+                        next_idx += 1
+                        with open(os.path.join(dst_p, new_fn), "wb") as mf:
+                            mf.write(b"\xff\xfe" + m_txt.encode("utf-16-le"))
+                        extra_names.append(new_fn)
+                    wnd_fp = os.path.join(dst_p, "order.wnd")
+                    wnd_txt = _read_chr_text(wnd_fp) if os.path.isfile(wnd_fp) else ""
+                    wnd_lines = [ln.strip() for ln in wnd_txt.splitlines() if ln.strip()]
+                    wnd_lines.extend(extra_names)
+                    new_wnd = "\r\n".join(wnd_lines) + "\r\n"
+                    with open(wnd_fp, "wb") as wf:
+                        wf.write(b"\xff\xfe" + new_wnd.encode("utf-16-le"))
 
         orig_file = os.path.join(tdir, "origin.txt")
         orig_txt = ""
@@ -563,21 +667,27 @@ if __name__ == "__main__":
     migrate_common_files()
     term_dirs = update_and_compile_all()
 
-    SIDS_8 = ["EST_04", "EST_07", "EST_13", "EST_14", "EST_15", "WDO_01", "WDO_05", "WDO_07"]
-    SIDS_9 = ["EST_04", "EST_07", "EST_09", "EST_10", "EST_13", "EST_14", "EST_15", "WDO_05", "WDO_07"]
-    SIDS_10 = ["EST_04", "EST_07", "EST_09", "EST_10", "EST_13", "EST_14", "EST_15", "L3_WIN", "WDO_05", "WDO_07"]
-    SIDS_11 = ["EST_04", "EST_07", "EST_09", "EST_10", "EST_13", "EST_14", "EST_15", "L3_WIN", "WDO_01", "WDO_05", "WDO_07"]
+    SIDS_10_REAL = [
+        "EST_04", "EST_07", "EST_09", "EST_10", "L3_WIN", "C4_WIN",
+        "WDO_05", "WDO_07", "WDO_10", "C5_WDO",
+    ]
+    UC_REAL = {"EST_04", "WDO_07", "WDO_10"}  # 100% Sem-Fluxo 80/20 (EST-07 Base sem imp3!)
+
+    SIDS_15_DEMO = [
+        "EST_04", "EST_07", "EST_09", "EST_10", "L3_WIN", "C4_WIN",
+        "PAINEL_WIN", "T3_WIN", "T1_WIN", "C8_WIN", "C1_WIN",
+        "WDO_05", "WDO_07", "WDO_10", "C5_WDO",
+    ]
+    UC_DEMO = {"EST_04", "EST_07", "WDO_07", "WDO_10"}  # Full Master (EST-07 com imp3 80/20!)
 
     profiles_to_build = [
-        ("MagicWalls_8",  SIDS_8,  False, 850.0, 400.0, 550.0),
-        ("MagicWalls_9",  SIDS_9,  False, 950.0, 400.0, 0.0),
-        ("MagicWalls_10", SIDS_10, False, 950.0, 400.0, 0.0),
-        ("MagicWalls_11", SIDS_11, False, 950.0, 400.0, 0.0),
+        ("MagicWalls_10_Real", SIDS_10_REAL, False, 950.0, 400.0, 0.0, UC_REAL, 0),
+        ("MagicWalls_15_Demo", SIDS_15_DEMO, False, 950.0, 400.0, 0.0, UC_DEMO, 1),
     ]
 
     built_names = []
-    for pname, rids, use_flow, sg, sw, sd in profiles_to_build:
-        build_profile(pname, rids, use_flow, stop_global=sg, stop_win=sw, stop_wdo=sd)
+    for pname, rids, use_flow, sg, sw, sd, uc_set, mon_mode in profiles_to_build:
+        build_profile(pname, rids, use_flow, stop_global=sg, stop_win=sw, stop_wdo=sd, uc_enabled_rids=uc_set, monitor_mode=mon_mode)
         built_names.append(pname)
 
     # Limpar perfis antigos do repositorio mt5/Profiles/Charts
@@ -587,5 +697,11 @@ if __name__ == "__main__":
         if os.path.isdir(full_p) and (existing.startswith("Jumba_") or (existing.startswith("MagicWalls_") and existing not in keep_set)):
             safe_remove_path(full_p)
 
-    sync_everything_to_terminals(term_dirs, built_names)
-    print("\n[SUCESSO TOTAL] Suite 100% Magic Walls compilada e instalada nos terminais MT5!")
+    # Conta REAL 2004051 recebe APENAS MagicWalls_10_Real (10 Sem-Fluxo);
+    # Conta DEMO 62033102 recebe APENAS MagicWalls_15_Demo (15 Master)!
+    terminal_profile_map = {
+        "FB9A56D617EDDDFE29EE54EBEFFE96C1": ["MagicWalls_10_Real"],
+        "84C7E99445FB5608A3EF549AD3602AC1": ["MagicWalls_15_Demo"],
+    }
+    sync_everything_to_terminals(term_dirs, built_names, terminal_profile_map=terminal_profile_map)
+    print("\n[SUCESSO TOTAL] REAL (2004051)=MagicWalls_10_Real | DEMO (62033102)=MagicWalls_15_Demo!")

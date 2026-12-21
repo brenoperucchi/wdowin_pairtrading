@@ -15,6 +15,7 @@ input ENUM_MW_WDO_EXEC_MODE InpExecMode         = WDO_EXEC_HEDGING_DIRECT_MAGIC;
 input bool                     InpDrawGexLevels    = true;                         // Desenhar MagicWalls
 input bool                     InpShowHud          = true;                         // Mostrar Painel HUD
 input bool                     InpUseFlowFilter    = false;                        // Filtro de Fluxo Institucional Nativo (CopyTicks)
+input bool                     InpUseUcFilter      = false;                        // Filtro ULTRA_CLEAN (WDO-10: rumo ao GammaFlip)
 input string                   InpMaxEntryTime     = "15:00";                      // Horario Limite Novas Entradas (HH:MM, vazio=off)
 
 CMagicWallsWdoGexNweEngine ExtEngine;
@@ -25,6 +26,7 @@ int OnInit()
                   InpDrawGexLevels, InpShowHud, InpExecMode,
                   false, false, false, false, false, false, false, false, false, true, false, false, false, false, false, false);
    ExtEngine.SetUseFlowFilter(InpUseFlowFilter);
+   ExtEngine.SetUseUCFilter(InpUseUcFilter);
    ExtEngine.SetMaxEntryTime(InpMaxEntryTime);
    return(INIT_SUCCEEDED);
   }

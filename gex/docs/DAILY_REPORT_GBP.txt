@@ -1,37 +1,35 @@
 =================================================================
   RELATORIO DIARIO DE TENDENCIA E MAGIC WALLS WALLS - GBP/USD (CBOE)
-  Vencimento de Referencia: 2026-12-18 (Multi-Exp: 2 vencs, Top OI: 2026-12-18) | Data Ref: 27/11/2026
+  Vencimento de Referencia: 2026-12-18 (Multi-Exp YF: 3 vencs, Top OI: 2027-03-19) | Data Ref: 18/12/2026
 =================================================================
 
 [+] STATUS DO MERCADO (REGIME GEX):
-    GBPUSD Spot Atual: 1.31283  (FXB: $125.89)
-    Gamma Flip Point:  1.28321
+    GBPUSD Spot Atual: 1.27834  (FXB: $123.00)
+    Gamma Flip Point:  1.27419
     Regime de Gamma:   POSITIVE GAMMA (Zona de Baixa Volatilidade / Hedge Comprado)
     Vies do Dia:       ALTA / LATERALIZACAO
     Dinamica de MM:    Os Market Makers estao comprados em Gamma. Eles amortecem os movimentos de preco comprando nas quedas e vendendo nas altas.
 
 [+] NIVEIS CRITICOS DA CURVA GAMMA:
-    [-] MIN GAMMA (Piso de Queda Livre)   : GBPUSD 1.23325
-    [o] GAMMA FLIP (Divisor/Pivot do Dia)  : GBPUSD 1.28321
-    [+] MAX GAMMA (Teto Gravitacional)    : GBPUSD 1.32673
+    [-] MIN GAMMA (Piso de Queda Livre)   : GBPUSD 1.24700
+    [o] GAMMA FLIP (Divisor/Pivot do Dia)  : GBPUSD 1.27419
+    [+] MAX GAMMA (Teto Gravitacional)    : GBPUSD 1.32099
 
 [+] MAGIC WALLS WALLS DETECTADAS (Strikes Proximos):
 -----------------------------------------------------------------
   TIPO       | STRIKE FXB   | EQUIVALENTE GBPUSD | GEX NET ($ Milhoes)    | LARGURA
 -----------------------------------------------------------------
-  Wall       | $132.0        | 1.3743             | $              0.00M | Width 1
-  Wall       | $131.0        | 1.3639             | $             -0.00M | Width 1
-  Wall       | $130.0        | 1.3535             | $              0.00M | Width 1
-  Wall       | $129.0        | 1.3430             | $              0.01M | Width 1
-  Wall       | $128.0        | 1.3326             | $              0.00M | Width 1
-  Wall       | $127.0        | 1.3222             | $              0.32M | Width 3
-  Wall       | $126.0        | 1.3118             | $             -0.05M | Width 1
-  Wall       | $125.0        | 1.3014             | $              0.03M | Width 1
-  Wall       | $124.0        | 1.2910             | $              0.07M | Width 2
-  Wall       | $123.0        | 1.2806             | $              0.02M | Width 1
-  Wall       | $122.0        | 1.2702             | $             -0.01M | Width 1
-  Wall       | $121.0        | 1.2597             | $             -0.01M | Width 1
-  Wall       | $120.0        | 1.2493             | $             -0.14M | Width 2
+  Wall       | $129.0        | 1.3418             | $              0.00M | Width 1
+  Wall       | $128.0        | 1.3314             | $              0.00M | Width 1
+  Wall       | $127.0        | 1.3210             | $              0.00M | Width 1
+  Wall       | $126.0        | 1.3106             | $              0.00M | Width 1
+  Wall       | $125.0        | 1.3002             | $             -0.05M | Width 2
+  Wall       | $124.0        | 1.2898             | $              0.03M | Width 2
+  Wall       | $123.0        | 1.2794             | $              0.20M | Width 3
+  Wall       | $122.0        | 1.2690             | $             -0.01M | Width 1
+  Wall       | $121.0        | 1.2586             | $             -0.01M | Width 1
+  Wall       | $120.0        | 1.2482             | $             -0.01M | Width 1
+  Wall       | $119.0        | 1.2378             | $             -0.00M | Width 1
 -----------------------------------------------------------------
 Nota: As Magic Walls Walls acima mapeiam o Open Interest consolidado da CBOE no ETF FXB.
 Zonas com largura 3 (***) sao os maiores imas gravitacionais e fortes suportes/resistencias.

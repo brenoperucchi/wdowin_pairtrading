@@ -16,11 +16,12 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 import sqlite3
 import struct
 import threading
 import time
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Dict, List, Optional, Tuple
 
 import numpy as np
@@ -102,6 +103,8 @@ _MIN_FILE_CACHE: Dict[str, Tuple[float, dict]] = {}
 _SERIES_CACHE: Dict[str, Tuple[float, np.ndarray, np.ndarray, dict]] = {}
 _FLOW_DAY_CACHE: Dict[str, dict] = {}
 _FLOW_DISK_CACHE_PATH = os.path.join("data", "profit_broker_flow_cache.json")
+_ROLLOVER_CARRY_CACHE: Dict[str, float] = {}
+_ROLLOVER_CARRY_DISK_PATH = os.path.join("data", "rollover_carry_cache.json")
 
 
 def _load_disk_flow_cache() -> None:
@@ -351,7 +354,7 @@ def fetch_profit_m5_series(symbol: str, count: int = 3500) -> Tuple[Optional[np.
         csv_prefix = "WIN"
     elif "WDO" in sym_upper or "DOL" in sym_upper:
         key = "WDOFUT"
-        prefixes = ("WDOFUT", "WDOG", "WDOH", "WDOJ", "WDOK", "WDOM", "WDON", "WDOQ", "WDOU", "WDOV", "WDOX", "WDOZ")
+        prefixes = ("WDOFUT", "WDOF", "WDOG", "WDOH", "WDOJ", "WDOK", "WDOM", "WDON", "WDOQ", "WDOU", "WDOV", "WDOX", "WDOZ")
         csv_prefix = "WDO"
     else:
         key = "DIFUT"
@@ -387,55 +390,119 @@ def fetch_profit_m5_series(symbol: str, count: int = 3500) -> Tuple[Optional[np.
 
     # 2b. Complementar com barras M5 ao vivo do MetaTrader 5 para o pregão atual (ou barras posteriores ao último .min do Profit)
     try:
-        from core.mt5_client import connect_mt5, mt5_lock
+        from core.mt5_client import connect_mt5, mt5_lock, is_continuous_pointing_to_expired
         import MetaTrader5 as mt5
+
+        expected_win, expected_wdo = "WING27", "WDOF27"
+        win_contract_fn = None
+        wdo_contract_fn = None
+        try:
+            from gex.engine.mt5_prices import get_b3_expected_win_contract, get_b3_expected_wdo_contract
+            win_contract_fn = get_b3_expected_win_contract
+            wdo_contract_fn = get_b3_expected_wdo_contract
+            expected_win = win_contract_fn()[0] or expected_win
+            expected_wdo = wdo_contract_fn()[0] or expected_wdo
+        except Exception:
+            pass
+
         with mt5_lock:
             if connect_mt5():
-                mt5_cands = (
-                    ["WINZ26", "WIN$N"] if key == "WINFUT"
-                    else (["WDOZ26", "WDO$N", "WDOX26"] if key == "WDOFUT" else ["DI1F29", "DI1$N", "DI1F28"])
-                )
-                rates = None
-                for m_sym in mt5_cands:
-                    mt5.symbol_select(m_sym, True)
-                    r_try = mt5.copy_rates_from_pos(m_sym, mt5.TIMEFRAME_M5, 0, 300)
-                    if r_try is not None and len(r_try) > 0:
-                        rates = r_try
-                        break
-                if rates is not None and len(rates) > 0:
-                    profit_days_set = set(best_per_day.keys())
-                    live_day_idx = (int(rates[-1]["time"]) + 10800) // 86400
-                    for r in rates:
-                        ts_r = (int(r["time"]) // 300) * 300
-                        d_idx = (ts_r + 10800) // 86400
-                        ro = float(r["open"])
-                        rh = float(r["high"])
-                        rl = float(r["low"])
-                        rc = float(r["close"])
-                        # No pregão ao vivo (d_idx == live_day_idx), o .min em disco pode conter snapshot parcial
-                        # antes do flush do Profit; priorizar OHLC fechado em tempo real do MT5 mantendo agressão do Profit
-                        if d_idx == live_day_idx and ts_r in merged:
-                            merged[ts_r]["open"] = ro
-                            merged[ts_r]["high"] = rh
-                            merged[ts_r]["low"] = rl
-                            merged[ts_r]["close"] = rc
-                        elif d_idx not in profit_days_set or ts_r not in merged:
-                            rv = int(r["real_volume"]) if int(r["real_volume"]) > 0 else int(r["tick_volume"]) * 25
-                            rng = max(rh - rl, 1e-6)
-                            b_frac = max(0.20, min(0.80, 0.5 + 0.45 * ((rc - ro) / rng)))
-                            bq = int(round(rv * b_frac))
-                            sq = max(0, rv - bq)
-                            merged[ts_r] = {
-                                "close": rc,
-                                "open": ro,
-                                "high": rh,
-                                "low": rl,
-                                "buy_qty": bq,
-                                "sell_qty": sq,
-                                "qty_vol": rv,
-                                "from_profit_m5": False,
-                                "from_profit": True,
-                            }
+                profit_days_set = set(best_per_day.keys())
+                today_local = datetime.now().date()
+
+                def _make_bar_dict(ro: float, rh: float, rl: float, rc: float, r_row, is_cont: bool) -> dict:
+                    rv = int(r_row["real_volume"]) if int(r_row["real_volume"]) > 0 else int(r_row["tick_volume"]) * 25
+                    rng = max(rh - rl, 1e-6)
+                    b_frac = max(0.20, min(0.80, 0.5 + 0.45 * ((rc - ro) / rng)))
+                    bq = int(round(rv * b_frac))
+                    sq = max(0, rv - bq)
+                    return {
+                        "close": rc,
+                        "open": ro,
+                        "high": rh,
+                        "low": rl,
+                        "buy_qty": bq,
+                        "sell_qty": sq,
+                        "qty_vol": rv,
+                        "from_profit_m5": False,
+                        "from_profit": True,
+                        "from_mt5_cont": is_cont,
+                    }
+
+                if key in ("WINFUT", "WDOFUT"):
+                    # Etapa 2b-A: Preenchimento histórico nominal sem ajuste até D-1 via série contínua ($N)
+                    cont_sym = "WIN$N" if key == "WINFUT" else "WDO$N"
+                    r_cont = None
+                    if not is_continuous_pointing_to_expired(cont_sym, ref_date=today_local):
+                        mt5.symbol_select(cont_sym, True)
+                        r_cont = mt5.copy_rates_from_pos(cont_sym, mt5.TIMEFRAME_M5, 0, 3500)
+                    if r_cont is not None and len(r_cont) > 0:
+                        for r in r_cont:
+                            ts_r = (int(r["time"]) // 300) * 300
+                            bar_date = datetime.fromtimestamp(ts_r, tz=timezone.utc).date()
+                            if bar_date >= today_local:
+                                continue
+                            d_idx = (ts_r + 10800) // 86400
+                            if d_idx not in profit_days_set or ts_r not in merged:
+                                merged[ts_r] = _make_bar_dict(
+                                    float(r["open"]), float(r["high"]), float(r["low"]), float(r["close"]), r, True
+                                )
+
+                    # Etapa 2b-B: Contrato individual vigente nas datas em que ele é o ativo oficial
+                    act_sym = expected_win if key == "WINFUT" else expected_wdo
+                    contract_fn = win_contract_fn if key == "WINFUT" else wdo_contract_fn
+                    if act_sym:
+                        mt5.symbol_select(act_sym, True)
+                        r_act = mt5.copy_rates_from_pos(act_sym, mt5.TIMEFRAME_M5, 0, 3500)
+                        if r_act is not None and len(r_act) > 0:
+                            expected_by_date: Dict[date, str] = {}
+                            for r in r_act:
+                                ts_r = (int(r["time"]) // 300) * 300
+                                bar_date = datetime.fromtimestamp(ts_r, tz=timezone.utc).date()
+                                exp_for_day = expected_by_date.get(bar_date)
+                                if exp_for_day is None:
+                                    exp_for_day = contract_fn(bar_date)[0] if contract_fn is not None else act_sym
+                                    expected_by_date[bar_date] = exp_for_day
+                                if exp_for_day and exp_for_day != act_sym:
+                                    continue
+
+                                d_idx = (ts_r + 10800) // 86400
+                                ro = float(r["open"])
+                                rh = float(r["high"])
+                                rl = float(r["low"])
+                                rc = float(r["close"])
+                                if bar_date == today_local and ts_r in merged:
+                                    merged[ts_r]["open"] = ro
+                                    merged[ts_r]["high"] = rh
+                                    merged[ts_r]["low"] = rl
+                                    merged[ts_r]["close"] = rc
+                                    merged[ts_r]["from_mt5_cont"] = False
+                                elif d_idx not in profit_days_set or ts_r not in merged or merged[ts_r].get("from_mt5_cont"):
+                                    merged[ts_r] = _make_bar_dict(ro, rh, rl, rc, r, False)
+                else:
+                    rates = None
+                    for m_sym in ["DI1F29", "DI1$N", "DI1F28"]:
+                        mt5.symbol_select(m_sym, True)
+                        r_try = mt5.copy_rates_from_pos(m_sym, mt5.TIMEFRAME_M5, 0, 3500)
+                        if r_try is not None and len(r_try) > 0:
+                            rates = r_try
+                            break
+                    if rates is not None and len(rates) > 0:
+                        for r in rates:
+                            ts_r = (int(r["time"]) // 300) * 300
+                            bar_date = datetime.fromtimestamp(ts_r, tz=timezone.utc).date()
+                            d_idx = (ts_r + 10800) // 86400
+                            ro = float(r["open"])
+                            rh = float(r["high"])
+                            rl = float(r["low"])
+                            rc = float(r["close"])
+                            if bar_date == today_local and ts_r in merged:
+                                merged[ts_r]["open"] = ro
+                                merged[ts_r]["high"] = rh
+                                merged[ts_r]["low"] = rl
+                                merged[ts_r]["close"] = rc
+                            elif d_idx not in profit_days_set or ts_r not in merged:
+                                merged[ts_r] = _make_bar_dict(ro, rh, rl, rc, r, False)
     except Exception:
         pass
 
@@ -526,6 +593,198 @@ def align_profit_series_with_ffill(
         out_t.append(ti)
 
     return np.array(out_a, dtype=np.float64), np.array(out_b, dtype=np.float64), np.array(out_t, dtype=np.int64)
+
+
+def _load_rollover_carry_disk_cache() -> Dict[str, float]:
+    out: Dict[str, float] = {}
+    if os.path.exists(_ROLLOVER_CARRY_DISK_PATH):
+        try:
+            with open(_ROLLOVER_CARRY_DISK_PATH, "r", encoding="utf-8") as f:
+                raw = json.load(f)
+            if isinstance(raw, dict):
+                for k, v in raw.items():
+                    if isinstance(v, dict) and "gap" in v:
+                        out[str(k)] = float(v["gap"])
+                    elif isinstance(v, (int, float)):
+                        out[str(k)] = float(v)
+        except Exception:
+            pass
+    return out
+
+
+def _save_rollover_carry_disk_cache(pair_key: str, gap: float) -> None:
+    try:
+        os.makedirs(os.path.dirname(_ROLLOVER_CARRY_DISK_PATH), exist_ok=True)
+        existing: dict = {}
+        if os.path.exists(_ROLLOVER_CARRY_DISK_PATH):
+            with open(_ROLLOVER_CARRY_DISK_PATH, "r", encoding="utf-8") as f:
+                loaded = json.load(f)
+                if isinstance(loaded, dict):
+                    existing = loaded
+        existing[pair_key] = {"gap": float(gap), "saved_at": datetime.now().isoformat(timespec="seconds")}
+        with open(_ROLLOVER_CARRY_DISK_PATH, "w", encoding="utf-8") as f:
+            json.dump(existing, f, indent=2)
+    except Exception:
+        pass
+
+
+def _resolve_rollover_carry_gap(old_sym: str, new_sym: str, roll_ts: int) -> Optional[float]:
+    pair_key = f"{old_sym}->{new_sym}"
+    if pair_key in _ROLLOVER_CARRY_CACHE:
+        return _ROLLOVER_CARRY_CACHE[pair_key]
+
+    disk_cache = _load_rollover_carry_disk_cache()
+    if pair_key in disk_cache:
+        _ROLLOVER_CARRY_CACHE[pair_key] = disk_cache[pair_key]
+        return disk_cache[pair_key]
+
+    # 1. Tenta medir diferencial puro (new_sym - old_sym) nas barras M5 sobrepostas do MT5 antes da rolagem
+    try:
+        from core.mt5_client import connect_mt5, mt5_lock, is_continuous_pointing_to_expired
+        import MetaTrader5 as mt5
+
+        with mt5_lock:
+            if connect_mt5():
+                mt5.symbol_select(old_sym, True)
+                mt5.symbol_select(new_sym, True)
+                r_old = mt5.copy_rates_from_pos(old_sym, mt5.TIMEFRAME_M5, 0, 200)
+                r_new = mt5.copy_rates_from_pos(new_sym, mt5.TIMEFRAME_M5, 0, 200)
+                if r_old is not None and len(r_old) > 0 and r_new is not None and len(r_new) > 0:
+                    m_old = {
+                        (int(b["time"]) // 300) * 300: float(b["close"])
+                        for b in r_old
+                        if int(b["time"]) < roll_ts and float(b["close"]) > 0.0
+                    }
+                    m_new = {
+                        (int(b["time"]) // 300) * 300: float(b["close"])
+                        for b in r_new
+                        if int(b["time"]) < roll_ts and float(b["close"]) > 0.0
+                    }
+                    common = sorted(set(m_old.keys()) & set(m_new.keys()))
+                    if len(common) >= 3:
+                        diffs = [m_new[t] - m_old[t] for t in common[-20:]]
+                        gap = float(np.median(diffs))
+                        _ROLLOVER_CARRY_CACHE[pair_key] = gap
+                        _save_rollover_carry_disk_cache(pair_key, gap)
+                        return gap
+    except Exception:
+        pass
+
+    # 2. Fallback pelos arquivos .min individuais do Profit anteriores a roll_ts
+    try:
+        def _collect_min_closes(sym_prefix: str) -> Dict[int, float]:
+            m_map: Dict[int, float] = {}
+            for fp, is_m1 in _find_profit_min_files((sym_prefix,)):
+                parsed = read_profit_min_file(fp, resample_to_m5=is_m1)
+                if not parsed:
+                    continue
+                for ts_v, cl_v in zip(parsed["times"], parsed["close"]):
+                    t_int = int(ts_v)
+                    if t_int < roll_ts and float(cl_v) > 0.0:
+                        if not is_m1 or t_int not in m_map:
+                            m_map[t_int] = float(cl_v)
+            return m_map
+
+        m_old = _collect_min_closes(old_sym)
+        m_new = _collect_min_closes(new_sym)
+        common = sorted(set(m_old.keys()) & set(m_new.keys()))
+        if len(common) >= 3:
+            diffs = [m_new[t] - m_old[t] for t in common[-20:]]
+            gap = float(np.median(diffs))
+            _ROLLOVER_CARRY_CACHE[pair_key] = gap
+            _save_rollover_carry_disk_cache(pair_key, gap)
+            return gap
+    except Exception:
+        pass
+
+    return None
+
+
+def get_b3_rollover_carry_events(asset_key: str, min_date_iso: str = "2026-12-16") -> List[Tuple[int, float]]:
+    """
+    Identifica eventos de rolagem B3 entre `min_date_iso` e hoje, retornando lista ordenada
+    de `(roll_ts, carry_gap)` onde `carry_gap = median(close_novo - close_antigo)` em D-1.
+    """
+    key_up = (asset_key or "").upper()
+    if key_up in ("WIN", "WINFUT"):
+        norm_key = "WINFUT"
+    elif key_up in ("WDO", "WDOFUT", "DOL", "DOLFUT"):
+        norm_key = "WDOFUT"
+    else:
+        return []
+
+    try:
+        from gex.engine.mt5_prices import (
+            get_b3_expected_win_contract,
+            get_b3_expected_wdo_contract,
+            _is_b3_business_day,
+        )
+    except Exception:
+        return []
+
+    try:
+        min_d = datetime.strptime(min_date_iso, "%Y-%m-%d").date()
+    except ValueError:
+        return []
+
+    today_d = datetime.now().date()
+    if today_d < min_d:
+        return []
+
+    def _contract_for(d_val: date) -> str:
+        if norm_key == "WINFUT":
+            return get_b3_expected_win_contract(d_val)[0]
+        return get_b3_expected_wdo_contract(d_val)[0]
+
+    events: List[Tuple[int, float]] = []
+    cur_d = min_d
+    while cur_d <= today_d:
+        if _is_b3_business_day(cur_d):
+            prev_d = cur_d - timedelta(days=1)
+            while not _is_b3_business_day(prev_d):
+                prev_d -= timedelta(days=1)
+            old_sym = _contract_for(prev_d)
+            new_sym = _contract_for(cur_d)
+            if old_sym and new_sym and old_sym != new_sym:
+                roll_ts = int((datetime(cur_d.year, cur_d.month, cur_d.day, 0, 0, 0) - datetime(1970, 1, 1)).total_seconds())
+                gap = _resolve_rollover_carry_gap(old_sym, new_sym, roll_ts)
+                if gap is not None and abs(gap) > 0.0:
+                    events.append((roll_ts, float(gap)))
+        cur_d += timedelta(days=1)
+    return events
+
+
+def build_rollover_adjusted_closes(
+    closes: np.ndarray,
+    times: np.ndarray,
+    asset_key: str,
+    anchor_to_latest: bool = False,
+    events: Optional[List[Tuple[int, float]]] = None,
+) -> np.ndarray:
+    """
+    Remove o salto artificial de carry de rolagem para cálculos estatísticos (Kalman, OLS, Johansen, NWE):
+      - anchor_to_latest=False: preserva a trajetória histórica (< roll_ts) e subtrai `gap` em `times >= roll_ts`.
+      - anchor_to_latest=True: quando `times[-1] >= roll_ts`, soma `gap` em `times < roll_ts` para trazer
+        o histórico de warm-up à escala nominal do contrato vigente atual.
+    """
+    adj = np.array(closes, dtype=np.float64, copy=True)
+    if len(adj) == 0:
+        return adj
+    t_arr = np.asarray(times, dtype=np.int64)
+    ev_list = events if events is not None else get_b3_rollover_carry_events(asset_key)
+    if not ev_list:
+        return adj
+
+    if not anchor_to_latest:
+        for roll_ts, gap in ev_list:
+            adj[t_arr >= int(roll_ts)] -= float(gap)
+    else:
+        last_ts = int(t_arr[-1])
+        for roll_ts, gap in ev_list:
+            r_ts = int(roll_ts)
+            if last_ts >= r_ts:
+                adj[t_arr < r_ts] += float(gap)
+    return adj
 
 
 # ─── Leitura Binária de .trd (Times & Trades do Profit) para Fluxo B3 ────────
@@ -1095,20 +1354,3 @@ def format_iaf_for_frontend(bundle: dict) -> List[dict]:
         })
     return history
 
-
-# ── Ajuste de rolagem (B3) ────────────────────────────────────────────────────────────────────────────────────
-# O server.py do upstream (commit 81a4d8b) importa estas duas funções, mas o core/profit_statarb_engine.py com elas
-# não foi enviado ao repositório. Sem elas o server.py do ks4 não subia (ImportError em 18/12/2026). Estas versões
-# são neutras e repetem o comportamento de antes do merge: nenhum evento de rolagem e preços sem ajuste.
-# Quando o Miqueias enviar as versões dele, elas substituem estas.
-
-def get_b3_rollover_carry_events(symbol: str):
-    """Eventos de rolagem [(timestamp_da_rolagem, gap_de_preço), ...] do ativo contínuo. Versão neutra: nenhum."""
-    return []
-
-
-def build_rollover_adjusted_closes(closes, times, symbol: str, anchor_to_latest: bool = False, events=None):
-    """Fechamentos ajustados pelos gaps de rolagem. Versão neutra: devolve os fechamentos sem ajuste (cópia float)."""
-    if closes is None:
-        return closes
-    return np.asarray(closes, dtype=float).copy()

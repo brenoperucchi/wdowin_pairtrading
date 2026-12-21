@@ -1,40 +1,40 @@
 =================================================================
   RELATORIO DIARIO DE TENDENCIA E MAGIC WALLS WALLS - DOLAR FUTURO (DOL / WDO)
-  Vencimento de Referencia: 2027-01-01 | Data Ref: 17/12/2026
+  Vencimento de Referencia: 2027-01-01 | Data Ref: 18/12/2026
 =================================================================
 
 [+] STATUS DO MERCADO (REGIME GEX):
-    Dólar Futuro Atual: 5789.50 (WDOF27)
-    Gamma Flip Point:   5374.19
+    Dólar Futuro Atual: 5688.00 (WDOF27)
+    Gamma Flip Point:   5376.95
     Regime de Gamma:    POSITIVE GAMMA (Zona de Baixa Volatilidade / Hedge Comprado)
     Vies do Dia:        ALTA / LATERALIZACAO
     Dinamica de MM:     Os Market Makers estao comprados em Gamma. Eles amortecem os movimentos de preco comprando nas quedas e vendendo nas altas.
 
 [+] NIVEIS CRITICOS DA CURVA GAMMA:
-    [-] MIN GAMMA (Piso de Aceleracao)    : DOL 5152.59
-    [o] GAMMA FLIP (Divisor/Pivot do Dia)  : DOL 5374.19
-    [+] MAX GAMMA (Teto Gravitacional)    : DOL 5974.53
+    [-] MIN GAMMA (Piso de Aceleracao)    : DOL 5160.27
+    [o] GAMMA FLIP (Divisor/Pivot do Dia)  : DOL 5376.95
+    [+] MAX GAMMA (Teto Gravitacional)    : DOL 5915.52
 
 [+] MAGIC WALLS WALLS DETECTADAS (Strikes Proximos):
 -----------------------------------------------------------------
   TIPO       | STRIKE REAL  | EQUIVALENTE DOL  | GEX NET ($ Milhoes)    | LARGURA
 -----------------------------------------------------------------
-  WALL *     | $6.150       | DOL 6150.00      | $               7.83M | Width 1
-  WALL *     | $6.100       | DOL 6100.00      | $              24.37M | Width 1
-  WALL *     | $6.050       | DOL 6050.00      | $              15.53M | Width 1
-  WALL ***   | $6.000       | DOL 6000.00      | $             735.41M | Width 3
-  WALL *     | $5.950       | DOL 5950.00      | $             121.58M | Width 1
-  WALL **    | $5.900       | DOL 5900.00      | $             504.71M | Width 2
-  WALL *     | $5.850       | DOL 5850.00      | $             176.31M | Width 1
-  WALL *     | $5.800       | DOL 5800.00      | $             110.81M | Width 1
-  WALL *     | $5.750       | DOL 5750.00      | $              21.89M | Width 1
-  WALL *     | $5.700       | DOL 5700.00      | $              71.02M | Width 1
-  WALL *     | $5.650       | DOL 5650.00      | $             -11.34M | Width 1
-  WALL *     | $5.620       | DOL 5620.00      | $             -11.72M | Width 1
-  WALL **    | $5.600       | DOL 5600.00      | $             289.07M | Width 2
-  WALL *     | $5.550       | DOL 5550.00      | $             -10.36M | Width 1
-  WALL *     | $5.500       | DOL 5500.00      | $               4.32M | Width 1
-  WALL *     | $5.450       | DOL 5450.00      | $              -2.74M | Width 1
+  WALL *     | $6.050       | DOL 6050.00      | $               2.69M | Width 1
+  WALL **    | $6.000       | DOL 6000.00      | $             173.52M | Width 2
+  WALL *     | $5.950       | DOL 5950.00      | $              38.85M | Width 1
+  WALL **    | $5.900       | DOL 5900.00      | $             216.03M | Width 2
+  WALL *     | $5.850       | DOL 5850.00      | $             100.18M | Width 1
+  WALL *     | $5.800       | DOL 5800.00      | $              82.81M | Width 1
+  WALL *     | $5.750       | DOL 5750.00      | $              21.31M | Width 1
+  WALL *     | $5.700       | DOL 5700.00      | $              88.03M | Width 1
+  WALL *     | $5.650       | DOL 5650.00      | $             -18.19M | Width 1
+  WALL *     | $5.620       | DOL 5620.00      | $             -21.17M | Width 1
+  WALL ***   | $5.600       | DOL 5600.00      | $             582.44M | Width 3
+  WALL *     | $5.550       | DOL 5550.00      | $             -26.27M | Width 1
+  WALL *     | $5.500       | DOL 5500.00      | $              13.55M | Width 1
+  WALL *     | $5.450       | DOL 5450.00      | $             -10.52M | Width 1
+  WALL *     | $5.400       | DOL 5400.00      | $               3.22M | Width 1
+  WALL *     | $5.380       | DOL 5380.00      | $              -0.11M | Width 1
 -----------------------------------------------------------------
 Nota: As Magic Walls Walls acima mapeiam o posicionamento do Open Interest das opcoes na B3.
 Zonas com largura 3 (***) sao os maiores imas gravitacionais e fortes suportes/resistencias.

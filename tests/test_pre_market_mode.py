@@ -57,7 +57,15 @@ def test_is_pre_market_window_boundaries():
     assert _is_pre_market_window(datetime(2026, 12, 15, 11, 45, tzinfo=timezone.utc)) is True
 
 
-def test_has_walls_for_date():
+def test_has_walls_for_date(tmp_path, monkeypatch):
+    # Arquivo próprio: o mt5/Files/magicwalls_gex_win_daily.csv do repositório muda a cada atualização de GEX do
+    # Miqueias (em 18/12 a primeira linha passou de 15/12 para 18/12 e o teste quebrou sem mudança de código).
+    import core.profit_mt5_flow_engine as pe
+    (tmp_path / "mt5" / "Files").mkdir(parents=True)
+    (tmp_path / "mt5" / "Files" / "magicwalls_gex_win_daily.csv").write_text(
+        "session_date;oi_date;type;price\n2026-12-15;2026-12-14;Wall;154000\n", encoding="utf-8")
+    monkeypatch.setattr(pe, "PROJECT_ROOT", str(tmp_path))
+    monkeypatch.setattr(pe, "COMMON_FILES_DIR", str(tmp_path / "common"))
     assert _has_walls_for_date("2026-12-15") is True
     assert _has_walls_for_date("2099-01-01") is False
 
@@ -133,6 +141,7 @@ def test_flow_engine_update_activates_pre_market_at_0845_brt():
          patch.object(engine, "_poll_mt5_ticks"), \
          patch.object(engine, "_poll_profit_rtd_folder"), \
          patch.object(engine, "_detect_mt5_contracts"), \
+         patch("core.profit_mt5_flow_engine._has_walls_for_date", return_value=True), \
          patch.object(engine, "_get_latest_non_empty_prev_session", return_value=fake_prev), \
          patch.object(engine, "_resolve_prev_close", side_effect=lambda sym, dt, c="": 163940.0 if sym == "WIN" else 5787.5), \
          patch("core.options_live_radar_engine.options_radar_singleton.update", return_value={"ok": False}):
