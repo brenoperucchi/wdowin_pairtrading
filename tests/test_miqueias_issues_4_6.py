@@ -64,3 +64,21 @@ def test_operacoes_route_runs_replay_off_the_event_loop():
     start = src.index('@app.post("/api/compass/operacoes")')
     body = src[start:start + 1200]
     assert "asyncio.to_thread(replay_from_request" in body
+
+
+def test_replay_refuses_too_many_bars_and_site_route_runs_off_the_loop():
+    """Revisão de 21/12/2026: replay sem teto de barras dentro do event loop prendia a API do site."""
+    import pytest
+    from core.div_ops_ledger import MAX_REPLAY_BARS, replay_from_request
+    bars = [{"time": "09:00", "open": 1, "high": 1, "low": 1, "close": 1}] * (MAX_REPLAY_BARS + 1)
+    with pytest.raises(ValueError):
+        replay_from_request({"asset": "WIN", "date": "2026-12-18", "bars": bars})
+    src = (ROOT / "cloud_saas" / "app.py").read_text(encoding="utf-8")
+    assert "await asyncio.to_thread(replay_from_request, body)" in src
+
+
+def test_demo_executor_clock_without_tick_is_local_time():
+    """Sem tick, o relógio do executor da demo vinha em UTC (~3 h à frente) e fechava as pernas antes da hora."""
+    src = (ROOT / "scripts" / "esp_paired_executor.py").read_text(encoding="utf-8")
+    body = src[src.index("    def now(self)"):src.index("    def fills(self)")]
+    assert "time.time()" not in body and "dt.datetime.now()" in body

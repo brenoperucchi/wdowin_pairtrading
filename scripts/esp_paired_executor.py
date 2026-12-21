@@ -115,8 +115,11 @@ class Exec:
 
     def now(self) -> dt.datetime:
         tk = self.tick()
-        t = tk.time if tk else time.time()
-        return dt.datetime.fromtimestamp(t, dt.timezone.utc).replace(tzinfo=None)
+        if tk:
+            return dt.datetime.fromtimestamp(tk.time, dt.timezone.utc).replace(tzinfo=None)
+        # Sem tick (conexão caiu, símbolo não carregado): relógio da máquina em BRT, como no fim do dia. O relógio do sistema
+        # em UTC dava ~3 h à frente e o due() via 17:58 passado às 15:00, fechando as pernas reais (revisão de 21/12).
+        return dt.datetime.now()
 
     def fills(self):
         fm = mt5.symbol_info(self.sym).filling_mode

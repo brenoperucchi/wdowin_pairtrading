@@ -347,6 +347,9 @@ def bars_from_series(series: list[dict]) -> list[dict]:
     return out
 
 
+MAX_REPLAY_BARS = 300
+
+
 def replay_from_request(body: dict) -> dict:
     """Corpo de POST /api/compass/operacoes ({asset, date, bars, walls}) -> registro reconstruído barra a barra.
 
@@ -355,6 +358,10 @@ def replay_from_request(body: dict) -> dict:
     asset = str((body or {}).get("asset", "WIN")).upper()
     if asset not in ASSETS:
         raise ValueError("Ativo deve ser WIN ou WDO.")
+    # O replay roda step() em cada prefixo da série (custo quadrático): um pregão M5 tem ~114 barras. Sem teto, um
+    # pedido com milhares de barras prendia a API por minutos (revisão de 21/12/2026).
+    if len(body.get("bars") or []) > MAX_REPLAY_BARS:
+        raise ValueError(f"No máximo {MAX_REPLAY_BARS} barras por pedido.")
     date = str(body.get("date") or "")[:10]
     bars = [
         {"time": str(b.get("time", ""))[:5], "open": float(b.get("open") or 0), "high": float(b.get("high") or 0),

@@ -14,6 +14,7 @@ Responsável por:
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+import asyncio
 import gzip
 import hashlib
 import hmac
@@ -1552,7 +1553,8 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         except ImportError:
             raise ApiRuleError(503, "ENGINE_UNAVAILABLE", "Motor de operações indisponível.")
         try:
-            view = replay_from_request(body)
+            # fora do event loop: o replay é CPU pura e prendia login, snapshots e o webhook da Asaas
+            view = await asyncio.to_thread(replay_from_request, body)
         except ValueError as exc:
             raise ApiRuleError(400, "INVALID_ASSET", str(exc))
         return {"ok": True, "ledger": view}
