@@ -2893,16 +2893,19 @@ def _build_compass_etapa1_dict(date_str: str = None, lite: bool = False, include
                 "live_days_count": len(p4_full.get("live_days") or []),
             }
         # Remove cópia redundante `m5_cvd_series` apenas no payload enxuto HTTP quando `caminho_a` já entrega as barras enriquecidas
+        from core.profit_mt5_flow_engine import strip_mt5_estimated_layers
         for sym_k in ("WIN", "WDO"):
             asset_obj = out_snap.get(sym_k)
-            if (
-                isinstance(asset_obj, dict)
-                and isinstance(asset_obj.get("caminho_a"), dict)
-                and asset_obj["caminho_a"].get("m5_dealer_vs_flow_series")
-                and "m5_cvd_series" in asset_obj
-            ):
+            if isinstance(asset_obj, dict):
                 asset_copy = dict(asset_obj)
-                asset_copy.pop("m5_cvd_series", None)
+                if (
+                    isinstance(asset_copy.get("caminho_a"), dict)
+                    and asset_copy["caminho_a"].get("m5_dealer_vs_flow_series")
+                    and "m5_cvd_series" in asset_copy
+                ):
+                    asset_copy.pop("m5_cvd_series", None)
+                if not asset_copy.get("brokers_available", False):
+                    strip_mt5_estimated_layers(asset_copy)
                 out_snap[sym_k] = asset_copy
     elif lite and isinstance(p4_full, dict):
         live_days = p4_full.get("live_days", [])

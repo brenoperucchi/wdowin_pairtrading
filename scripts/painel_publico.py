@@ -82,8 +82,21 @@ DIST = os.path.join(ROOT, "regime-dashboard", "dist-publico")
 GET_OK = set(GET_OK_5178)
 
 
+def _strip_mt5_layers_in_snap(obj: dict) -> None:
+    if ROOT not in sys.path:
+        sys.path.insert(0, ROOT)
+    try:
+        from core.profit_mt5_flow_engine import strip_mt5_estimated_layers
+    except Exception:
+        return
+    for sym in ("WIN", "WDO"):
+        asset = obj.get(sym)
+        if isinstance(asset, dict) and not asset.get("brokers_available", False):
+            strip_mt5_estimated_layers(asset)
+
+
 def _sanitize_etapa1_5176(raw_bytes: bytes) -> bytes:
-    """Modo 5176 (ROBOS MAGIC WALLS): mantém gráficos, carteira 5176 e sinais; remove apenas avisos locais RTD."""
+    """Modo 5176 (ROBOS MAGIC WALLS): mantém gráficos, carteira 5176 e sinais; remove avisos RTD e camadas estimadas MT5."""
     try:
         obj = json.loads(raw_bytes)
     except Exception:
@@ -91,11 +104,12 @@ def _sanitize_etapa1_5176(raw_bytes: bytes) -> bytes:
     if not isinstance(obj, dict):
         return raw_bytes
     obj.pop("profit_rtd_warnings", None)
+    _strip_mt5_layers_in_snap(obj)
     return json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
 
 
 def _sanitize_etapa1(raw_bytes: bytes) -> bytes:
-    """Remove dados internos (estratégias, corretoras, sinais/trades, logs RTD) antes de expor ao público."""
+    """Remove dados internos (estratégias, corretoras, sinais/trades, logs RTD e camadas estimadas MT5) antes de expor ao público."""
     try:
         obj = json.loads(raw_bytes)
     except Exception:
@@ -104,6 +118,7 @@ def _sanitize_etapa1(raw_bytes: bytes) -> bytes:
         return raw_bytes
     for k in ("portfolio_4_sistematicas", "profit_rtd_warnings", "caminho_b"):
         obj.pop(k, None)
+    _strip_mt5_layers_in_snap(obj)
     for sym in ("WIN", "WDO"):
         asset = obj.get(sym)
         if not isinstance(asset, dict):

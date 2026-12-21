@@ -189,6 +189,126 @@ class TestLoteCPanelAndWatchdog(unittest.TestCase):
         self.assertIn("heartbeat_ts", h_json)
         self.assertIn("heartbeat_age_sec", h_json)
 
+    def test_f7_pro_mode_no_estimated_layers_when_mt5(self):
+        import json
+        from datetime import datetime, timezone
+        import numpy as np
+        from core.profit_mt5_flow_engine import SymbolMicrostructureState, strip_mt5_estimated_layers
+        from core.gex_live_dealer_engine import gex_dealer_engine_singleton
+        from scripts.painel_publico import _sanitize_etapa1, _sanitize_etapa1_5176
+
+        forbidden_keys = {
+            "makers_pct",
+            "makers_pct_bar",
+            "inst_delta",
+            "inst_aggr_delta",
+            "inst_pass_delta",
+            "retail_delta",
+            "ret_delta_bar",
+            "hft_delta_bar",
+            "hft_vol_bar",
+            "hft_churn_pct",
+            "rlp_vol",
+            "rlp_pct",
+            "rlp_share_pct",
+            "rlp_delta",
+            "cvd_inst",
+            "cvd_retail",
+            "cvd_hft",
+            "cvd_rlp",
+            "brokers",
+            "top_buyers",
+            "top_sellers",
+            "top_wall_brokers",
+        }
+
+        def _collect_forbidden(obj, path="", out=None):
+            if out is None:
+                out = []
+            if isinstance(obj, dict):
+                for k, v in obj.items():
+                    if k in forbidden_keys:
+                        out.append(f"{path}.{k}")
+                    _collect_forbidden(v, f"{path}.{k}", out)
+            elif isinstance(obj, list):
+                for i, v in enumerate(obj):
+                    _collect_forbidden(v, f"{path}[{i}]", out)
+            return out
+
+        day = "2026-12-21"
+        t0 = int(datetime(2026, 12, 21, 9, 5, 0, tzinfo=timezone.utc).timestamp())
+        win_st = SymbolMicrostructureState("WIN", 50, 10, 5.0, 60.0)
+        win_st.reset_session(day)
+        win_st.walls = [{"type": "Wall", "price": 168000.0, "width": 3, "label": "W3"}, {"type": "GammaFlip", "price": 170500.0, "width": 2, "label": "Flip"}]
+        win_st._init_wall_stats()
+        win_st.ingest_batch_vectorized(
+            np.array([t0, t0 + 300, t0 + 600], dtype=np.int64),
+            np.array([167950.0, 168000.0, 168080.0], dtype=np.float64),
+            np.array([120.0, 80.0, 15.0], dtype=np.float64),
+            np.array([1, -1, 1], dtype=np.int8),
+        )
+        wdo_st = SymbolMicrostructureState("WDO", 20, 5, 0.5, 2.5)
+        wdo_st.reset_session(day)
+        wdo_st.walls = [{"type": "Wall", "price": 5670.0, "width": 2, "label": "W2"}, {"type": "GammaFlip", "price": 5380.0, "width": 2, "label": "Flip"}]
+        wdo_st._init_wall_stats()
+        wdo_st.ingest_batch_vectorized(
+            np.array([t0, t0 + 300, t0 + 600], dtype=np.int64),
+            np.array([5668.0, 5670.0, 5672.0], dtype=np.float64),
+            np.array([30.0, 10.0, 4.0], dtype=np.float64),
+            np.array([1, -1, 1], dtype=np.int8),
+        )
+
+        win_payload = win_st.get_summary_payload()
+        wdo_payload = wdo_st.get_summary_payload()
+        self.assertEqual(win_payload["flow_mode"], "MT5_MEASURED_ONLY")
+        self.assertFalse(win_payload["brokers_available"])
+        self.assertEqual(wdo_payload["flow_mode"], "MT5_MEASURED_ONLY")
+        self.assertFalse(wdo_payload["brokers_available"])
+
+        win_payload["caminho_a"] = gex_dealer_engine_singleton.analyze_asset(win_payload)
+        wdo_payload["caminho_a"] = gex_dealer_engine_singleton.analyze_asset(wdo_payload)
+        strip_mt5_estimated_layers(win_payload)
+        strip_mt5_estimated_layers(wdo_payload)
+
+        snap = {
+            "ok": True,
+            "is_historical": False,
+            "is_pre_market": False,
+            "selected_date": day,
+            "available_dates": [day],
+            "timestamp": t0 + 600,
+            "updated_at": "09:15:00",
+            "WIN": win_payload,
+            "WDO": wdo_payload,
+            "caminho_b": {"ok": False},
+        }
+        with server._snapshot_bytes_lock:
+            server._etapa1_bytes_cache.clear()
+        client = TestClient(server.app)
+        with patch.object(server, "_get_compass_snapshot", return_value=snap):
+            r = client.get("/api/compass/etapa1")
+            self.assertEqual(r.status_code, 200)
+            self.assertLess(len(r.content), 400 * 1024)
+            body = r.json()
+            for sym in ("WIN", "WDO"):
+                hits = _collect_forbidden(body[sym], sym)
+                self.assertEqual(hits, [], f"Campos estimados vazaram em {sym}: {hits}")
+                st = body[sym]["session_totals"]
+                self.assertIn("buy_vol", st)
+                self.assertIn("sell_vol", st)
+                self.assertIn("total_delta", st)
+                self.assertIn("auction_volume", st)
+                series = body[sym]["caminho_a"]["m5_dealer_vs_flow_series"]
+                self.assertTrue(series)
+                for req_k in ("delta_bar", "cvd_total", "effective_force_bar", "smart_swing_wave"):
+                    self.assertIn(req_k, series[-1])
+
+            for fn_name, sanitizer in (("5178", _sanitize_etapa1), ("5176", _sanitize_etapa1_5176)):
+                cleaned = json.loads(sanitizer(r.content))
+                for sym in ("WIN", "WDO"):
+                    hits = _collect_forbidden(cleaned[sym], f"{fn_name}.{sym}")
+                    self.assertEqual(hits, [], f"Sanitizer {fn_name} deixou vazar em {sym}: {hits}")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
