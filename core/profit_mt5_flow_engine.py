@@ -562,6 +562,52 @@ def identify_auction_ticks(
     return is_open_auc, is_close_auc, cur_open_msc
 
 
+def filter_incremental_mt5_ticks(
+    ticks: np.ndarray,
+    last_msc: int,
+    last_msc_count: int,
+    start_of_day_epoch: int,
+    first_profit_ts: int = 0,
+) -> tuple[np.ndarray, int, int]:
+    """
+    Dedup exata do stream incremental MT5 sem perder ticks no mesmo milissegundo (F-2).
+    Mantém todos os ticks com `time_msc > last_msc` e os ticks excedentes em
+    `time_msc == last_msc` além de `last_msc_count`.
+    """
+    if ticks is None or len(ticks) == 0:
+        return ticks, int(last_msc), int(last_msc_count)
+
+    base_mask = ticks["time"] >= start_of_day_epoch
+    if first_profit_ts > 0:
+        base_mask = base_mask & (ticks["time"] < first_profit_ts)
+    if not np.any(base_mask):
+        return ticks[:0], int(last_msc), int(last_msc_count)
+
+    cand = ticks[base_mask]
+    msc_cand = cand["time_msc"]
+
+    if last_msc <= 0:
+        new_ticks = cand
+    else:
+        same_idx = np.flatnonzero(msc_cand == last_msc)
+        same_new_idx = same_idx[int(max(0, last_msc_count)):]
+        gt_idx = np.flatnonzero(msc_cand > last_msc)
+        if len(same_new_idx) == 0 and len(gt_idx) == 0:
+            return cand[:0], int(last_msc), int(last_msc_count)
+        keep_idx = np.concatenate((same_new_idx, gt_idx))
+        new_ticks = cand[keep_idx]
+
+    if len(new_ticks) == 0:
+        return new_ticks, int(last_msc), int(last_msc_count)
+
+    new_last_msc = int(new_ticks["time_msc"][-1])
+    if last_msc > 0 and new_last_msc == last_msc:
+        new_last_msc_count = int(max(0, last_msc_count)) + int(len(new_ticks))
+    else:
+        new_last_msc_count = int(np.sum(new_ticks["time_msc"] == new_last_msc))
+    return new_ticks, new_last_msc, new_last_msc_count
+
+
 class SymbolMicrostructureState:
     """
     Mantém o estado completo de microestrutura intradiária de um ativo (WIN ou WDO).
@@ -1543,6 +1589,7 @@ class ProfitMt5FlowEngine:
         )
         self._file_offsets = {}
         self._last_tick_msc = {"WIN": 0, "WDO": 0}
+        self._last_tick_msc_count = {"WIN": 0, "WDO": 0}
         self._profit_active_today = {"WIN": False, "WDO": False}
         self._profit_warnings = []
         self._last_update_ts = 0.0
@@ -1699,6 +1746,7 @@ class ProfitMt5FlowEngine:
             self._file_offsets = dict(offsets)
             self._profit_active_today = dict(data.get("profit_active", {"WIN": False, "WDO": False}))
             self._last_tick_msc = dict(data.get("last_tick_msc", {"WIN": 0, "WDO": 0}))
+            self._last_tick_msc_count = dict(data.get("last_tick_msc_count", {"WIN": 0, "WDO": 0}))
         except Exception:
             pass
 
@@ -1712,6 +1760,7 @@ class ProfitMt5FlowEngine:
                 "offsets": dict(self._file_offsets),
                 "profit_active": dict(self._profit_active_today),
                 "last_tick_msc": dict(self._last_tick_msc),
+                "last_tick_msc_count": dict(self._last_tick_msc_count),
                 "win_state": self.win_state,
                 "wdo_state": self.wdo_state,
             }
@@ -2102,44 +2151,66 @@ class ProfitMt5FlowEngine:
             if state.m5_bars and min(state.m5_bars.keys()) < start_of_day_epoch:
                 state.reset_session(today_iso)
                 self._last_tick_msc[asset_key] = 0
+                self._last_tick_msc_count[asset_key] = 0
 
             if tk.time < start_of_day_epoch:
                 continue
 
+            if not hasattr(self, "_last_tick_msc_count"):
+                self._last_tick_msc_count = {"WIN": 0, "WDO": 0}
             last_msc = self._last_tick_msc[asset_key]
+            last_msc_cnt = self._last_tick_msc_count.get(asset_key, 0)
             first_profit_ts = self._get_first_profit_trade_ts(asset_key, today_iso) if last_msc == 0 else 0
 
             if last_msc == 0:
                 # Pagina copy_ticks_from para garantir cobertura 100% desde as 09h00 de hoje até first_profit_ts (mesmo >1M ticks)
                 cur_dt = start_of_day
                 chunks = []
+                cur_msc = 0
+                cur_cnt = 0
                 for _ in range(4):
                     batch = mt5.copy_ticks_from(sym, cur_dt, 1000000, mt5.COPY_TICKS_TRADE)
                     if batch is None or len(batch) == 0:
                         break
-                    chunks.append(batch)
+                    t_part, new_msc, new_cnt = filter_incremental_mt5_ticks(
+                        batch, cur_msc, cur_cnt, start_of_day_epoch, first_profit_ts
+                    )
+                    if len(t_part) > 0:
+                        chunks.append(t_part)
+                        cur_msc, cur_cnt = new_msc, new_cnt
                     last_batch_ts = int(batch["time"][-1])
-                    last_batch_msc = int(batch["time_msc"][-1])
                     if len(batch) < 1000000 or (first_profit_ts > 0 and last_batch_ts >= first_profit_ts):
                         break
-                    cur_dt = datetime.fromtimestamp((last_batch_msc + 1) / 1000.0, tz=timezone.utc)
-                ticks = np.concatenate(chunks) if chunks else None
+                    cur_dt = datetime.fromtimestamp(max(cur_msc, int(batch["time_msc"][-1])) / 1000.0, tz=timezone.utc)
+                t_sub = np.concatenate(chunks) if chunks else None
+                new_last_msc, new_last_cnt = cur_msc, cur_cnt
             else:
-                from_dt = datetime.fromtimestamp(last_msc / 1000.0, tz=timezone.utc)
-                ticks = mt5.copy_ticks_from(sym, from_dt, 100000, mt5.COPY_TICKS_TRADE)
+                # Overlap de 1s + cursor exato por (time_msc, count) com paginação incremental (F-2)
+                cur_dt = datetime.fromtimestamp(max(0, last_msc - 1000) / 1000.0, tz=timezone.utc)
+                chunks = []
+                cur_msc, cur_cnt = last_msc, last_msc_cnt
+                for _ in range(10):
+                    batch = mt5.copy_ticks_from(sym, cur_dt, 100000, mt5.COPY_TICKS_TRADE)
+                    if batch is None or len(batch) == 0:
+                        break
+                    t_part, new_msc, new_cnt = filter_incremental_mt5_ticks(
+                        batch, cur_msc, cur_cnt, start_of_day_epoch, first_profit_ts
+                    )
+                    if len(t_part) > 0:
+                        chunks.append(t_part)
+                        cur_msc, cur_cnt = new_msc, new_cnt
+                    if len(batch) < 100000 or len(t_part) == 0:
+                        break
+                    next_from_msc = cur_msc + (1 if int(batch["time_msc"][0]) == cur_msc and int(batch["time_msc"][-1]) == cur_msc else 0)
+                    cur_dt = datetime.fromtimestamp(next_from_msc / 1000.0, tz=timezone.utc)
+                t_sub = np.concatenate(chunks) if chunks else None
+                new_last_msc, new_last_cnt = cur_msc, cur_cnt
 
-            if ticks is None or len(ticks) == 0:
+            if t_sub is None or len(t_sub) == 0:
                 continue
 
-            msc_arr = ticks["time_msc"]
-            mask_new = (msc_arr > last_msc) & (ticks["time"] >= start_of_day_epoch)
-            if first_profit_ts > 0:
-                mask_new = mask_new & (ticks["time"] < first_profit_ts)
-            if not np.any(mask_new):
-                continue
-
-            t_sub = ticks[mask_new]
-            self._last_tick_msc[asset_key] = int(t_sub["time_msc"][-1])
+            self._last_tick_msc[asset_key] = new_last_msc
+            self._last_tick_msc_count[asset_key] = new_last_cnt
 
             has_vol_px = (t_sub["volume"] > 0) & (t_sub["last"] > 0)
             if not np.any(has_vol_px):
@@ -2566,6 +2637,7 @@ class ProfitMt5FlowEngine:
             self.wdo_state.active_contract = ""
             self._file_offsets.clear()
             self._last_tick_msc = {"WIN": 0, "WDO": 0}
+            self._last_tick_msc_count = {"WIN": 0, "WDO": 0}
             self._profit_active_today = {"WIN": False, "WDO": False}
             self._portfolio_cache = None
             self._portfolio_cache_ts = 0.0

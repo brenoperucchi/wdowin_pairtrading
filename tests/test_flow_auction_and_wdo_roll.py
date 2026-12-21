@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-from core.profit_mt5_flow_engine import SymbolMicrostructureState
+from core.profit_mt5_flow_engine import SymbolMicrostructureState, filter_incremental_mt5_ticks
 from gex.engine.mt5_prices import get_b3_expected_wdo_contract
 
 
@@ -182,6 +182,51 @@ class TestFlowAuctionAndWdoRollover(unittest.TestCase):
         with patch.dict(os.environ, {"MW_WDO_SYMBOL": "WDOG27"}, clear=False):
             self.assertEqual(get_b3_expected_wdo_contract(), ("WDOG27", "WDOF27"))
             self.assertEqual(get_b3_expected_wdo_contract(date(2026, 10, 29)), ("WDOX26", "WDOV26"))
+
+    def test_f2_incremental_cursor_zero_loss_on_same_ms_splits(self):
+        # Simula 40 ticks incluindo rajada de 30 ticks no exato mesmo milissegundo partida entre dois polls
+        start_epoch = _brt_epoch(2026, 12, 18, 8, 55, 0)
+        t0 = _brt_epoch(2026, 12, 18, 9, 40, 10)
+        burst_msc = t0 * 1000 + 250
+        dt = np.dtype([("time", np.int64), ("time_msc", np.int64), ("volume", np.float64), ("flags", np.int64)])
+
+        all_rows = []
+        # 5 ticks antes do burst
+        for i in range(5):
+            all_rows.append((t0 - 1, (t0 - 1) * 1000 + i * 10, 5.0 + i, 1))
+        # 30 ticks no exato mesmo ms (half buy, half sell — delta esperado = 0 no burst se não houver perda)
+        for i in range(30):
+            all_rows.append((t0, burst_msc, 10.0, 1 if i % 2 == 0 else -1))
+        # 5 ticks depois do burst
+        for i in range(5):
+            all_rows.append((t0 + 1, (t0 + 1) * 1000 + i * 10, 20.0, -1 if i % 2 == 0 else 1))
+
+        full_arr = np.array(all_rows, dtype=dt)
+
+        # Poll 1: traz até o 14º tick do burst (índice 19)
+        batch1 = full_arr[:19]
+        p1, cur_msc, cur_cnt = filter_incremental_mt5_ticks(batch1, 0, 0, start_epoch)
+        self.assertEqual(len(p1), 19)
+        self.assertEqual(cur_msc, burst_msc)
+        self.assertEqual(cur_cnt, 14)
+
+        # Poll 2: com overlap de 1s (começa no índice 0) e buffer expandido até o fim da rajada + 5 ticks finais
+        p2, cur_msc2, cur_cnt2 = filter_incremental_mt5_ticks(full_arr, cur_msc, cur_cnt, start_epoch)
+        self.assertEqual(len(p2), 21)  # 16 restantes do burst + 5 posteriores = 21
+        self.assertEqual(cur_msc2, int(full_arr[-1]["time_msc"]))
+        self.assertEqual(cur_cnt2, 1)
+
+        # Poll 3 repetido sem novidade -> 0 ticks, sem duplicata
+        p3, cur_msc3, cur_cnt3 = filter_incremental_mt5_ticks(full_arr, cur_msc2, cur_cnt2, start_epoch)
+        self.assertEqual(len(p3), 0)
+        self.assertEqual((cur_msc3, cur_cnt3), (cur_msc2, cur_cnt2))
+
+        joined = np.concatenate((p1, p2))
+        self.assertEqual(len(joined), len(full_arr))
+        self.assertEqual(float(joined["volume"].sum()), float(full_arr["volume"].sum()))
+        net_expected = float(np.sum(full_arr["volume"] * full_arr["flags"]))
+        net_actual = float(np.sum(joined["volume"] * joined["flags"]))
+        self.assertEqual(net_actual, net_expected)
 
 
 if __name__ == "__main__":
