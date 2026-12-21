@@ -507,14 +507,14 @@ def update_magic_wall_flow(win_walls, dol_walls, current_win=None, current_dol=N
     try:
         win_checks.extend([f'"{ac}"' for ac in get_ntsl_asset_checks(now.date())])
     except Exception:
-        win_checks.extend(['"WINZ26"', '"INDZ26"'])
+        pass
     win_asset_condition = " or ".join([f"(GetAsset() = {ac})" for ac in win_checks])
 
     dol_checks = ['"DOLFUT"', '"WDOFUT"']
     try:
         dol_checks.extend([f'"{ac}"' for ac in get_ntsl_dol_asset_checks(now.date())])
     except Exception:
-        dol_checks.extend(['"WDOX26"', '"DOLX26"'])
+        pass
     dol_asset_condition = " or ".join([f"(GetAsset() = {ac})" for ac in dol_checks])
 
     ntsl_flow_code = f"""Input
@@ -801,8 +801,11 @@ def update_magic_wall_manual(win_walls, current_win=None):
             if 'factor' in w and w['factor']:
                 factor = w['factor']
 
-    if gamma_max is None or gamma_min is None or gamma_flip is None:
+    if gamma_flip is None:
         return
+
+    gamma_max_val = float(gamma_max) if gamma_max is not None else 0.0
+    gamma_min_val = float(gamma_min) if gamma_min is not None else 0.0
 
     manual_path = os.path.join(
         os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
@@ -817,8 +820,8 @@ def update_magic_wall_manual(win_walls, current_win=None):
             content = f.read()
 
         # Substituir os valores de Input no topo do arquivo
-        content = re.sub(r'GammaMax\([\d\.]+\);', f'GammaMax({gamma_max:.1f});', content)
-        content = re.sub(r'GammaMin\([\d\.]+\);', f'GammaMin({gamma_min:.1f});', content)
+        content = re.sub(r'GammaMax\([\d\.]+\);', f'GammaMax({gamma_max_val:.1f});', content)
+        content = re.sub(r'GammaMin\([\d\.]+\);', f'GammaMin({gamma_min_val:.1f});', content)
         content = re.sub(r'GammaFlip\([\d\.]+\);', f'GammaFlip({gamma_flip:.1f});', content)
         content = re.sub(r'FatorConversao\([\d\.]+\);', f'FatorConversao({factor:.6f});', content)
 

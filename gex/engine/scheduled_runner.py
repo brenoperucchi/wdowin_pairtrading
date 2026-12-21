@@ -18,7 +18,7 @@ import sys
 import time
 import subprocess
 import re
-from datetime import datetime, date, time as dtime
+from datetime import datetime, date, time as dtime, timedelta
 
 # Garantir encoding UTF-8 no stdout
 if hasattr(sys.stdout, 'reconfigure'):
@@ -144,25 +144,49 @@ def wait_for_b3_with_retry(max_retry_time_str="09:20"):
         attempt += 1
 
 
-def run_pipeline_step(step_name, module_name):
-    """Executa um módulo da esteira via subprocess python."""
-    print(f"\n>>> Executando {step_name} ({module_name})...")
+def run_pipeline_step(step_name, module_name, retry_on_codes=(), retry_delay_sec=300, retry_deadline_str="09:20"):
+    """Executa um módulo da esteira via subprocess python, com retry opcional para códigos transitórios."""
     python_exe = sys.executable
     cmd = [python_exe, "-u", "-m", module_name]
-    
+
     # Propagar variáveis de ambiente (como GEX_SCHEDULED=1)
     env = os.environ.copy()
     env["GEX_SCHEDULED"] = "1"
-    
-    try:
-        res = subprocess.run(cmd, cwd=PROJECT_ROOT, env=env, timeout=900)
-    except subprocess.TimeoutExpired:
-        print(f"[Aviso] Etapa {step_name} excedeu 15 min e foi abortada. Continuando esteira...")
-        return
-    if res.returncode != 0:
+
+    max_hour, max_min = map(int, retry_deadline_str.split(':'))
+    deadline_time = dtime(max_hour, max_min)
+    attempt = 1
+
+    while True:
+        suffix = f" [Tentativa {attempt}]" if attempt > 1 else ""
+        print(f"\n>>> Executando {step_name} ({module_name}){suffix}...")
+        try:
+            res = subprocess.run(cmd, cwd=PROJECT_ROOT, env=env, timeout=900)
+        except subprocess.TimeoutExpired:
+            print(f"[Aviso] Etapa {step_name} excedeu 15 min e foi abortada. Continuando esteira...")
+            return -1
+
+        if res.returncode == 0:
+            print(f"[OK] Etapa {step_name} concluída.")
+            return 0
+
+        if res.returncode in retry_on_codes:
+            now = datetime.now()
+            target_deadline = datetime.combine(now.date(), deadline_time)
+            seconds_until_deadline = (target_deadline - now).total_seconds()
+            if 6 <= now.hour < 10 and seconds_until_deadline > 0:
+                wait_sec = min(retry_delay_sec, max(30, int(seconds_until_deadline)))
+                next_at = (now + timedelta(seconds=wait_sec)).strftime("%H:%M:%S")
+                print(
+                    f"[Retry] Etapa {step_name} retornou código {res.returncode} (dados desatualizados). "
+                    f"Aguardando {wait_sec}s para nova tentativa às {next_at} (Limite: {retry_deadline_str})..."
+                )
+                time.sleep(wait_sec)
+                attempt += 1
+                continue
+
         print(f"[Aviso] Etapa {step_name} retornou código {res.returncode}. Continuando esteira...")
-    else:
-        print(f"[OK] Etapa {step_name} concluída.")
+        return res.returncode
 
 
 def run_full_gex_pipeline():
@@ -193,7 +217,8 @@ def run_full_gex_pipeline():
     ]
     
     for name, mod in steps:
-        run_pipeline_step(name, mod)
+        retry_codes = (3,) if mod == "gex.engine.main_dol" else ()
+        run_pipeline_step(name, mod, retry_on_codes=retry_codes)
         
     print("\n" + "=" * 60)
     print("  SINCRONIZAÇÃO GIT & DASHBOARD IRAI")
