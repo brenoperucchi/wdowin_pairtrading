@@ -16,6 +16,7 @@ from statsmodels.tsa.stattools import coint
 from statsmodels.tsa.vector_ar.vecm import coint_johansen
 
 import os
+import hmac
 import asyncio
 import firebase_admin
 from firebase_admin import credentials, db as fdb
@@ -268,6 +269,62 @@ async def _compass_bg_refresh_loop() -> None:
         return
 
 
+def _run_options_radar_journal_cycle_sync(last_sync_ts: float, sync_interval_sec: float) -> float:
+    """Rotina periódica de MTM/TP/SL/prazo e sync AUTO_RADAR em background (O-7)."""
+    from core.b3_options_strategy_radar import is_b3_live_hours, b3_options_strategy_radar_singleton
+    from core.b3_options_journal import b3_options_journal_singleton, is_auto_radar_enabled
+
+    if not is_b3_live_hours():
+        return last_sync_ts
+
+    state = b3_options_journal_singleton.get_state()
+    if state.get("open"):
+        b3_options_journal_singleton.refresh_open_positions(
+            b3_options_strategy_radar_singleton,
+            mt5_lock=_mt5_lock,
+        )
+
+    now_ts = time.time()
+    if is_auto_radar_enabled() and (now_ts - last_sync_ts) >= sync_interval_sec:
+        res = b3_options_strategy_radar_singleton.run_screener(
+            force=False,
+            mt5_lock=_mt5_lock,
+        )
+        b3_options_journal_singleton.sync_auto_recommendations(res)
+        return now_ts
+
+    return last_sync_ts
+
+
+async def _options_radar_journal_bg_loop() -> None:
+    """Executa MTM e sync agendado do Radar de Opções fora dos GETs públicos."""
+    if os.environ.get("MW_ENABLE_RADAR_JOURNAL_BG_LOOP", "1").strip().lower() in ("0", "false", "no", "off"):
+        return
+    try:
+        await asyncio.sleep(20.0)
+        last_sync_ts = 0.0
+        while True:
+            try:
+                sync_interval = max(60.0, float(os.environ.get("MW_RADAR_AUTO_SYNC_SEC", "300")))
+                last_sync_ts = await asyncio.to_thread(
+                    _run_options_radar_journal_cycle_sync,
+                    last_sync_ts,
+                    sync_interval,
+                )
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:
+                print(f"[AVISO] Erro no background loop do Radar/Diário B3: {e}")
+
+            if _is_b3_session_now():
+                sleep_sec = max(30.0, float(os.environ.get("MW_RADAR_JOURNAL_REFRESH_SEC", "180")))
+            else:
+                sleep_sec = 600.0
+            await asyncio.sleep(sleep_sec)
+    except asyncio.CancelledError:
+        return
+
+
 @contextlib.asynccontextmanager
 async def lifespan(app: FastAPI):
     # Keep default asyncio/anyio threadpool open for non-MT5 endpoints; MT5 IPC runs serialized on _mt5_lock / _single_mt5_executor
@@ -285,13 +342,14 @@ async def lifespan(app: FastAPI):
     asyncio.create_task(flow_snapshot_loop())
     health_task = asyncio.create_task(_health_mt5_refresh_loop())
     compass_task = asyncio.create_task(_compass_bg_refresh_loop())
+    radar_journal_task = asyncio.create_task(_options_radar_journal_bg_loop())
     
     # Run backfill on the single MT5 worker thread
     asyncio.create_task(asyncio.to_thread(do_backfill_if_empty))
     
     yield
     # Shutdown
-    for task in (health_task, compass_task):
+    for task in (health_task, compass_task, radar_journal_task):
         task.cancel()
         try:
             await task
@@ -2817,23 +2875,51 @@ def get_options_strategy_radar_analyze(
         return {"ok": False, "symbol": (symbol or "PETR4").upper().strip(), "error": str(e)}
 
 
+def _extract_radar_admin_token(request: Request) -> str:
+    for hdr in ("x-radar-token", "x-admin-token"):
+        val = (request.headers.get(hdr) or "").strip()
+        if val:
+            return val
+    auth = (request.headers.get("authorization") or "").strip()
+    if auth.lower().startswith("bearer "):
+        return auth[7:].strip()
+    return ""
+
+
+def _check_radar_admin_access(request: Request):
+    admin_token = os.environ.get("MW_RADAR_ADMIN_TOKEN", "").strip()
+    provided = _extract_radar_admin_token(request)
+    if admin_token:
+        if not provided or not hmac.compare_digest(provided, admin_token):
+            return JSONResponse(
+                status_code=403,
+                content={"ok": False, "error": "Token administrativo inválido ou ausente."},
+            )
+        return None
+
+    if request.headers.get("x-forwarded-for") or request.headers.get("cf-connecting-ip"):
+        return JSONResponse(
+            status_code=403,
+            content={"ok": False, "error": "Acesso administrativo bloqueado via proxy."},
+        )
+    client_host = request.client.host if request.client else ""
+    if client_host not in ("127.0.0.1", "::1", "localhost", "testclient"):
+        return JSONResponse(
+            status_code=403,
+            content={"ok": False, "error": "Acesso administrativo permitido apenas via localhost."},
+        )
+    return None
+
+
 @app.get("/api/options-strategy-radar/screener")
 def get_options_strategy_radar_screener(force: int = 0):
-    """Executa screener dos 10 ativos mais líquidos de opções na B3."""
+    """Executa screener somente leitura dos 10 ativos mais líquidos de opções na B3."""
     try:
         from core.b3_options_strategy_radar import b3_options_strategy_radar_singleton
-        res = b3_options_strategy_radar_singleton.run_screener(
+        return b3_options_strategy_radar_singleton.run_screener(
             force=bool(force),
             mt5_lock=_mt5_lock,
         )
-        try:
-            from core.b3_options_journal import b3_options_journal_singleton
-            sync_info = b3_options_journal_singleton.sync_auto_recommendations(res)
-            if isinstance(res, dict):
-                res["journal_synced"] = sync_info
-        except Exception:
-            pass
-        return res
     except Exception as e:
         import traceback
         traceback.print_exc()
@@ -2881,21 +2967,61 @@ def get_options_strategy_radar_equity_curves():
 
 
 @app.get("/api/options-strategy-radar/journal")
-def get_options_strategy_radar_journal(refresh: int = 1):
-    """Retorna diário persistente zero-repintura (AUTO_RADAR, REAL, PAPER) com MTM real de liquidação."""
+def get_options_strategy_radar_journal(refresh: int = 0):
+    """Retorna diário persistente zero-repintura (somente leitura; sync e MTM rodam em POST/background)."""
     try:
         from core.b3_options_journal import b3_options_journal_singleton
-        if refresh:
-            from core.b3_options_strategy_radar import b3_options_strategy_radar_singleton
-            return b3_options_journal_singleton.refresh_open_positions(
-                b3_options_strategy_radar_singleton,
-                mt5_lock=_mt5_lock,
-            )
         return b3_options_journal_singleton.get_state()
     except Exception as e:
         import traceback
         traceback.print_exc()
         return {"ok": False, "open": [], "closed": [], "summary": {}, "error": str(e)}
+
+
+@app.post("/api/options-strategy-radar/journal/refresh")
+def post_options_strategy_radar_journal_refresh(request: Request):
+    """Atualiza MTM e dispara encerramentos por TP/SL/prazo (rota administrativa protegida)."""
+    denied = _check_radar_admin_access(request)
+    if denied is not None:
+        return denied
+    try:
+        from core.b3_options_journal import b3_options_journal_singleton
+        from core.b3_options_strategy_radar import b3_options_strategy_radar_singleton
+        return b3_options_journal_singleton.refresh_open_positions(
+            b3_options_strategy_radar_singleton,
+            mt5_lock=_mt5_lock,
+        )
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return JSONResponse(status_code=500, content={"ok": False, "error": str(e)})
+
+
+@app.post("/api/options-strategy-radar/journal/sync")
+def post_options_strategy_radar_journal_sync(request: Request, force: int = 0):
+    """Roda screener e sincroniza novas recomendações AUTO_RADAR se habilitado (rota protegida)."""
+    denied = _check_radar_admin_access(request)
+    if denied is not None:
+        return denied
+    try:
+        from core.b3_options_strategy_radar import b3_options_strategy_radar_singleton
+        from core.b3_options_journal import b3_options_journal_singleton
+        res = b3_options_strategy_radar_singleton.run_screener(
+            force=bool(force),
+            mt5_lock=_mt5_lock,
+        )
+        sync_info = b3_options_journal_singleton.sync_auto_recommendations(res)
+        state = b3_options_journal_singleton.get_state()
+        return {
+            "ok": True,
+            "screener_ok": bool(isinstance(res, dict) and res.get("ok")),
+            "journal_synced": sync_info,
+            **state,
+        }
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return JSONResponse(status_code=500, content={"ok": False, "error": str(e)})
 
 
 @app.post("/api/options-strategy-radar/journal/register")

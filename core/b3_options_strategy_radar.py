@@ -1687,13 +1687,21 @@ class B3OptionsStrategyRadar:
         if len(closes) >= 2:
             prev_close = closes[-2]
             e20 = ema(closes, 20)
+            e20_5d = ema(closes[:-5], 20) if len(closes) >= 25 else None
             e50 = ema(closes, 50)
             r14 = rsi(closes, 14)
+            slope5 = (
+                ((e20 / e20_5d) - 1.0) * 100.0
+                if (e20 is not None and e20_5d is not None and e20_5d > 0)
+                else None
+            )
             trend = {
                 "available": True,
                 "close": round(s, 2),
                 "ema20": round(e20, 2) if e20 is not None else None,
+                "ema20_5d": round(e20_5d, 2) if e20_5d is not None else None,
                 "ema50": round(e50, 2) if e50 is not None else None,
+                "slope5": round(slope5, 4) if slope5 is not None else None,
                 "rsi14": round(r14, 1) if r14 is not None else None,
                 "chg1d": round(((s / prev_close) - 1.0) * 100.0, 2) if prev_close > 0 else 0.0,
             }
@@ -2573,11 +2581,17 @@ class B3OptionsStrategyRadar:
         min_w = max(0.40, round(spot * 0.02, 2))
         step_target = max(min_w, round(spot * 0.04, 2))
 
-        def _find_exp(lo: int, hi: int, target: int) -> dict | None:
-            cands = [em for em in expiries_meta if lo <= em["bdays"] <= hi]
+        def _in_dte_ranges(val: int, ranges: list[tuple[int, int]]) -> bool:
+            return any(lo <= val <= hi for lo, hi in ranges)
+
+        def _find_exp(ranges: list[tuple[int, int]], targets: list[int]) -> dict | None:
+            cands = [em for em in expiries_meta if _in_dte_ranges(em["bdays"], ranges)]
             if not cands:
                 return None
-            return min(cands, key=lambda em: abs(em["bdays"] - target))
+            return min(cands, key=lambda em: min(abs(em["bdays"] - t) for t in targets))
+
+        def _fmt_dte_window(ranges: list[tuple[int, int]]) -> str:
+            return " / ".join(f"{lo}-{hi}" for lo, hi in ranges) + " du"
 
         def _build_vertical_legs(typ: str, k1_target: float, k2_target: float, is_bull: bool) -> list[dict]:
             priced = [k for k in strikes if has_price_fn(k, typ)] or strikes
@@ -2616,17 +2630,16 @@ class B3OptionsStrategyRadar:
             name: str,
             short_label: str,
             category: str,
-            dte_lo: int,
-            dte_hi: int,
-            dte_target: int,
+            dte_ranges: list[tuple[int, int]],
+            dte_targets: list[int],
             legs: list[dict],
             is_straddle: bool,
             criteria: list[dict],
             exit_rule: str,
             bt_stats: dict,
         ) -> dict:
-            dte_ok = dte_lo <= bdays <= dte_hi
-            sugg = None if dte_ok else _find_exp(dte_lo, dte_hi, dte_target)
+            dte_ok = _in_dte_ranges(bdays, dte_ranges)
+            sugg = None if dte_ok else _find_exp(dte_ranges, dte_targets)
 
             debit = 0.0
             width = 0.0
@@ -2735,7 +2748,7 @@ class B3OptionsStrategyRadar:
                 "status": status,
                 "expiry": exp_ref,
                 "bdays": bdays,
-                "dte_window": f"{dte_lo}-{dte_hi} du",
+                "dte_window": _fmt_dte_window(dte_ranges),
                 "suggested_expiry": sugg["date"] if sugg else None,
                 "suggested_bdays": sugg["bdays"] if sugg else None,
                 "priority_rank": priority_rank,
@@ -2772,11 +2785,12 @@ class B3OptionsStrategyRadar:
 
         results: list[dict] = []
 
-        # 1. BT_BULL_CALL_ITM_15DU
+        # 1. BT_BULL_CALL_ITM_15DU (BT: DTE_15 = 13–17 du)
+        dte_r1 = [(13, 17)]
         legs_1 = _build_vertical_legs("CE", spot * 0.97, spot * 1.01, is_bull=True)
         w1 = round(abs(legs_1[1]["strike"] - legs_1[0]["strike"]), 2) if len(legs_1) == 2 else 0.0
         crit_1 = [
-            {"label": "Prazo 12–18 du", "ok": 12 <= bdays <= 18, "actual": f"{bdays} du"},
+            {"label": "Prazo 13–17 du", "ok": _in_dte_ranges(bdays, dte_r1), "actual": f"{bdays} du"},
             {"label": "VRP (IV - RV20) >= +3,0", "ok": vrp >= 3.0, "actual": f"{vrp:+.1f} pts"},
             {"label": "IV Rank 60d >= 50%", "ok": iv_rank60 >= 50.0, "actual": f"{iv_rank60:.0f}%"},
             {"label": f"Largura >= R$ {min_w * 0.85:.2f}", "ok": w1 >= min_w * 0.85, "actual": f"R$ {w1:.2f}"},
@@ -2787,9 +2801,8 @@ class B3OptionsStrategyRadar:
                 "Trava de Alta ITM · 15 du (Prêmio VRP)",
                 "Trava Alta ITM 15du",
                 "Trava Direcional",
-                12,
-                18,
-                15,
+                dte_r1,
+                [15],
                 legs_1,
                 False,
                 crit_1,
@@ -2798,13 +2811,14 @@ class B3OptionsStrategyRadar:
             )
         )
 
-        # 2. BT_BULL_CALL_ATM_5DU
+        # 2. BT_BULL_CALL_ATM_5DU (BT: DTE_5 = 4–6 du)
+        dte_r2 = [(4, 6)]
         legs_2 = _build_vertical_legs("CE", spot, spot + step_target, is_bull=True)
         w2 = round(abs(legs_2[1]["strike"] - legs_2[0]["strike"]), 2) if len(legs_2) == 2 else 0.0
         crit_2 = [
             {"label": "Ticket >= R$ 25,00", "ok": spot >= 25.0, "actual": f"R$ {spot:.2f}"},
             {"label": "Ativo != BOVA11 (ETF vol curta)", "ok": symbol != "BOVA11", "actual": symbol},
-            {"label": "Prazo 3–7 du", "ok": 3 <= bdays <= 7, "actual": f"{bdays} du"},
+            {"label": "Prazo 4–6 du", "ok": _in_dte_ranges(bdays, dte_r2), "actual": f"{bdays} du"},
             {"label": "IV Rank 60d <= 35%", "ok": iv_rank60 <= 35.0, "actual": f"{iv_rank60:.0f}%"},
             {"label": "VRP <= 0,0 (vol barata)", "ok": vrp <= 0.0, "actual": f"{vrp:+.1f} pts"},
             {"label": f"Largura >= R$ {min_w * 0.85:.2f}", "ok": w2 >= min_w * 0.85, "actual": f"R$ {w2:.2f}"},
@@ -2815,9 +2829,8 @@ class B3OptionsStrategyRadar:
                 "Trava de Alta ATM · 5 du (Vol Comprimida)",
                 "Trava Alta ATM 5du",
                 "Trava Direcional",
-                3,
-                7,
-                5,
+                dte_r2,
+                [5],
                 legs_2,
                 False,
                 crit_2,
@@ -2826,14 +2839,15 @@ class B3OptionsStrategyRadar:
             )
         )
 
-        # 3. BT_BEAR_PUT_ITM_5DU
+        # 3. BT_BEAR_PUT_ITM_5DU (BT: DTE_5 = 4–6 du)
+        dte_r3 = [(4, 6)]
         legs_3 = _build_vertical_legs("PE", spot * 1.03, spot * 0.99, is_bull=False)
         w3 = round(abs(legs_3[1]["strike"] - legs_3[0]["strike"]), 2) if len(legs_3) == 2 else 0.0
         deb3 = (legs_3[0]["price"] - legs_3[1]["price"]) if len(legs_3) == 2 else 0.0
         rr3 = round((w3 - deb3) / max(deb3, 0.01), 2) if (len(legs_3) == 2 and deb3 > 0.03 and w3 > deb3) else 0.0
         crit_3 = [
             {"label": "Ticket >= R$ 25,00", "ok": spot >= 25.0, "actual": f"R$ {spot:.2f}"},
-            {"label": "Prazo 3–7 du", "ok": 3 <= bdays <= 7, "actual": f"{bdays} du"},
+            {"label": "Prazo 4–6 du", "ok": _in_dte_ranges(bdays, dte_r3), "actual": f"{bdays} du"},
             {"label": "R/R >= 0,85 (débito <= 54% larg.)", "ok": rr3 >= 0.85, "actual": f"{rr3:.2f}x"},
             {"label": f"Largura >= R$ {min_w * 0.85:.2f}", "ok": w3 >= min_w * 0.85, "actual": f"R$ {w3:.2f}"},
         ]
@@ -2843,9 +2857,8 @@ class B3OptionsStrategyRadar:
                 "Trava de Baixa ITM · 5 du (R/R Assimétrico)",
                 "Trava Baixa ITM 5du",
                 "Trava Direcional",
-                3,
-                7,
-                5,
+                dte_r3,
+                [5],
                 legs_3,
                 False,
                 crit_3,
@@ -2854,17 +2867,41 @@ class B3OptionsStrategyRadar:
             )
         )
 
-        # 4. BT_LONG_STRADDLE_35DU
+        # 4. BT_LONG_STRADDLE_35DU (BT: DTE_21 = 19–24 du e DTE_35 = 30–45 du + slope5)
+        dte_r4 = [(19, 24), (30, 45)]
         e20 = trend.get("ema20")
         e50 = trend.get("ema50")
-        has_trend = bool(
-            trend.get("available") and e20 and e50 and ((spot > e20 > e50) or (spot < e20 < e50))
+        slope5 = trend.get("slope5")
+        trend_bull = bool(
+            trend.get("available")
+            and e20 is not None
+            and e50 is not None
+            and slope5 is not None
+            and spot > e20 > e50
+            and slope5 > 0
         )
+        trend_bear = bool(
+            trend.get("available")
+            and e20 is not None
+            and e50 is not None
+            and slope5 is not None
+            and spot < e20 < e50
+            and slope5 < 0
+        )
+        has_trend = trend_bull or trend_bear
+        if trend_bull:
+            trend_actual = f"Alta (slope5 {slope5:+.2f}%)"
+        elif trend_bear:
+            trend_actual = f"Baixa (slope5 {slope5:+.2f}%)"
+        elif slope5 is None:
+            trend_actual = "Não (sem slope5)"
+        else:
+            trend_actual = f"Não (slope5 {slope5:+.2f}%)"
         legs_4 = [make_leg_fn(atm, "CE", "BUY"), make_leg_fn(atm, "PE", "BUY")]
         crit_4 = [
             {"label": "Ticket >= R$ 25,00", "ok": spot >= 25.0, "actual": f"R$ {spot:.2f}"},
-            {"label": "Prazo 19–46 du", "ok": 19 <= bdays <= 46, "actual": f"{bdays} du"},
-            {"label": "Tendência EMA 20/50 alinhada", "ok": has_trend, "actual": "Sim" if has_trend else "Não"},
+            {"label": "Prazo 19–24 ou 30–45 du", "ok": _in_dte_ranges(bdays, dte_r4), "actual": f"{bdays} du"},
+            {"label": "Tendência EMA 20/50 + slope5", "ok": has_trend, "actual": trend_actual},
             {"label": "IV Rank >= 50% ou VRP >= +2", "ok": (iv_rank60 >= 50.0 or vrp >= 2.0), "actual": f"IVR {iv_rank60:.0f}% / VRP {vrp:+.1f}"},
         ]
         results.append(
@@ -2873,9 +2910,8 @@ class B3OptionsStrategyRadar:
                 "Long Straddle · 21–35 du (Tendência + Vol)",
                 "Straddle 21-35du",
                 "Volatilidade",
-                19,
-                46,
-                25,
+                dte_r4,
+                [21, 35],
                 legs_4,
                 True,
                 crit_4,
@@ -2884,12 +2920,13 @@ class B3OptionsStrategyRadar:
             )
         )
 
-        # 5. BT_BULL_CALL_OTM_15_35DU
+        # 5. BT_BULL_CALL_OTM_15_35DU (BT: DTE_15 = 13–17, DTE_21 = 19–24, DTE_35 = 30–45 du)
+        dte_r5 = [(13, 17), (19, 24), (30, 45)]
         legs_5 = _build_bull_otm_legs()
         w5 = round(abs(legs_5[1]["strike"] - legs_5[0]["strike"]), 2) if len(legs_5) == 2 else 0.0
         crit_5 = [
             {"label": "Ticket >= R$ 25,00", "ok": spot >= 25.0, "actual": f"R$ {spot:.2f}"},
-            {"label": "Prazo 13–45 du", "ok": 13 <= bdays <= 45, "actual": f"{bdays} du"},
+            {"label": "Prazo 13–17, 19–24 ou 30–45 du", "ok": _in_dte_ranges(bdays, dte_r5), "actual": f"{bdays} du"},
             {"label": "VRP (IV - RV20) >= +3,0", "ok": vrp >= 3.0, "actual": f"{vrp:+.1f} pts"},
             {"label": "IV Rank 60d >= 50%", "ok": iv_rank60 >= 50.0, "actual": f"{iv_rank60:.0f}%"},
             {"label": f"Largura >= R$ {min_w * 0.85:.2f}", "ok": w5 >= min_w * 0.85, "actual": f"R$ {w5:.2f}"},
@@ -2900,9 +2937,8 @@ class B3OptionsStrategyRadar:
                 "Trava de Alta OTM · 15–35 du (Assimetria + VRP)",
                 "Trava Alta OTM 15-35du",
                 "Trava OTM",
-                13,
-                45,
-                21,
+                dte_r5,
+                [15, 21, 35],
                 legs_5,
                 False,
                 crit_5,
@@ -3117,9 +3153,9 @@ class B3OptionsStrategyRadar:
                     mt5_lock=mt5_lock,
                 )
                 exp_meta = d.get("expiries_meta") or []
-                windows = [(12, 18, 15)]
+                windows = [(13, 17, 15)]
                 if float(d["spot"]) >= 25.0:
-                    windows.extend([(3, 7, 5), (19, 24, 21), (28, 46, 35)])
+                    windows.extend([(4, 6, 5), (19, 24, 21), (30, 45, 35)])
 
                 extra_exps: list[str] = []
                 for lo, hi, tgt in windows:
