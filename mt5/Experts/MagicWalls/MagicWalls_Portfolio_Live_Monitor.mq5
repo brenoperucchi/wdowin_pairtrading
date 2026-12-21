@@ -1,13 +1,13 @@
 //+------------------------------------------------------------------+
 //|                                 MagicWalls_Portfolio_Live_Monitor.mq5 |
 //|     Magic Walls - Monitor de Operações & Histórico |
-//|     Acompanha 10 Robôs Real (Sem-Fluxo) ou 15 Robôs Demo (Master) |
+//|     Acompanha 9 Robôs Real (Sem-Fluxo) ou 13 Robôs Demo (Master)  |
 //|     Guarda e Compara MaxDD (BT vs Live) e Loss Streak (BT vs Live)|
 //+------------------------------------------------------------------+
 #property copyright "Magic Walls"
-#property description "Monitor Live vs BT v5.00: Modo 10 Real (Sem-Fluxo 80/20) ou Modo 15 Demo (Full Master)."
+#property description "Monitor Live vs BT v5.02: Modo 9 Real (Sem-Fluxo 80/20) ou Modo 13 Demo (Full Master)."
 #property description "Compara Operacoes Abertas, PnL, MaxDD (BT vs Live) e Sequencia de Loss (BT vs Live) + Stop Diario Maximo."
-#property version   "5.01"
+#property version   "5.02"
 #property strict
 
 #include <Trade\Trade.mqh>
@@ -28,11 +28,11 @@ enum ENUM_HIST_SOURCE
 
 enum ENUM_MW_PORTFOLIO_MODE
   {
-   MW_PORT_10_REAL = 0, // 10 Robôs REAL (6 WIN + 4 WDO | 100% Sem-Fluxo 80/20)
-   MW_PORT_15_DEMO = 1  // 15 Robôs DEMO (11 WIN + 4 WDO | Master Completo)
+   MW_PORT_9_REAL  = 0, // 9 Robôs REAL (6 WIN + 3 WDO | 100% Sem-Fluxo 80/20)
+   MW_PORT_13_DEMO = 1  // 13 Robôs DEMO (10 WIN + 3 WDO | Master Completo)
   };
 
-input ENUM_MW_PORTFOLIO_MODE InpPortfolioMode = MW_PORT_10_REAL; // Carteira Monitorada (10 Real / 15 Demo)
+input ENUM_MW_PORTFOLIO_MODE InpPortfolioMode = MW_PORT_9_REAL; // Carteira Monitorada (9 Real / 13 Demo)
 input ulong            InpWinBaseMagic     = 88000;            // Magic Base WIN (88001..88299)
 input ulong            InpWdoBaseMagic     = 89000;            // Magic Base WDO (89001..89299)
 input ENUM_BT_DD_MODE  InpBtDdReference    = BT_DD_BY_DAY;     // Referência de MaxDD do Backtest
@@ -156,7 +156,7 @@ double           g_day_mae_global    = 0.0;
 //+------------------------------------------------------------------+
 void InitBenchmarks()
   {
-   g_monitored_robots = (InpPortfolioMode == MW_PORT_15_DEMO) ? 15 : 10;
+   g_monitored_robots = (InpPortfolioMode == MW_PORT_13_DEMO) ? 13 : 9;
    g_idx_sum_win      = g_monitored_robots;
    g_idx_sum_wdo      = g_monitored_robots + 1;
    g_idx_sum_port     = g_monitored_robots + 2;
@@ -188,7 +188,7 @@ void InitBenchmarks()
 
    datetime dt_new  = D'2026.12.18 00:00'; // Início limpo unificado da nova fase (18/12/2026)
 
-   if(InpPortfolioMode == MW_PORT_10_REAL)
+   if(InpPortfolioMode == MW_PORT_9_REAL)
      {
       // --- 6 WIN SEM-FLUXO (88004 UC, 88007 Base, 88009, 88010, 88017, 88112) ---
       SetRowConfig(0, "EST-04", "WIN_PB_WDO_UC",          false, 4,   InpWinBaseMagic + 4,   dt_new,  300, 45.0, 1.43,  2519.0,  385.0,  479.0,  9);
@@ -197,19 +197,18 @@ void InitBenchmarks()
       SetRowConfig(3, "EST-10", "WIN_MAINWALL_STOP_1D",   false, 10,  InpWinBaseMagic + 10,  dt_new,  177, 62.1, 1.46,  1555.0,  552.0,  552.0,  6);
       SetRowConfig(4, "L3-WIN", "WIN_L3_ADAPT_LIMIT",     false, 17,  InpWinBaseMagic + 17,  dt_new,  104, 64.4, 1.73,  2096.0,  365.0,  454.0,  4);
       SetRowConfig(5, "C4-WIN", "WIN_FLAT_VWAP_MR",       false, 112, InpWinBaseMagic + 112, dt_new,  256, 51.6, 1.37,  4679.0, 1017.0, 1017.0,  8);
-      // --- 4 WDO SEM-FLUXO (89005, 89007 UC, 89010 UC, 89111) ---
+      // --- 3 WDO SEM-FLUXO (89005, 89010 UC, 89111 | WDO-07 removido) ---
       SetRowConfig(6, "WDO-05", "WDO_PA_CLUSTER_NWE",     true,  5,   InpWdoBaseMagic + 5,   dt_new,  510, 64.9, 1.32,  5750.0,  720.0,  845.0,  5);
-      SetRowConfig(7, "WDO-07", "WDO_OF_CLIMAX_UC",       true,  7,   InpWdoBaseMagic + 7,   dt_new,  288, 57.6, 1.38,  3320.0,  660.0,  715.0,  5);
-      SetRowConfig(8, "WDO-10", "WDO_S2_NWE_FLIP_UC",     true,  10,  InpWdoBaseMagic + 10,  dt_new,  202, 51.5, 1.48,  3345.0,  790.0,  915.0, 11);
-      SetRowConfig(9, "C5-WDO", "WDO_NWE50_VWAP_MR",      true,  111, InpWdoBaseMagic + 111, dt_new,  118, 47.5, 1.56,  2790.0,  545.0,  545.0,  4);
+      SetRowConfig(7, "WDO-10", "WDO_S2_NWE_FLIP_UC",     true,  10,  InpWdoBaseMagic + 10,  dt_new,  202, 51.5, 1.48,  3345.0,  790.0,  915.0, 11);
+      SetRowConfig(8, "C5-WDO", "WDO_NWE50_VWAP_MR",      true,  111, InpWdoBaseMagic + 111, dt_new,  118, 47.5, 1.56,  2790.0,  545.0,  545.0,  4);
 
       SetRowConfig(IDX_SUMMARY_WIN,       "WIN 06", "SUBTOTAL INDICE (06 ROBOS)",  false, 99,  0, dt_new, 1784, 48.5, 1.35, 15983.0, 1028.0, 1210.0, 10);
-      SetRowConfig(IDX_SUMMARY_WDO,       "WDO 04", "SUBTOTAL DOLAR (04 ROBOS)",   true,  99,  0, dt_new, 1118, 58.8, 1.39, 15205.0, 1500.0, 1730.0,  7);
-      SetRowConfig(IDX_SUMMARY_PORTFOLIO, "TOTAL",  "REAL 10 SEM-FLUXO (ZERO SG)", false, 100, 0, dt_new, 2902, 52.4, 1.37, 31188.0,  931.0, 1142.0, 11);
+      SetRowConfig(IDX_SUMMARY_WDO,       "WDO 03", "SUBTOTAL DOLAR (03 ROBOS)",   true,  99,  0, dt_new,  830, 59.4, 1.42, 11885.0,  820.0,  945.0,  7);
+      SetRowConfig(IDX_SUMMARY_PORTFOLIO, "TOTAL",  "REAL 09 SEM-FLUXO (ZERO SG)", false, 100, 0, dt_new, 2614, 51.9, 1.37, 27868.0,  994.0, 1425.0, 10);
      }
    else
      {
-      // --- 11 WIN DEMO MASTER (6 base + 5 Fluxo 80/20) ---
+      // --- 10 WIN DEMO MASTER (6 base + 4 Fluxo 80/20 | T1 removido, C8 mantido) ---
       SetRowConfig(0,  "EST-04", "WIN_PB_WDO_UC",         false, 4,   InpWinBaseMagic + 4,   dt_new,  300, 45.0, 1.43,  2519.0,  385.0,  479.0,  9);
       SetRowConfig(1,  "EST-07", "WIN_CLIMAX_IMP3_UC",    false, 7,   InpWinBaseMagic + 7,   dt_new,  414, 37.2, 1.38,  3458.0,  530.0,  553.0, 13);
       SetRowConfig(2,  "EST-09", "WIN_BO_STOP_LIM_NY_2D", false, 9,   InpWinBaseMagic + 9,   dt_new,  386, 59.6, 1.33,  2646.0,  608.0,  659.0,  5);
@@ -218,18 +217,16 @@ void InitBenchmarks()
       SetRowConfig(5,  "C4-WIN", "WIN_FLAT_VWAP_MR",      false, 112, InpWinBaseMagic + 112, dt_new,  256, 51.6, 1.37,  4679.0, 1017.0, 1017.0,  8);
       SetRowConfig(6,  "PNL-WN", "WIN_PAINEL_CONVDIV",    false, 201, InpWinBaseMagic + 201, dt_new,  232, 51.3, 1.57,  4507.0,  504.0,  504.0,  7);
       SetRowConfig(7,  "T3-WIN", "WIN_TREND_VOLDHL",      false, 101, InpWinBaseMagic + 101, dt_new,  102, 48.0, 1.61,  4224.0, 1096.0, 1096.0,  4);
-      SetRowConfig(8,  "T1-WIN", "WIN_HEDGE_DAYHL_NEG",   false, 102, InpWinBaseMagic + 102, dt_new,  117, 35.9, 1.33,  2501.0, 1166.0, 1241.0,  8);
-      SetRowConfig(9,  "C8-WIN", "WIN_WALL_FLIP_NEG",     false, 113, InpWinBaseMagic + 113, dt_new,  215, 38.1, 1.36,  3929.0, 1297.0, 1645.0, 12);
-      SetRowConfig(10, "C1-WIN", "WIN_SPRING_WALL_VWAP",  false, 114, InpWinBaseMagic + 114, dt_new,  112, 42.0, 1.46,  1712.0,  359.0,  441.0,  7);
-      // --- 4 WDO ---
-      SetRowConfig(11, "WDO-05", "WDO_PA_CLUSTER_NWE",    true,  5,   InpWdoBaseMagic + 5,   dt_new,  510, 64.9, 1.32,  5750.0,  720.0,  845.0,  5);
-      SetRowConfig(12, "WDO-07", "WDO_OF_CLIMAX_UC",      true,  7,   InpWdoBaseMagic + 7,   dt_new,  288, 57.6, 1.38,  3320.0,  660.0,  715.0,  5);
-      SetRowConfig(13, "WDO-10", "WDO_S2_NWE_FLIP_UC",    true,  10,  InpWdoBaseMagic + 10,  dt_new,  202, 51.5, 1.48,  3345.0,  790.0,  915.0, 11);
-      SetRowConfig(14, "C5-WDO", "WDO_NWE50_VWAP_MR",     true,  111, InpWdoBaseMagic + 111, dt_new,  118, 47.5, 1.56,  2790.0,  545.0,  545.0,  4);
+      SetRowConfig(8,  "C8-WIN", "WIN_WALL_FLIP_NEG",     false, 113, InpWinBaseMagic + 113, dt_new,  215, 38.1, 1.36,  3929.0, 1297.0, 1645.0, 12);
+      SetRowConfig(9,  "C1-WIN", "WIN_SPRING_WALL_VWAP",  false, 114, InpWinBaseMagic + 114, dt_new,  112, 42.0, 1.46,  1712.0,  359.0,  441.0,  7);
+      // --- 3 WDO (WDO-07 removido) ---
+      SetRowConfig(10, "WDO-05", "WDO_PA_CLUSTER_NWE",    true,  5,   InpWdoBaseMagic + 5,   dt_new,  510, 64.9, 1.32,  5750.0,  720.0,  845.0,  5);
+      SetRowConfig(11, "WDO-10", "WDO_S2_NWE_FLIP_UC",    true,  10,  InpWdoBaseMagic + 10,  dt_new,  202, 51.5, 1.48,  3345.0,  790.0,  915.0, 11);
+      SetRowConfig(12, "C5-WDO", "WDO_NWE50_VWAP_MR",     true,  111, InpWdoBaseMagic + 111, dt_new,  118, 47.5, 1.56,  2790.0,  545.0,  545.0,  4);
 
-      SetRowConfig(IDX_SUMMARY_WIN,       "WIN 11", "SUBTOTAL INDICE (11 ROBOS)",  false, 99,  0, dt_new, 2415, 48.3, 1.43, 33826.0, 1217.0, 1593.0, 11);
-      SetRowConfig(IDX_SUMMARY_WDO,       "WDO 04", "SUBTOTAL DOLAR (04 ROBOS)",   true,  99,  0, dt_new, 1118, 58.8, 1.39, 15205.0, 1500.0, 1730.0,  7);
-      SetRowConfig(IDX_SUMMARY_PORTFOLIO, "TOTAL",  "DEMO 15 MASTER (FULL 80/20)", false, 100, 0, dt_new, 3533, 51.6, 1.42, 49031.0, 1280.0, 1554.0, 11);
+      SetRowConfig(IDX_SUMMARY_WIN,       "WIN 10", "SUBTOTAL INDICE (10 ROBOS)",  false, 99,  0, dt_new, 2298, 48.9, 1.44, 31325.0, 1137.0, 1433.0, 13);
+      SetRowConfig(IDX_SUMMARY_WDO,       "WDO 03", "SUBTOTAL DOLAR (03 ROBOS)",   true,  99,  0, dt_new,  830, 59.4, 1.42, 11885.0,  820.0,  945.0,  7);
+      SetRowConfig(IDX_SUMMARY_PORTFOLIO, "TOTAL",  "DEMO 13 MASTER (FULL 80/20)", false, 100, 0, dt_new, 3128, 51.7, 1.43, 43210.0, 1276.0, 1579.0, 10);
      }
   }
 
@@ -284,7 +281,7 @@ int FindRowByMagic(ulong magic)
 string GetPersistentStateFileName()
   {
    long login = AccountInfoInteger(ACCOUNT_LOGIN);
-   return StringFormat("magicwalls_monitor_records_v7_%d_%I64d.csv", (int)InpPortfolioMode, login);
+   return StringFormat("magicwalls_monitor_records_v8_%d_%I64d.csv", (int)InpPortfolioMode, login);
   }
 
 //+------------------------------------------------------------------+
@@ -732,9 +729,9 @@ void RenderDashboardPanel()
 
    // Labels divididos em Esquerda/Direita (<60 chars cada) para nunca truncar no limite de 63 chars do MT5
    string dd_mode_str = (InpBtDdReference == BT_DD_BY_DAY) ? "DD Diario 2026" : "DD Trade 2026";
-   string title_l = (InpPortfolioMode == MW_PORT_15_DEMO)
-                    ? "MAGIC WALLS MONITOR | DEMO 15 MASTER (FULL 80/20)"
-                    : "MAGIC WALLS MONITOR | REAL 10 SEM-FLUXO (ZERO SG)";
+   string title_l = (InpPortfolioMode == MW_PORT_13_DEMO)
+                    ? "MAGIC WALLS MONITOR | DEMO 13 MASTER (FULL 80/20)"
+                    : "MAGIC WALLS MONITOR | REAL 09 SEM-FLUXO (ZERO SG)";
    string title_r = StringFormat("Ref BT: %s | Atualizado: %s",
                                  dd_mode_str, TimeToString(TimeCurrent(), TIME_DATE | TIME_SECONDS));
    UpsertLabel(g_prefix + "LBL_TITLE",   x0 + 10,  y0 + 6, title_l, C'100,210,255', InpFontSize + 1);
@@ -1506,7 +1503,7 @@ int OnInit()
    LoadPersistentRecords();
    EventSetTimer(1); // Checagem de Stop Diário a cada 1 segundo
    RefreshMonitor(true);
-   PrintFormat("[MAGIC WALLS MONITOR v5.01] Inicializado (%d Robos | Modo=%d | Inicio=18/12/2026) | Stop Diário: %s | Global=-R$ %.0f | WIN=-R$ %.0f | WDO=-R$ %.0f",
+   PrintFormat("[MAGIC WALLS MONITOR v5.02] Inicializado (%d Robos | Modo=%d | Inicio=18/12/2026) | Stop Diário: %s | Global=-R$ %.0f | WIN=-R$ %.0f | WDO=-R$ %.0f",
                g_monitored_robots, (int)InpPortfolioMode,
                (InpEnableDailyStop ? "ON" : "OFF"), InpMaxDailyLossGlobal, InpMaxDailyLossWin, InpMaxDailyLossWdo);
    return(INIT_SUCCEEDED);

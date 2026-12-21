@@ -10,8 +10,8 @@ description: >-
 # Magic Walls — Operações MT5, Paridade & Deploy Seguro
 
 ## 1. Mapa Fixo de Terminais & Separação Real vs Demo
-- **REAL `2004051` (`XPMT5-PRD`)**: hash `FB9A56D617EDDDFE29EE54EBEFFE96C1` (`C:\Program Files\MetaTrader 5 Terminal`) → recebe **apenas `MagicWalls_10_Real`** (100% Sem-Fluxo 80/20, zero `CopyTicksRange`, zero SmartGrid).
-- **DEMO `62033102` (`XPMT5-DEMO`)**: hash `84C7E99445FB5608A3EF549AD3602AC1` (`C:\Program Files\MetaTrader 5 Terminal - milhao`) → recebe **apenas `MagicWalls_15_Demo`** (15 robôs Master, incluindo Fluxo 80/20 e Painel).
+- **REAL `2004051` (`XPMT5-PRD`)**: hash `FB9A56D617EDDDFE29EE54EBEFFE96C1` (`C:\Program Files\MetaTrader 5 Terminal`) → recebe **apenas `MagicWalls_9_Real`** (100% Sem-Fluxo 80/20, sem `WDO-07`, zero `CopyTicksRange`, zero SmartGrid).
+- **DEMO `62033102` (`XPMT5-DEMO`)**: hash `84C7E99445FB5608A3EF549AD3602AC1` (`C:\Program Files\MetaTrader 5 Terminal - milhao`) → recebe **apenas `MagicWalls_13_Demo`** (13 robôs Master, sem `WDO-07` e `T1`, mantendo `C8`, incluindo Fluxo 80/20 e Painel).
 - **Tester Offline Isolado**: hash `5DAC0E7DCAAAECC3D89822F8044C30A4` (`C:\Program Files\MetaTrader 5 Terminal - milhao - Copia\terminal64.exe`).
 - **Compilador**: `C:\Program Files\MetaTrader 5 Terminal\metaeditor64.exe` (usar `/inc:"...\MQL5"` quando compilar no Tester isolado).
 - **Proibições absolutas**:

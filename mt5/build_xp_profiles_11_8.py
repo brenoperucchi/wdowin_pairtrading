@@ -605,26 +605,43 @@ def sync_everything_to_terminals(term_dirs: list, profile_names: list, terminal_
                 _safe_copy2(f, os.path.join(ind_dst, os.path.basename(f)))
         safe_remove_path(os.path.join(mql5_dir, "Indicators", "Jumba_GEX_NWE"))
 
-        # 4. Profiles (instala apenas MagicWalls_8..11; preserva graficos manuais extras sem EA e remove antigos)
+        # 4. Profiles (instala apenas perfis ativos; preserva graficos manuais extras sem EA e remove antigos)
         for prof_sub in [
             os.path.join(mql5_dir, "Profiles", "Charts"),
             os.path.join(tdir, "profiles", "Charts"),
         ]:
             os.makedirs(prof_sub, exist_ok=True)
+            legacy_manual_chrs = []
             for existing in os.listdir(prof_sub):
                 full_p = os.path.join(prof_sub, existing)
                 if os.path.isdir(full_p) and (existing.startswith("Jumba_") or (existing.startswith("MagicWalls_") and existing not in keep_set)):
+                    if existing.startswith("MagicWalls_"):
+                        for chr_fp in sorted(glob.glob(os.path.join(full_p, "*.chr"))):
+                            txt = _read_chr_text(chr_fp)
+                            if "<expert>" not in txt.lower():
+                                legacy_manual_chrs.append(txt)
                     safe_remove_path(full_p)
             for pname in active_profiles:
                 src_p = os.path.join(PROFILES_DIR, pname)
                 dst_p = os.path.join(prof_sub, pname)
                 manual_chrs = []
+                seen_manual_keys = set()
+
+                def _add_manual_chr(m_txt: str) -> None:
+                    id_m = re.search(r"^id=(\S+)", m_txt, re.M)
+                    key = id_m.group(1).strip() if id_m else re.sub(r"\s+", " ", m_txt.strip())
+                    if key not in seen_manual_keys:
+                        seen_manual_keys.add(key)
+                        manual_chrs.append(m_txt)
+
                 if os.path.isdir(dst_p):
                     for chr_fp in sorted(glob.glob(os.path.join(dst_p, "*.chr"))):
                         txt = _read_chr_text(chr_fp)
                         if "<expert>" not in txt.lower():
-                            manual_chrs.append(txt)
+                            _add_manual_chr(txt)
                     safe_remove_path(dst_p)
+                for l_txt in legacy_manual_chrs:
+                    _add_manual_chr(l_txt)
                 shutil.copytree(src_p, dst_p)
                 if manual_chrs:
                     base_chrs = sorted(glob.glob(os.path.join(dst_p, "*.chr")))
@@ -673,22 +690,22 @@ if __name__ == "__main__":
     migrate_common_files()
     term_dirs = update_and_compile_all()
 
-    SIDS_10_REAL = [
+    SIDS_9_REAL = [
         "EST_04", "EST_07", "EST_09", "EST_10", "L3_WIN", "C4_WIN",
-        "WDO_05", "WDO_07", "WDO_10", "C5_WDO",
+        "WDO_05", "WDO_10", "C5_WDO",
     ]
-    UC_REAL = {"EST_04", "WDO_07", "WDO_10"}  # 100% Sem-Fluxo 80/20 (EST-07 Base sem imp3!)
+    UC_REAL = {"EST_04", "WDO_10"}  # 100% Sem-Fluxo 80/20 (WDO-07 removido!)
 
-    SIDS_15_DEMO = [
+    SIDS_13_DEMO = [
         "EST_04", "EST_07", "EST_09", "EST_10", "L3_WIN", "C4_WIN",
-        "PAINEL_WIN", "T3_WIN", "T1_WIN", "C8_WIN", "C1_WIN",
-        "WDO_05", "WDO_07", "WDO_10", "C5_WDO",
+        "PAINEL_WIN", "T3_WIN", "C8_WIN", "C1_WIN",
+        "WDO_05", "WDO_10", "C5_WDO",
     ]
-    UC_DEMO = {"EST_04", "EST_07", "WDO_07", "WDO_10"}  # Full Master (EST-07 com imp3 80/20!)
+    UC_DEMO = {"EST_04", "EST_07", "WDO_10"}  # Full Master (WDO-07 e T1 removidos; C8 mantido!)
 
     profiles_to_build = [
-        ("MagicWalls_10_Real", SIDS_10_REAL, False, 950.0, 400.0, 0.0, UC_REAL, 0),
-        ("MagicWalls_15_Demo", SIDS_15_DEMO, False, 950.0, 400.0, 0.0, UC_DEMO, 1),
+        ("MagicWalls_9_Real", SIDS_9_REAL, False, 950.0, 400.0, 0.0, UC_REAL, 0),
+        ("MagicWalls_13_Demo", SIDS_13_DEMO, False, 950.0, 400.0, 0.0, UC_DEMO, 1),
     ]
 
     built_names = []
@@ -714,11 +731,11 @@ if __name__ == "__main__":
         if os.path.isdir(full_p) and (existing.startswith("Jumba_") or (existing.startswith("MagicWalls_") and existing not in keep_set)):
             safe_remove_path(full_p)
 
-    # Conta REAL 2004051 recebe APENAS MagicWalls_10_Real (10 Sem-Fluxo);
-    # Conta DEMO 62033102 recebe APENAS MagicWalls_15_Demo (15 Master)!
+    # Conta REAL 2004051 recebe APENAS MagicWalls_9_Real (9 Sem-Fluxo, sem WDO-07);
+    # Conta DEMO 62033102 recebe APENAS MagicWalls_13_Demo (13 Master, sem WDO-07 e T1, mantendo C8)!
     terminal_profile_map = {
-        "FB9A56D617EDDDFE29EE54EBEFFE96C1": ["MagicWalls_10_Real"],
-        "84C7E99445FB5608A3EF549AD3602AC1": ["MagicWalls_15_Demo"],
+        "FB9A56D617EDDDFE29EE54EBEFFE96C1": ["MagicWalls_9_Real"],
+        "84C7E99445FB5608A3EF549AD3602AC1": ["MagicWalls_13_Demo"],
     }
     sync_everything_to_terminals(term_dirs, built_names, terminal_profile_map=terminal_profile_map)
-    print("\n[SUCESSO TOTAL] REAL (2004051)=MagicWalls_10_Real | DEMO (62033102)=MagicWalls_15_Demo!")
+    print("\n[SUCESSO TOTAL] REAL (2004051)=MagicWalls_9_Real | DEMO (62033102)=MagicWalls_13_Demo!")
