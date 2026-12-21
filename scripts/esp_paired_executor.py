@@ -339,47 +339,39 @@ class Exec:
 
 
 def smoke(ex: Exec) -> int:
-    """Ordem de teste de 1 contrato (magic 72199): abre, põe o stop, fecha. Só para validar a mecânica."""
+    """Confere conexão, contrato, preço e margem com `order_check`, SEM enviar ordem.
+
+    Até 21/12/2026 o smoke abria e fechava 1 contrato às 09:00:30. No leilão de abertura a demo executava a preços
+    que o book real não teve (resultado de 6.715 pontos num contrato) e o saldo da conta ficava distorcido. O
+    `order_check` valida a mesma requisição no terminal e não chega à corretora: nenhuma posição é aberta.
+    """
     marker = os.path.join(OUTDIR, f"smoke_ok_{dt.date.today()}")
     if os.path.exists(marker):
         print("smoke já passou hoje, nada a fazer")
         return 0
+    term = mt5.terminal_info()
+    if term is None or not term.connected:
+        print("terminal sem conexão com a corretora")
+        return 1
+    if not term.trade_allowed:
+        print("aviso: Algo Trading desligado no terminal; o executor não vai conseguir operar")
     # na abertura o leilão pode atrasar uns minutos: tenta de novo por até ~6 min antes de desistir do dia
-    r = None
     for attempt in range(12):
         tk = ex.tick()
         if tk is not None and tk.ask > 0:
             print("simbolo", ex.sym, "tick", tk.bid, tk.ask, "hora do servidor", ex.now(), "tentativa", attempt + 1)
             req = dict(action=mt5.TRADE_ACTION_DEAL, symbol=ex.sym, volume=1.0, type=mt5.ORDER_TYPE_BUY, price=tk.ask,
-                       deviation=DEVIATION, magic=72199, comment="OP|TEST|T")
-            r = ex.send(req)
-            print("abertura:", r)
-            if r is not None and r.retcode == mt5.TRADE_RETCODE_DONE:
-                break
+                       deviation=DEVIATION, magic=72199, comment="OP|TEST|T", type_filling=ex.fills()[0],
+                       type_time=mt5.ORDER_TIME_GTC)
+            r = mt5.order_check(req)            # só valida; nunca mt5.order_send aqui
+            print("checagem:", r)
+            if r is not None and r.retcode == 0:
+                open(marker, "w").write(ex.now().isoformat())
+                return 0
         else:
             print("sem preço ainda para", ex.sym, "tentativa", attempt + 1)
         time.sleep(30)
-    if r is None or r.retcode != mt5.TRADE_RETCODE_DONE:
-        return 1
-    time.sleep(1.5)
-    pos = [p for p in mt5.positions_get(symbol=ex.sym) or [] if p.magic == 72199]
-    if not pos:
-        print("posicao nao encontrada")
-        return 1
-    p = pos[0]
-    print("posicao:", p.ticket, p.price_open, "sl", p.sl)
-    print("stop ok:", ex.set_sl(p.ticket, rt(p.price_open - 200), "TEST", "T"))
-    time.sleep(1.0)
-    p = mt5.positions_get(ticket=p.ticket)[0]
-    print("sl agora:", p.sl)
-    ex.close_pos(p, dict(sid="TEST", leg="T"), "smoke")
-    time.sleep(1.5)
-    left = [q.ticket for q in mt5.positions_get(symbol=ex.sym) or [] if q.magic == 72199]
-    print("posicoes restantes magic 72199:", left)
-    if left:
-        return 1
-    open(marker, "w").write(ex.now().isoformat())
-    return 0
+    return 1
 
 
 def main() -> int:
