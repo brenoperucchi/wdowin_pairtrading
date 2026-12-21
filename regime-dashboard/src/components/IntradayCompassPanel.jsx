@@ -9,6 +9,7 @@ import { parseEnum, useUrlParam } from "../utils/urlState";
 import { MT5_TOP6_SET, WALLS_FLOW_6_IDS, filterSignalsForHost } from "../utils/signalFilters";
 import FlashNumber from "./FlashNumber";
 import OpsCapitalDrawer from "./OpsCapitalDrawer";
+import { flowViewLabel, nextFlowView } from "../utils/flowView.js";
 
 // Cor única das LINHAS de divergência (compra e venda, preço e fluxo). O NÚMERO da operação mantém a cor da direção
 // (verde compra, vermelho venda). Violeta não é usado em candles, paredes, fluxo nem AVWAP.
@@ -2056,9 +2057,15 @@ function FluxoRealAsgChart({
                                     type="button"
                                     className="mw-btn"
                                     data-active="true"
-                                    onClick={() => setSmWinVisualMode(m => (m === "HIST_LINE" ? "LINE" : m === "LINE" ? "HIST" : "HIST_LINE"))}
+                                    data-testid="flow-view"
+                                    title="Subpainel de fluxo: com as operações (C1, V2...) ou a janela de fluxo em histograma e linha"
+                                    onClick={() => {
+                                        const nx = nextFlowView(flowSubMode, smWinVisualMode);
+                                        setFlowSubMode(nx.flowSubMode);
+                                        setSmWinVisualMode(nx.smWinVisualMode);
+                                    }}
                                 >
-                                    {smWinVisualMode === "HIST_LINE" ? "Hist + linha" : smWinVisualMode === "LINE" ? "Linha" : "Histograma"}
+                                    {flowViewLabel(flowSubMode, smWinVisualMode)}
                                 </button>
                             </>
                         )}

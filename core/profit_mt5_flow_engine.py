@@ -2106,6 +2106,15 @@ class ProfitMt5FlowEngine:
                     cached_snap["portfolio_4_sistematicas"] = p4
                 except Exception:
                     pass
+                # Narrador de confluência (Miqueias, 07062a2): perdido no merge de 18/12, restaurado (issue #6)
+                if "confluence_narrator" not in cached_snap:
+                    try:
+                        from core.confluence_narrator import build_confluence_narrator
+                        cached_snap["confluence_narrator"] = build_confluence_narrator(
+                            cached_snap.get("WIN"), cached_snap.get("WDO"), target_date, is_live=False
+                        )
+                    except Exception:
+                        pass
                 return cached_snap
 
         import json as _json
@@ -2378,6 +2387,11 @@ class ProfitMt5FlowEngine:
             snap["portfolio_4_sistematicas"] = gex_dealer_engine_singleton.build_portfolio_4_sistematicas_payload(snap)
         except Exception:
             pass
+        try:
+            from core.confluence_narrator import build_confluence_narrator
+            snap["confluence_narrator"] = build_confluence_narrator(win_payload, wdo_payload, target_date, is_live=False)
+        except Exception:
+            pass
         has_any_bars = bool(win_payload.get("m5_cvd_series") or wdo_payload.get("m5_cvd_series"))
         if has_any_bars:
             self._historical_cache[target_date] = snap
@@ -2620,6 +2634,11 @@ class ProfitMt5FlowEngine:
                 self._portfolio_cache_ts = now_p4
             if self._portfolio_cache is not None:
                 self._cached_payload["portfolio_4_sistematicas"] = self._portfolio_cache
+        except Exception:
+            pass
+        try:
+            from core.confluence_narrator import build_confluence_narrator
+            self._cached_payload["confluence_narrator"] = build_confluence_narrator(win_payload, wdo_payload, today_str, is_live=True)
         except Exception:
             pass
         return self._cached_payload

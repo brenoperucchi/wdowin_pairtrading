@@ -2766,7 +2766,9 @@ async def post_operacoes(request: Request):
     registro ao vivo. Corpo: {asset, date, bars: [{time, open, high, low, close, wave}], walls: [{type, price}]}."""
     try:
         from core.div_ops_ledger import replay_from_request
-        return {"ok": True, "ledger": replay_from_request(await request.json())}
+        # replay de dia inteiro é CPU pura: fora do event loop (issue #6 do Miqueias)
+        body = await request.json()
+        return {"ok": True, "ledger": await asyncio.to_thread(replay_from_request, body)}
     except Exception as e:
         return {"ok": False, "error": str(e)}
 

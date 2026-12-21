@@ -118,6 +118,9 @@ def _fake_engine(pe, monkeypatch, symbols, expected):
         TIMEFRAME_D1=16408,
     ))
     monkeypatch.setattr("gex.engine.mt5_prices.get_b3_expected_wdo_contract", lambda d=None: (expected, "WDOZ26"))
+    # o calendário do WIN também depende da data: depois de 16/12/2026 ele já devolvia WING27 e o teste de pré-pregão
+    # quebrava (relatório do Miqueias na issue #3). Aqui o calendário não opina, como no WDO com expected="".
+    monkeypatch.setattr("gex.engine.mt5_prices.get_b3_expected_win_contract", lambda d=None: ("", "WINZ26"))
     eng = pe.ProfitMt5FlowEngine.__new__(pe.ProfitMt5FlowEngine)
     eng.win_state = types.SimpleNamespace(active_contract="WINZ26")
     eng.wdo_state = types.SimpleNamespace(active_contract="WDOZ26")  # ligado desde sexta

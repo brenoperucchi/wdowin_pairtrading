@@ -32,10 +32,36 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
+# Operações do motor único (core/div_ops_ledger.py), as mesmas do publicador da nuvem (issue #4 do Miqueias, 21/12/2026):
+# sem `caminho_a.ops_ledger` no snapshot o painel pede POST /api/compass/operacoes, que o espelho não atende.
 try:
-    from scripts.cloud_publisher import _attach_precomputed_divs
-except Exception:
-    _attach_precomputed_divs = None
+    from scripts.cloud_publisher import _attach_ops_ledger, _ops_ledger_views
+    from core.div_ops_ledger import OpsLedger
+except Exception as _exc:  # sem o motor, o espelho segue sem as operações (e avisa)
+    _attach_ops_ledger = _ops_ledger_views = OpsLedger = None
+    print(f"[AVISO] motor unico indisponivel no publicador do Firebase: {_exc!r}", flush=True)
+
+# Diretório próprio: o publicador da nuvem pode rodar na mesma máquina e grava em ~/.local/state/magicwalls/ops_ledger
+FIREBASE_OPS_LEDGER_DIR = os.environ.get("MW_FIREBASE_OPS_LEDGER_DIR") or os.path.expanduser(
+    "~/.local/state/magicwalls/ops_ledger_firebase")
+_OPS_LEDGER: Any = None
+
+
+def _attach_ops(data: Any) -> bool:
+    """Grava o registro do dia do snapshot (WIN e WDO) e anexa em caminho_a.ops_ledger. Nunca derruba o envio."""
+    global _OPS_LEDGER
+    if OpsLedger is None or not isinstance(data, dict):
+        return False
+    try:
+        if _OPS_LEDGER is None:
+            os.makedirs(FIREBASE_OPS_LEDGER_DIR, exist_ok=True)
+            _OPS_LEDGER = OpsLedger(FIREBASE_OPS_LEDGER_DIR)
+        views = _ops_ledger_views(_OPS_LEDGER, data)
+        _attach_ops_ledger([data], views)
+        return bool(views)
+    except Exception as e:
+        print(f"[AVISO] ops_ledger no Firebase: {e!r}", flush=True)
+        return False
 
 DATABASE_URL = "https://wdo-win-dashboard-default-rtdb.firebaseio.com"
 SERVICE_ACCOUNT_PATH = os.path.join(ROOT, "serviceAccountKey.json")
@@ -235,11 +261,7 @@ def sync_compass_hist(
         data = _fetch_json(source_url, f"/api/compass/etapa1?{qs}", timeout=35.0, retries=2)
         if not data or not data.get("ok"):
             continue
-        if _attach_precomputed_divs is not None:
-            try:
-                _attach_precomputed_divs(data, include_trades=False)
-            except Exception:
-                pass
+        _attach_ops(data)
         avail = []
         if len(today_date) == 10:
             avail.append(today_date)
@@ -287,11 +309,7 @@ def sync_compass(
             cached_hist_dates = synced_hist
             last_hist_day = today_date
 
-    if _attach_precomputed_divs is not None:
-        try:
-            _attach_precomputed_divs(data, include_trades=False)
-        except Exception:
-            pass
+    _attach_ops(data)
 
     _trim_available_dates(data, cached_hist_dates)
     ignore_keys = ("timestamp",) if b3_session else ("timestamp", "updated_at")

@@ -178,6 +178,11 @@ export async function firebaseMirrorFetch(url, options = {}) {
     if (pathname === "/api/compass/divergencias_motor" && method === "POST") {
         return makeJsonResponse({ ok: false, divergences: [] }, 200);
     }
+    // O registro das operações vem no snapshot (caminho_a.ops_ledger); dia sem registro fica sem operações, sem 403
+    // (issue #4 do Miqueias).
+    if (pathname === "/api/compass/operacoes" && method === "POST") {
+        return makeJsonResponse({ ok: false, error: "Espelho Firebase: operações só pelo snapshot publicado." }, 200);
+    }
     if (method !== "GET" && method !== "HEAD") {
         return makeJsonResponse({ ok: false, error: "Espelho Firebase somente-leitura." }, 403);
     }
