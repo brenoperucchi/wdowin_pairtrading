@@ -435,7 +435,8 @@ InpDrawLevels=true
 InpShowHud=false
 InpWdoSymbol={wdo_sym}
 InpUseFlowFilter={flow_str}{uc_line}
-InpMaxEntryTime={win_max_entry}"""
+InpMaxEntryTime={win_max_entry}
+InpBlockOnStaleWalls=true"""
         else:
             uc_line = f"\nInpUseUcFilter={'true' if rid in uc_enabled_rids else 'false'}" if rid in ("WDO_07", "WDO_10") else ""
             extra_wdo = "\nInpBlockPutWall=true\nInpFlipAvoidPts=10.0" if rid in ("WDO_05", "WDO_07") else ""
@@ -446,7 +447,8 @@ InpExecMode=0
 InpDrawGexLevels=true
 InpShowHud=true
 InpUseFlowFilter={flow_str}{uc_line}
-InpMaxEntryTime={wdo_max_entry}{extra_wdo}"""
+InpMaxEntryTime={wdo_max_entry}{extra_wdo}
+InpBlockOnStaleWalls=true"""
 
         chr_text = make_chart_chr(
             chart_id=chart_id,

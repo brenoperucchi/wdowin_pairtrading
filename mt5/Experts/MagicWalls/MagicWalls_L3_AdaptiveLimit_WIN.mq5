@@ -151,11 +151,11 @@ double ClampVal(const double v, const double lo, const double hi)
 ENUM_ORDER_TYPE_TIME GetValidOrderTimeType()
   {
    long flags = SymbolInfoInteger(_Symbol, SYMBOL_EXPIRATION_MODE);
-   if((flags & SYMBOL_EXPIRATION_GTC) != 0)
-      return ORDER_TIME_GTC;
    if((flags & SYMBOL_EXPIRATION_DAY) != 0)
       return ORDER_TIME_DAY;
-   return ORDER_TIME_GTC;
+   if((flags & SYMBOL_EXPIRATION_GTC) != 0)
+      return ORDER_TIME_GTC;
+   return ORDER_TIME_DAY;
   }
 
 double ComputeWallsMedian()

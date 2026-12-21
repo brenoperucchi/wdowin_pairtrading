@@ -17,6 +17,7 @@ input bool                     InpShowHud          = true;                      
 input bool                     InpUseFlowFilter    = false;                        // Filtro de Fluxo Institucional Nativo (CopyTicks)
 input bool                     InpUseUcFilter      = false;                        // Filtro ULTRA_CLEAN (WDO-07: dir*(close-nwe)/atr <= -0.25)
 input string                   InpMaxEntryTime     = "15:00";                      // Horario Limite Novas Entradas (HH:MM, vazio=off)
+input bool                     InpBlockOnStaleWalls = true;                        // Bloquear Novas Entradas se Walls Desatualizadas (>09:00)
 input bool                     InpBlockPutWall     = true;                         // Bloquear Entradas em Put Wall (-GEX) [NO_PUT_WALL]
 input double                   InpFlipAvoidPts     = 10.0;                         // Zona de Bloqueio ao Redor do GammaFlip (pts, 0=off) [NO_FLIP_10]
 
@@ -30,6 +31,7 @@ int OnInit()
    ExtEngine.SetUseFlowFilter(InpUseFlowFilter);
    ExtEngine.SetUseUCFilter(InpUseUcFilter);
    ExtEngine.SetMaxEntryTime(InpMaxEntryTime);
+   ExtEngine.SetBlockOnStaleWalls(InpBlockOnStaleWalls);
    ExtEngine.SetGexEntryFilters(InpBlockPutWall, InpFlipAvoidPts);
    return(INIT_SUCCEEDED);
   }

@@ -19,6 +19,7 @@ input string              InpWdoSymbol     = "WDO$N"; // Símbolo do Dólar (se 
 input bool                InpUseFlowFilter = false;   // Filtro de Fluxo Institucional Nativo (CopyTicks)
 input bool                InpUseUcFilter   = false;   // Filtro ULTRA_CLEAN (EST-07: Fluxo 80/20 imp3 >= 0)
 input string              InpMaxEntryTime  = "16:00"; // Horario Limite Novas Entradas (HH:MM, vazio=off)
+input bool                InpBlockOnStaleWalls = true; // Bloquear Novas Entradas se Walls Desatualizadas (>09:00)
 
 CMagicWallsGexNweEngine g_engine;
 
@@ -34,6 +35,7 @@ int OnInit()
    g_engine.SetUseFlowFilter(InpUseFlowFilter);
    g_engine.SetUseUCFilter(InpUseUcFilter);
    g_engine.SetMaxEntryTime(InpMaxEntryTime);
+   g_engine.SetBlockOnStaleWalls(InpBlockOnStaleWalls);
    return(INIT_SUCCEEDED);
   }
 

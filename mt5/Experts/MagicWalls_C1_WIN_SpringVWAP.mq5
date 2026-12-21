@@ -144,6 +144,12 @@ void OnTick()
       g_in_pos        = false;
       g_entry_bar_idx = -1;
      }
+   else if(!MQLInfoInteger(MQL_TESTER) && g_walls.m_n == 0)
+     {
+      g_walls.LoadDate(b1_date);
+      if(g_walls.m_n > 0)
+         BuildStrongLevels();
+     }
 
    int    pos_dir = 0;
    double pos_ep = 0.0, pos_sl = 0.0, pos_tp = 0.0;

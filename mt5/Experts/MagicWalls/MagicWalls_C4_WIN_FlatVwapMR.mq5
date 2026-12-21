@@ -57,7 +57,30 @@ int OnInit()
    g_in_pos        = false;
    g_entry_bar_idx = -1;
 
-      if(!MQLInfoInteger(MQL_TESTER)) { g_eng.ReplayTodayClosedBars(_Symbol, g_flow, false); if(g_eng.m_nb > 0) g_last_bar_time = g_eng.m_bars[g_eng.m_nb - 1].bar_time; }
+   if(!MQLInfoInteger(MQL_TESTER))
+     {
+      g_eng.ReplayTodayClosedBars(_Symbol, g_flow, false);
+      if(g_eng.m_nb > 0)
+        {
+         g_last_bar_time = g_eng.m_bars[g_eng.m_nb - 1].bar_time;
+         g_cur_date      = MW_DateStr(g_last_bar_time);
+         int    pdir = 0; double pep = 0.0, psl = 0.0, ptp = 0.0; ulong ptk = 0;
+         if(g_exec.HasPosition(pdir, pep, psl, ptp, ptk))
+           {
+            g_in_pos        = true;
+            g_entry_bar_idx = MW_LoadDailyIntGV("MW_LAB_ENTIDX", InpMagic, g_cur_date);
+            if(g_entry_bar_idx < 0)
+              {
+               datetime pos_t = (datetime)PositionGetInteger(POSITION_TIME);
+               g_entry_bar_idx = g_eng.m_nb;
+               for(int b = 0; b < g_eng.m_nb; b++)
+                 {
+                  if(g_eng.m_bars[b].bar_time + 300 > pos_t) { g_entry_bar_idx = b; break; }
+                 }
+              }
+           }
+        }
+     }
    return(INIT_SUCCEEDED);
   }
 
@@ -95,6 +118,7 @@ void OnTick()
       g_busy_until    = -1;
       g_in_pos        = false;
       g_entry_bar_idx = -1;
+      MW_ClearDailyIntGV("MW_LAB_ENTIDX", InpMagic);
      }
 
    int    pos_dir = 0;
@@ -117,6 +141,7 @@ void OnTick()
       g_in_pos        = false;
       g_busy_until    = i + InpCooldownBars;
       g_entry_bar_idx = -1;
+      MW_ClearDailyIntGV("MW_LAB_ENTIDX", InpMagic);
      }
 
    if(has_pos)
@@ -130,6 +155,7 @@ void OnTick()
          g_in_pos        = false;
          g_busy_until    = i + InpCooldownBars;
          g_entry_bar_idx = -1;
+         MW_ClearDailyIntGV("MW_LAB_ENTIDX", InpMagic);
         }
       return;
      }
@@ -180,6 +206,7 @@ void OnTick()
         {
          g_in_pos        = true;
          g_entry_bar_idx = g_eng.m_nb;
+         MW_SaveDailyIntGV("MW_LAB_ENTIDX", InpMagic, g_cur_date, g_entry_bar_idx);
         }
      }
   }

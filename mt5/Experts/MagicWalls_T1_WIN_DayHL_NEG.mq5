@@ -77,7 +77,8 @@ void ResetSessionState(string dstr, datetime ref_time)
   {
    g_cur_sess_date      = dstr;
    g_day_start_time     = ref_time - (ref_time % 86400);
-   g_day_trades         = 0;
+   int saved_tr         = MW_LoadDailyIntGV("MW_LAB_TRADES", InpMagic, dstr);
+   g_day_trades         = (saved_tr >= 0) ? saved_tr : 0;
    g_next_eligible_idx  = 0;
    g_in_pos             = false;
    g_pos_entry_bar_time = 0;
@@ -209,6 +210,7 @@ void OnTick()
          g_pending_active = false;
          g_in_pos         = true;
          g_day_trades++;
+         MW_SaveDailyIntGV("MW_LAB_TRADES", InpMagic, g_cur_sess_date, g_day_trades);
          datetime p_time = (datetime)PositionGetInteger(POSITION_TIME);
          g_pos_entry_bar_time = (p_time > 0) ? FloorM5BarTime(p_time) : st.bar_time;
 
@@ -232,6 +234,7 @@ void OnTick()
          if(cur_deals > g_pending_deals_ref)
            {
             g_day_trades++;
+            MW_SaveDailyIntGV("MW_LAB_TRADES", InpMagic, g_cur_sess_date, g_day_trades);
             g_next_eligible_idx = idx + InpCooldown;
            }
          g_pending_active = false;
@@ -349,6 +352,7 @@ void OnTick()
          g_in_pos             = true;
          g_pending_active     = false;
          g_day_trades++;
+         MW_SaveDailyIntGV("MW_LAB_TRADES", InpMagic, g_cur_sess_date, g_day_trades);
          g_pos_entry_bar_time = bar0_time;
         }
       else
