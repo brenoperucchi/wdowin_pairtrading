@@ -396,37 +396,98 @@ def get_b3_expected_win_contract(ref_date=None):
     return expected_symbol, expiring_symbol, active_expiry
 
 
-def get_b3_expected_wdo_contract(ref_date=None):
+_WDO_CODES = {
+    1: "F", 2: "G", 3: "H", 4: "J", 5: "K", 6: "M",
+    7: "N", 8: "Q", 9: "U", 10: "V", 11: "X", 12: "Z",
+}
+_WDO_CODE_TO_MONTH = {v: k for k, v in _WDO_CODES.items()}
+_WDO_SYMBOL_RE = re.compile(r"^WDO([FGHJKMNQUVXZ])(\d{2})$")
+# Antecipações configuradas de rolagem WDO (alinha painel e robôs MT5 — R-0.6)
+_WDO_EARLY_ROLL_DATES = {
+    (2026, 12): datetime(2026, 12, 28).date(),
+}
+
+
+def _advance_b3_business_days(ref_date, n_days):
+    cur = ref_date
+    for _ in range(max(0, int(n_days))):
+        cur = _next_b3_business_day(cur)
+    return cur
+
+
+def _prev_wdo_symbol(sym):
+    m = _WDO_SYMBOL_RE.match(str(sym or "").strip().upper())
+    if not m:
+        return None
+    month = _WDO_CODE_TO_MONTH[m.group(1)]
+    year = 2000 + int(m.group(2))
+    prev_m = month - 1 if month > 1 else 12
+    prev_y = year if month > 1 else year - 1
+    return f"WDO{_WDO_CODES[prev_m]}{str(prev_y)[2:]}"
+
+
+def get_b3_expected_wdo_contract(ref_date=None, roll_lead_bdays=None):
     """
     Determina de forma determinística o contrato WDO ativo para o pregão de `ref_date`.
-    Na B3, o WDO vence no 1º dia útil do mês, mas a liquidez inteira rola no
-    ÚLTIMO dia útil do mês anterior (dia de formação da PTAX de liquidação).
+    Na B3, o WDO vence no 1º dia útil do mês e a liquidez rola oficialmente no último
+    dia útil do mês anterior (PTAX), podendo ser antecipada de forma configurável (R-0.6):
+      - `MW_WDO_SYMBOL`: override explícito para o pregão atual (ex: WDOG27)
+      - `MW_WDO_ROLL_LEAD_BDAYS` ou `roll_lead_bdays`: antecipa N dias úteis B3 antes da rolagem oficial
+      - `MW_WDO_ROLL_DATE`: data ISO (YYYY-MM-DD) de troca no mês ou `official` para usar apenas o último du
 
     Retorna:
         tuple: (expected_symbol, expiring_symbol)
-               Ex: ('WDOZ26', 'WDOX26') em 2026-10-30 (último dia útil de outubro) e novembro.
+               Ex: ('WDOZ26', 'WDOX26') em 2026-10-30 e ('WDOG27', 'WDOF27') a partir de 2026-12-28.
     """
     if ref_date is None:
+        raw_ref = None
         ref_date = datetime.now().date()
     elif isinstance(ref_date, datetime):
-        ref_date = ref_date.date()
+        raw_ref = ref_date.date()
+        ref_date = raw_ref
+    else:
+        raw_ref = ref_date
 
+    today_raw = datetime.now().date()
+    today_effective = today_raw if _is_b3_business_day(today_raw) else _next_b3_business_day(today_raw)
     effective_date = ref_date if _is_b3_business_day(ref_date) else _next_b3_business_day(ref_date)
-    next_trading_date = _next_b3_business_day(effective_date)
 
-    wdo_codes = {
-        1: 'F', 2: 'G', 3: 'H', 4: 'J', 5: 'K', 6: 'M',
-        7: 'N', 8: 'Q', 9: 'U', 10: 'V', 11: 'X', 12: 'Z'
-    }
+    env_sym = os.environ.get("MW_WDO_SYMBOL", "").strip().upper()
+    if env_sym and _WDO_SYMBOL_RE.match(env_sym) and (raw_ref is None or effective_date == today_effective):
+        return env_sym, _prev_wdo_symbol(env_sym)
 
     y = effective_date.year
     m = effective_date.month
 
-    # Se o próximo pregão útil já é no mês seguinte, hoje é o último dia útil do mês (Dia de Rolagem do WDO!)
-    is_last_bday_of_month = (next_trading_date.month != m)
+    if roll_lead_bdays is not None:
+        lead_n = max(0, int(roll_lead_bdays))
+    else:
+        try:
+            lead_n = max(0, int(os.environ.get("MW_WDO_ROLL_LEAD_BDAYS", "0") or 0))
+        except ValueError:
+            lead_n = 0
 
-    if is_last_bday_of_month:
-        # Ex: 30/10/2026 -> contrato que está fechando PTAX é Nov (X26), contrato líquido do dia é Dez (Z26)
+    roll_by_lead = (_advance_b3_business_days(effective_date, lead_n + 1).month != m)
+
+    roll_by_date = False
+    raw_roll_date = os.environ.get("MW_WDO_ROLL_DATE", "").strip()
+    if raw_roll_date.lower() in ("official", "none", "0", "false"):
+        roll_by_date = False
+    elif raw_roll_date:
+        try:
+            custom_rd = datetime.strptime(raw_roll_date[:10], "%Y-%m-%d").date()
+            roll_by_date = (y == custom_rd.year and m == custom_rd.month and effective_date >= custom_rd)
+        except ValueError:
+            early_dt = _WDO_EARLY_ROLL_DATES.get((y, m))
+            roll_by_date = bool(early_dt and effective_date >= early_dt)
+    else:
+        early_dt = _WDO_EARLY_ROLL_DATES.get((y, m))
+        roll_by_date = bool(early_dt and effective_date >= early_dt)
+
+    is_roll_window = roll_by_lead or roll_by_date
+
+    if is_roll_window:
+        # Contrato que está fechando ciclo é m+1, contrato novo alvo é m+2
         exp_m = m + 1
         exp_y = y
         if exp_m > 12:
@@ -448,8 +509,8 @@ def get_b3_expected_wdo_contract(ref_date=None):
             act_m -= 12
             act_y += 1
 
-    expected_symbol = f"WDO{wdo_codes[act_m]}{str(act_y)[2:]}"
-    expiring_symbol = f"WDO{wdo_codes[exp_m]}{str(exp_y)[2:]}"
+    expected_symbol = f"WDO{_WDO_CODES[act_m]}{str(act_y)[2:]}"
+    expiring_symbol = f"WDO{_WDO_CODES[exp_m]}{str(exp_y)[2:]}"
     return expected_symbol, expiring_symbol
 
 
