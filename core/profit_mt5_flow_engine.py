@@ -1521,10 +1521,10 @@ class SymbolMicrostructureState:
             "composite": comp,
             "walls_radar": walls_analysis,
             "all_walls": enriched_all_walls,
-            "brokers": self.brokers,
+            "brokers": {k: dict(v) for k, v in self.brokers.items()},
             "top_buyers": top_buyers,
             "top_sellers": top_sellers,
-            "m5_cvd_series": sorted_m5,
+            "m5_cvd_series": [dict(b) for b in sorted_m5],
             "volume_profile": self.compute_volume_profile_payload(),
         }
 

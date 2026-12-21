@@ -16,6 +16,7 @@ Uso: python scripts/painel_publico.py [porta=5199]
      cloudflared tunnel --url http://127.0.0.1:5199
 """
 import gzip
+import hashlib
 import json
 import mimetypes
 import os
@@ -45,6 +46,7 @@ GET_OK_5178 = {
     "/api/options-strategy-radar/equity-curves",
 }
 GET_OK_5176 = GET_OK_5178 | {
+    "/api/compass/portfolio-backtest",
     "/api/v2/regime",
     "/api/performance",
     "/api/di-regime",
@@ -54,6 +56,7 @@ GET_OK_5176 = GET_OK_5178 | {
 POST_OK = {"/api/compass/divergencias_motor"}
 MAX_BODY = 2 * 1024 * 1024
 TTL = {
+    "/api/compass/portfolio-backtest": 60.0,
     "/api/compass/m1_series": 20.0,
     "/api/history": 30.0,
     "/api/eod-walls-audit": 300.0,
@@ -65,6 +68,7 @@ TTL = {
     "/api/options-strategy-radar/equity-curves": 300.0,
 }   # demais: 3 s (etapa1 full no modo 5176: 15 s)
 MAX_STALE = {
+    "/api/compass/portfolio-backtest": 3600.0,
     "/api/eod-walls-audit": 3600.0,
     "/api/options-strategy-radar/analyze": 3600.0,
     "/api/options-strategy-radar/screener": 3600.0,
@@ -134,6 +138,8 @@ def _safe_query(path: str, query: str) -> str:
     if path == "/api/compass/etapa1":
         if MODE == "5178" or (qs.get("lite", [""])[0] in ("1", "true")):
             clean["lite"] = "1"
+    if path == "/api/compass/portfolio-backtest":
+        return urlencode({"date_str": clean["date_str"]}) if "date_str" in clean else ""
     if path == "/api/history" and "days" in qs and qs["days"]:
         try:
             d_val = max(1, min(365, int(qs["days"][0])))
