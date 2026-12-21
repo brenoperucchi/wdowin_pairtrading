@@ -92,10 +92,10 @@ Begin
 
   // --- PLOTAGENS ESPECIAIS ---
   // Plot 1: Gamma Max (Verde)
-  SetPlotColor(1, clGreen); SetPlotWidth(1, 3); Plot(GammaMax);
+  if GammaMax > 0 then begin SetPlotColor(1, clGreen); SetPlotWidth(1, 3); Plot(GammaMax); end;
 
   // Plot 2: Gamma Min (Vermelho)
-  SetPlotColor(2, clRed); SetPlotWidth(2, 3); Plot2(GammaMin);
+  if GammaMin > 0 then begin SetPlotColor(2, clRed); SetPlotWidth(2, 3); Plot2(GammaMin); end;
 
   // Plot 3: Gamma Flip (Amarelo)
   SetPlotColor(3, clYellow); SetPlotWidth(3, 2); Plot3(GammaFlip);

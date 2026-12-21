@@ -1081,29 +1081,47 @@ export default function OptionsStrategyRadarPanel({
         let totalLiq = 0;
         let withMid = 0;
         let totalMid = 0;
+        let withAny = 0;
+        let totalBest = 0;
         let totalEntryBrl = 0;
+        let entryBrlBook = 0;
+        let entryBrlMid = 0;
+        let entryBrlBest = 0;
         let alerts = 0;
         const byMode = {
-            REAL: { count: 0, liq: 0, mid: 0, withBook: 0, withMid: 0 },
-            PAPER: { count: 0, liq: 0, mid: 0, withBook: 0, withMid: 0 },
-            AUTO_RADAR: { count: 0, liq: 0, mid: 0, withBook: 0, withMid: 0 },
+            REAL: { count: 0, liq: 0, mid: 0, best: 0, withBook: 0, withMid: 0, withAny: 0 },
+            PAPER: { count: 0, liq: 0, mid: 0, best: 0, withBook: 0, withMid: 0, withAny: 0 },
+            AUTO_RADAR: { count: 0, liq: 0, mid: 0, best: 0, withBook: 0, withMid: 0, withAny: 0 },
         };
         mergedOpenTrades.forEach((pt) => {
             const mtm = computeConservativeMtm(pt, liveQuotes, priceLookup, data);
             const modeKey = byMode[pt.mode] ? pt.mode : "PAPER";
             byMode[modeKey].count += 1;
-            totalEntryBrl += Math.abs(Number(pt.netEntry || 0)) * Number(pt.lot || 0);
-            if (mtm.pnlLiqBrl !== null && mtm.pnlLiqBrl !== undefined) {
+            const posEntryBrl = Math.abs(Number(pt.netEntry || 0)) * Number(pt.lot || 0);
+            totalEntryBrl += posEntryBrl;
+            const hasLiq = mtm.pnlLiqBrl !== null && mtm.pnlLiqBrl !== undefined;
+            const hasMid = mtm.pnlMidBrl !== null && mtm.pnlMidBrl !== undefined;
+            if (hasLiq) {
                 withBook += 1;
                 totalLiq += Number(mtm.pnlLiqBrl);
+                entryBrlBook += posEntryBrl;
                 byMode[modeKey].withBook += 1;
                 byMode[modeKey].liq += Number(mtm.pnlLiqBrl);
             }
-            if (mtm.pnlMidBrl !== null && mtm.pnlMidBrl !== undefined) {
+            if (hasMid) {
                 withMid += 1;
                 totalMid += Number(mtm.pnlMidBrl);
+                entryBrlMid += posEntryBrl;
                 byMode[modeKey].withMid += 1;
                 byMode[modeKey].mid += Number(mtm.pnlMidBrl);
+            }
+            const bestPnl = hasLiq ? Number(mtm.pnlLiqBrl) : hasMid ? Number(mtm.pnlMidBrl) : null;
+            if (bestPnl !== null) {
+                withAny += 1;
+                totalBest += bestPnl;
+                entryBrlBest += posEntryBrl;
+                byMode[modeKey].withAny += 1;
+                byMode[modeKey].best += bestPnl;
             }
             const hitTp = mtm.liqUnit !== null && pt.tpTargetDebit && mtm.liqUnit >= pt.tpTargetDebit;
             const hitSl = mtm.liqUnit !== null && pt.slTargetDebit && mtm.liqUnit <= pt.slTargetDebit;
@@ -1117,7 +1135,12 @@ export default function OptionsStrategyRadarPanel({
             totalLiq: Number(totalLiq.toFixed(2)),
             withMid,
             totalMid: Number(totalMid.toFixed(2)),
+            withAny,
+            totalBest: Number(totalBest.toFixed(2)),
             totalEntryBrl: Number(totalEntryBrl.toFixed(2)),
+            entryBrlBook: Number(entryBrlBook.toFixed(2)),
+            entryBrlMid: Number(entryBrlMid.toFixed(2)),
+            entryBrlBest: Number(entryBrlBest.toFixed(2)),
             alerts,
             byMode,
         };
@@ -1198,17 +1221,33 @@ export default function OptionsStrategyRadarPanel({
         let totalLiq = 0;
         let withMid = 0;
         let totalMid = 0;
+        let withAny = 0;
+        let totalBest = 0;
         let entryBrl = 0;
+        let entryBrlBook = 0;
+        let entryBrlMid = 0;
+        let entryBrlBest = 0;
         visibleJournalOpen.forEach((pt) => {
             const mtm = computeConservativeMtm(pt, liveQuotes, priceLookup, data);
-            entryBrl += Math.abs(Number(pt.netEntry || 0)) * Number(pt.lot || 0);
-            if (mtm.pnlLiqBrl !== null && mtm.pnlLiqBrl !== undefined) {
+            const posEntryBrl = Math.abs(Number(pt.netEntry || 0)) * Number(pt.lot || 0);
+            entryBrl += posEntryBrl;
+            const hasLiq = mtm.pnlLiqBrl !== null && mtm.pnlLiqBrl !== undefined;
+            const hasMid = mtm.pnlMidBrl !== null && mtm.pnlMidBrl !== undefined;
+            if (hasLiq) {
                 withBook += 1;
                 totalLiq += Number(mtm.pnlLiqBrl);
+                entryBrlBook += posEntryBrl;
             }
-            if (mtm.pnlMidBrl !== null && mtm.pnlMidBrl !== undefined) {
+            if (hasMid) {
                 withMid += 1;
                 totalMid += Number(mtm.pnlMidBrl);
+                entryBrlMid += posEntryBrl;
+            }
+            const bestPnl = hasLiq ? Number(mtm.pnlLiqBrl) : hasMid ? Number(mtm.pnlMidBrl) : null;
+            if (bestPnl !== null) {
+                withAny += 1;
+                totalBest += bestPnl;
+                entryBrlBest += posEntryBrl;
             }
         });
         return {
@@ -1217,7 +1256,12 @@ export default function OptionsStrategyRadarPanel({
             totalLiq: Number(totalLiq.toFixed(2)),
             withMid,
             totalMid: Number(totalMid.toFixed(2)),
+            withAny,
+            totalBest: Number(totalBest.toFixed(2)),
             entryBrl: Number(entryBrl.toFixed(2)),
+            entryBrlBook: Number(entryBrlBook.toFixed(2)),
+            entryBrlMid: Number(entryBrlMid.toFixed(2)),
+            entryBrlBest: Number(entryBrlBest.toFixed(2)),
         };
     }, [visibleJournalOpen, liveQuotes, priceLookup, data]);
 
@@ -1839,7 +1883,7 @@ export default function OptionsStrategyRadarPanel({
                                 style={{ fontSize: 11 }}
                                 onClick={() => setActiveRadarTab("JOURNAL")}
                             >
-                                Diário: {journalOverview.openCount} abertas ({journalOverview.totalLiq >= 0 ? "+" : ""}R$ {fmtBrl(journalOverview.totalLiq, 0)})
+                                Diário: {journalOverview.openCount} abertas ({journalOverview.totalBest >= 0 ? "+" : ""}R$ {fmtBrl(journalOverview.totalBest, 0)})
                             </button>
                             <button
                                 type="button"
@@ -3307,32 +3351,48 @@ export default function OptionsStrategyRadarPanel({
                     <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(120px, 1fr))", gap: 8 }}>
                         {(() => {
                             const sm = serverJournal?.summary?.[journalFilter] || {};
-                            const hasLive = visibleOpenSummary.withBook > 0;
-                            const hasEst = !hasLive && visibleOpenSummary.withMid > 0;
-                            const openVal = hasLive ? visibleOpenSummary.totalLiq : hasEst ? visibleOpenSummary.totalMid : 0;
-                            const openPct = visibleOpenSummary.entryBrl > 0 ? (openVal / visibleOpenSummary.entryBrl) * 100 : null;
+                            const allBook = visibleOpenSummary.count > 0 && visibleOpenSummary.withBook === visibleOpenSummary.count;
+                            const mixedBook = visibleOpenSummary.withBook > 0 && visibleOpenSummary.withBook < visibleOpenSummary.count;
+                            const hasEst = visibleOpenSummary.withBook === 0 && visibleOpenSummary.withMid > 0;
+                            const openVal = allBook
+                                ? visibleOpenSummary.totalLiq
+                                : mixedBook
+                                ? visibleOpenSummary.totalBest
+                                : hasEst
+                                ? visibleOpenSummary.totalMid
+                                : 0;
+                            const openDenom = allBook
+                                ? visibleOpenSummary.entryBrlBook
+                                : mixedBook
+                                ? visibleOpenSummary.entryBrlBest
+                                : hasEst
+                                ? visibleOpenSummary.entryBrlMid
+                                : 0;
+                            const openPct = openDenom > 0 ? (openVal / openDenom) * 100 : null;
                             const pctStr = openPct !== null ? ` (${openPct >= 0 ? "+" : ""}${openPct.toFixed(1).replace(".", ",")}%)` : "";
-                            const openBoxTitle = hasLive
+                            const openBoxTitle = allBook
                                 ? "Resultado Aberto (Book Real)"
+                                : mixedBook
+                                ? "Resultado Aberto (Book + Ref.)"
                                 : hasEst
                                 ? "Resultado Aberto (Estimado EOD)"
                                 : "Resultado Aberto";
-                            const openBoxVal =
-                                hasLive || hasEst
-                                    ? `${openVal >= 0 ? "+" : ""}R$ ${fmtBrl(openVal)}${pctStr}`
-                                    : "R$ 0,00";
-                            const openBoxCol =
-                                hasLive || hasEst
-                                    ? openVal >= 0
-                                        ? "var(--mw-pos)"
-                                        : "var(--mw-neg)"
-                                    : "var(--mw-text-2)";
-                            const openCountDesc =
-                                visibleOpenSummary.withBook > 0
-                                    ? `${visibleOpenSummary.withBook} c/ book ao vivo`
-                                    : visibleOpenSummary.count > 0
-                                    ? "pregão fechado / EOD"
-                                    : "nenhuma";
+                            const hasAnyVal = allBook || mixedBook || hasEst;
+                            const openBoxVal = hasAnyVal
+                                ? `${openVal >= 0 ? "+" : ""}R$ ${fmtBrl(openVal)}${pctStr}`
+                                : "R$ 0,00";
+                            const openBoxCol = hasAnyVal
+                                ? openVal >= 0
+                                    ? "var(--mw-pos)"
+                                    : "var(--mw-neg)"
+                                : "var(--mw-text-2)";
+                            const openCountDesc = allBook
+                                ? `${visibleOpenSummary.withBook} c/ book ao vivo`
+                                : mixedBook
+                                ? `${visibleOpenSummary.withBook} book · ${visibleOpenSummary.count - visibleOpenSummary.withBook} ref.`
+                                : visibleOpenSummary.count > 0
+                                ? "pregão fechado / EOD"
+                                : "nenhuma";
                             return [
                                 ["Posições Abertas", `${visibleOpenSummary.count} (${openCountDesc})`, "var(--mw-text-1)"],
                                 [openBoxTitle, openBoxVal, openBoxCol],

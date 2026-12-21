@@ -24,7 +24,8 @@ Base completa de referência: `docs/b3_options_playbook_conhecimento.md`.
 
 | Camada | Caminho | Responsabilidade |
 |---|---|---|
-| **Motor B3 & Setups** | `core/b3_options_strategy_radar.py` | `B3OptionsStrategyRadar` / `b3_options_strategy_radar_singleton`: BS 252du + Selic (`0.1475`), fallback 3 níveis (`MT5_LIVE → MT5_EOD → B3_EOD_FALLBACK`), 12 estratégias + 4 `validated_setups` + Top 10 screener. |
+| **Motor B3 & Setups** | `core/b3_options_strategy_radar.py` | `B3OptionsStrategyRadar` / `b3_options_strategy_radar_singleton`: BS 252du + Selic (`0.1475`), fallback 3 níveis (`MT5_LIVE → MT5_EOD → B3_EOD_FALLBACK`), 12 estratégias + 5 `validated_setups` + Top 10 screener. |
+| **Diário Zero-Repintura** | `core/b3_options_journal.py`, `data/b3_options_radar_journal.json` | Registro causal (`AUTO_RADAR`, `REAL`, `PAPER`) com congelamento de book na entrada e MTM conservador (venda no `bid`, compra no `ask`, status `BOOK_OK` / `EOD_REF` / `SEM_BOOK`). |
 | **API FastAPI** | `server.py` | `GET /api/options-strategy-radar/analyze` e `GET /api/options-strategy-radar/screener` (porta `8080`). |
 | **Proxy Público** | `scripts/painel_publico.py` | Expõe rotas seguras em `5199` (`walls.css-pro.com.br`), TTL 45s (`analyze`) / 180s (`screener`), sanitizando `force` via `_safe_query`. |
 | **Frontend UI** | `regime-dashboard/src/components/OptionsStrategyRadarPanel.jsx` | Painel **Radar Opções** (Screener Top 10, Diagnóstico, **Setups Validados 4A**, 12 Cards + Payoff Canvas, OI espelhado, Paper Positions). |
@@ -32,6 +33,7 @@ Base completa de referência: `docs/b3_options_playbook_conhecimento.md`.
 | **Dados Live/Cache** | `gex/data/Posi*.csv`, `data/b3_iv_history_60d.json` | OI oficial B3 (`Total de posições`, coberto/descoberto) + histórico causal 60d de IV ATM. |
 | **Pesquisa 4 Anos** | `research/bt_battery_data.py`, `research/bt_battery_4y_b3.py`, `research/bt_battery_analyze.py` | Extração `COTAHIST A2023–A2026`, simulação de `23.620` trades (3 regimes de custo) e análise Walk-Forward + bootstrap. |
 | **Curvas & Carteira** | `research/plot_battery_4y_equity_curves.py`, `research/bt_battery_portfolio_sim.py` | Curvas por estratégia/ativo, heatmap e simulação causal de teto (5/6 ops simultâneas) e juros compostos. |
+| **Estudo TERF (`PETR4`)** | `research/bt_terf_petr4_4y.py`, `data/reports/bt_terf_petr4_4y_*` | Backtest causal 4A (`2023–2026`) do Collar Calendário (`+1 PETR4 + 1 Put Longa ~165d - 1 Call Curta ~35d`) com proventos reconstruídos via `PREEXE` e benchmark Selic/CDI, B&H e Covered Call. |
 | **Testes** | `tests/test_b3_options_strategy_radar.py` | Suíte unitária (BS, vencimentos com feriado, fallback EOD, screener, setups validados). |
 
 ---
@@ -55,6 +57,11 @@ Base completa de referência: `docs/b3_options_playbook_conhecimento.md`.
 5. **Splits Causais:** sempre rodar `detect_splits_and_build_adj_closes` nos backtests e bloquear trades que cruzem datas de split/grupamento (`BBAS3 2024-04-16`, `MGLU3 2024-05-27/2026-10-26`, `CSAN3 2026-10-26`).
 6. **Look-ahead de IV Rank e OI:** `iv_rank60` e `Posi*.csv` em `t` devem usar estritamente observações com `data < entry_date`.
 7. **Padrão Visual UI e Serviços:** qualquer alteração em `regime-dashboard/` deve obedecer estritamente `.agent/rules/magic-walls-design.md` (Ink Azul fosco, sem emojis/gradientes/blur/glow, pesos `400/500/600`) e rodar `node build-publico.mjs` ao final. **Nunca** matar `cloudflared.exe` nem `keep_dashboards_alive.py`.
+8. **Liquidez Real vs. Séries Semanais (`W1–W4`) e Book 2 Pontas:** cadastro no catálogo MT5 (`b3_options_catalog_cache.json`) **não** garante liquidez; séries semanais longas (`20–45 du`, ex.: `VALEA558W3`, `PETRA411W3`) costumam ter `bid = ask = last = 0` e geram `SEM BOOK 2P` / `Sem cot.` no diário. Nos setups validados com liquidez real (`qty >= 1000` ou `totneg >= 3`), operações de `5 du` são `~77–78%` semanais, enquanto o **`BT_LONG_STRADDLE_35DU` (`19–46 du`) é `90,2%` mensal**. Nunca registrar `AUTO_RADAR` ou `PAPER` em `BS_THEORETICAL` ou série semanal sem `BOOK_OK` nas duas pontas; em prazos `>= 19 du`, priorizar sempre vencimento mensal (`is_monthly_expiry`), aceitando semanal apenas com book vivo em `CE` e `PE` (ex.: `ITUB4 W3`). Limpar registros `MANUAL` legados salvos apenas no `localStorage` (`mw_options_radar_paper_v1`) quando apontarem para séries `W*` sem cotação.
+9. **Backtests com Ação + Opção Longa (`COTAHIST` Nominal):**
+   - **Proventos exatos via `PREEXE`:** reconstruir ex-dividendos/JCP pelas quedas de strike do mesmo `ticker` em pregões consecutivos (`gap == 1`, `d_strike < -0,005`, `n_tickers >= 5`; em `PETR4 2023–2026`, `18` eventos = `R$ 21,11/ação`), creditando em caixa na data ex e ajustando pelo mesmo valor o `strike` de opções que não negociaram no dia antes de calcular BS ou valor intrínseco.
+   - **Liquidez da perna longa (`120–220d`):** mesmo em `PETR4` (put longa negociada em `965/985` pregões), o mesmo ticker negocia em mediana apenas `3` pregões na janela (`55,3%` das saídas em 35d exigem BS fallback). Sempre separar saída antecipada (com haircut explícito de liquidez/BS) de carrego até o vencimento da longa (`100%` liquidação intrínseca real, `0%` BS).
+   - **Benchmarks obrigatórios:** comparar estratégias que imobilizam 100% do capital contra curva diária histórica da **Selic/CDI** (`252 du`), **Buy & Hold com reinvestimento de dividendos**, **Lançamento Coberto puro** e sensibilidade a **IR de `15%` sobre proventos**.
 
 ---
 
@@ -107,4 +114,7 @@ Rejeite imediatamente propostas baseadas em qualquer um destes padrões já repr
 - **`SMAL11` no universo MT5:** ativo existe à vista, porém sem grade de opções `SMAL*` no MT5 XP.
 - **`Bear Put OTM` sistemática isolada (`bear_put_otm_near/mid/deep`, estilo hedge EverHedge BOVA11):** expectativa negativa como sinal automático de compra (`PF NET_REAL 0,48–0,82` em `HIGH_PX`; `BOVA11 DTE_35 PF 0,37`), aprovando `0` setups no Walk-Forward. Manter apenas para uso manual/hedge no Simulador de Montagem.
 - **`Long Iron Butterfly` 4 pernas (`Gradiente Linear`, compra ATM + venda asas OTM):** dominada pelo **`Long Straddle` 2 pernas** em `NET_REAL` e `NET_STRESS` devido ao slippage adicional nas duas asas OTM. Manter a janela expandida `19–46 du` apenas no Straddle 2 pernas.
+- **TERF (`Collar Calendário` EverHedge em `PETR4`, `+1 ação + 1 Put Longa ~165d - 1 Call Curta ~35d`):**
+  - *Giro mensal (`TERF_M1_EXP` / `TERF_M1_TP4`, sair de tudo em `~35d`):* **reprovada (`hurt`)** — `+59,5% NET_REAL` / `+34,0% NET_STRESS` vs `+62,4% CDI` (`2023–2026`); o spread de entrar e girar mensalmente uma Put longa ilíquida corrói o prêmio (os "12% ao mês" citados em material educacional são apenas o teto pontual do lançamento coberto isolado).
+  - *Carrego até o vencimento da Put com rolagem da Call (`TERF_M2_ROLL`, ~6m):* **não é setup de alfa para o Radar** (`Sharpe vs CDI 0,18–0,27`, `+72,8%` a `+81,9%` em 4A, ou `+58,95%` com IR `15%` em proventos), funcionando apenas como **hedge patrimonial defensivo** (`Max DD -12,2%` vs `-32,1% B&H` e `+0,42%` no tombo de `-32,05%` de `PETR4` em out–nov/2026).
 - *(Nota diagnóstica de ativo × setup)*: `BOVA11` especificamente em `BT_BULL_CALL_ATM_5DU` apresentou `PF 0,44` já no treino `2023–24` e `0,57` nos 4 anos (`-R$ 5.870`).

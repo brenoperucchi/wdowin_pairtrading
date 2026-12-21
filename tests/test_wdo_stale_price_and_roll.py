@@ -17,7 +17,7 @@ pytest.importorskip("numpy")
 
 fake_mt5 = sys.modules.setdefault("MetaTrader5", types.ModuleType("MetaTrader5"))
 
-from gex.engine import main_dol  # noqa: E402
+from gex.engine import d1_price, main_dol  # noqa: E402
 
 UTC = datetime.timezone.utc
 EXPECTED = datetime.date(2026, 11, 27)
@@ -70,7 +70,7 @@ def mt5_com(monkeypatch):
 def test_preco_velho_e_recusado_quando_falta_a_barra_do_pregao_esperado(mt5_com):
     # só existe o 16:55 de quinta 26/11 (5783,00): era o que o motor usava às 07h32 de segunda
     mt5_com([_bar(26, 16, 55, 5783.0), _bar(26, 18, 25, 5700.0)], d1=[(0, 0, 0, 0, 5692.0)])
-    assert main_dol._get_synced_m5_price("WDOF27", expected_date=EXPECTED) == (None, None)
+    assert d1_price.resolve(main_dol.mt5, "WDOF27", EXPECTED) is None
 
 
 def test_sem_data_esperada_mantem_o_comportamento_antigo(mt5_com):
@@ -81,14 +81,14 @@ def test_sem_data_esperada_mantem_o_comportamento_antigo(mt5_com):
 
 def test_usa_o_1655_do_pregao_esperado(mt5_com):
     mt5_com([_bar(26, 16, 55, 5783.0), _bar(27, 16, 55, 5550.5), _bar(27, 18, 25, 5614.0)])
-    price, ts = main_dol._get_synced_m5_price("WDOF27", expected_date=EXPECTED)
-    assert price == 5550.5 and ts == _ts(27, 16, 55)
+    got = d1_price.resolve(main_dol.mt5, "WDOF27", EXPECTED)
+    assert got.close == 5550.5 and got.bar_ts == _ts(27, 16, 55)
 
 
-def test_pregao_que_fechou_cedo_usa_a_ultima_barra_do_dia(mt5_com):
+def test_de_manha_a_ultima_barra_do_dia_nao_substitui_o_1655(mt5_com):
+    # pode ser um dia sincronizado pela metade; pregão que fechou cedo só é aceito pela gravação da noite (d1_price)
     mt5_com([_bar(26, 16, 55, 5783.0), _bar(27, 14, 55, 5560.0), _bar(27, 15, 25, 5558.0)])
-    price, _ = main_dol._get_synced_m5_price("WDOF27", expected_date=EXPECTED)
-    assert price == 5558.0
+    assert d1_price.resolve(main_dol.mt5, "WDOF27", EXPECTED) is None
 
 
 def test_get_wdo_price_levanta_stale_e_nao_devolve_preco(monkeypatch, mt5_com):
@@ -96,7 +96,7 @@ def test_get_wdo_price_levanta_stale_e_nao_devolve_preco(monkeypatch, mt5_com):
     monkeypatch.setattr(main_dol, "init_mt5_robust", lambda *_: True)
     monkeypatch.setattr(main_dol, "_detect_active_wdo", lambda *_: "WDOF27")
     with pytest.raises(main_dol.StaleMarketData):
-        main_dol.get_wdo_price(datetime.date(2026, 11, 30), EXPECTED)
+        main_dol.get_wdo_price(datetime.date(2026, 11, 30), expected_date=EXPECTED, strict_expected_date=True)
 
 
 def test_run_gex_nao_marca_o_dia_como_concluido_quando_um_modulo_falha():

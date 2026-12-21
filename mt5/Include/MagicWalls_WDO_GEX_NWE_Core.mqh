@@ -1064,6 +1064,24 @@ public:
            }
         }
 
+      if(!MQLInfoInteger(MQL_TESTER) && ArraySize(m_gex_raw) > 0 && actual_loaded_date != "" && actual_loaded_date != target_date)
+        {
+         MqlDateTime dt_w;
+         TimeToStruct(SafeTime(), dt_w);
+         if(dt_w.hour >= 9)
+           {
+            static string s_stale_warn_date = "";
+            if(s_stale_warn_date != target_date)
+              {
+               s_stale_warn_date = target_date;
+               string msg = StringFormat("[WDO GEX ALERTA] %s operando com Walls ANTIGAS (%s != %s, fonte=%s)!",
+                                         _Symbol, actual_loaded_date, target_date, m_gex_source);
+               Print(msg);
+               Alert(msg);
+              }
+           }
+        }
+
       for(int i=0; i<ArraySize(m_gex_raw); i++)
         {
          string t = m_gex_raw[i].type;
@@ -2797,7 +2815,7 @@ public:
 
       // =====================================================================
       // WDO-10: WDO_S2 (Reversão Banda Extrema NWE30 12:00-14:30 + Escudo Mín/Máx Candle ± 1.5pt)
-      // 105 Trades | WR = 59.0% | PF = 1.97 | Net = +R$2.490 | MDD = R$255 | Ret/DD = 9.76 (Reduz MDD WDO de R$1.960 p/ R$1.740!)
+      // MT5 224d UC Liq: 202 Trades | WR = 51.5% | PF = 1.48 | Net = +R$3.345 | MDD_day = R$790 | MDD_tr = R$915
       // =====================================================================
       if(m_slots[10].enabled && m_slots[10].dir == 0 && m_slots[10].pend_dir == 0 && m_slots[10].trades_today < 3 && b1_tmin >= 720 && b1_tmin <= 870)
         {

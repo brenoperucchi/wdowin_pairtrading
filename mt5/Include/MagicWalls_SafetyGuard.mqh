@@ -283,6 +283,34 @@ datetime MW_NormalizeNoon(const datetime t)
    return StructToTime(dt);
   }
 
+datetime MW_GetEasterNoon(const int year)
+  {
+   int a = year % 19;
+   int b = year / 100;
+   int c = year % 100;
+   int d = b / 4;
+   int e = b % 4;
+   int f = (b + 8) / 25;
+   int g = (b - f + 1) / 3;
+   int h = (19 * a + b - d - g + 15) % 30;
+   int i = c / 4;
+   int k = c % 4;
+   int l = (32 + 2 * e + 2 * i - h - k) % 7;
+   int m = (a + 11 * h + 22 * l) / 451;
+   int month = (h + l - 7 * m + 114) / 31;
+   int day = ((h + l - 7 * m + 114) % 31) + 1;
+
+   MqlDateTime dt;
+   ZeroMemory(dt);
+   dt.year = year;
+   dt.mon  = month;
+   dt.day  = day;
+   dt.hour = 12;
+   dt.min  = 0;
+   dt.sec  = 0;
+   return StructToTime(dt);
+  }
+
 bool MW_IsB3BusinessDay(const datetime t)
   {
    MqlDateTime dt;
@@ -299,8 +327,19 @@ bool MW_IsB3BusinessDay(const datetime t)
       (m == 11 && d == 2)  ||
       (m == 11 && d == 15) ||
       (m == 11 && d == 20) ||
-      (m == 12 && d == 25))
+      (m == 12 && d == 24) ||
+      (m == 12 && d == 25) ||
+      (m == 12 && d == 31))
       return false;
+
+   datetime day_noon = MW_NormalizeNoon(t);
+   datetime easter   = MW_GetEasterNoon(dt.year);
+   if(day_noon == easter - 48 * 86400 || // Segunda de Carnaval
+      day_noon == easter - 47 * 86400 || // Terca de Carnaval
+      day_noon == easter -  2 * 86400 || // Sexta-feira Santa
+      day_noon == easter + 60 * 86400)   // Corpus Christi
+      return false;
+
    return true;
   }
 

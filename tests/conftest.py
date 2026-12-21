@@ -61,3 +61,18 @@ def _install_mt5_stub_if_missing() -> None:
 
 
 _install_mt5_stub_if_missing()
+
+
+import pytest  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _d1_price_isolated(monkeypatch, tmp_path):
+    """gex/engine/d1_price.py nunca lê o arquivo gravado de verdade, nunca consulta o motor e não espera nos testes."""
+    try:
+        from gex.engine import d1_price
+    except Exception:
+        return
+    monkeypatch.setattr(d1_price, "PRICES_PATH", str(tmp_path / "d1_close_prices.json"))
+    monkeypatch.setattr(d1_price, "_engine_day", lambda *a, **k: None)
+    monkeypatch.setattr(d1_price.time, "sleep", lambda *_: None)

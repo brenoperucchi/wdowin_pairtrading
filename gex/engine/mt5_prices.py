@@ -279,14 +279,42 @@ def _get_expected_trading_day():
     return prev
 
 
-# Feriados nacionais fixos no Brasil (mês, dia) para cálculo determinístico de rolagem B3
+# Feriados nacionais fixos no Brasil e vésperas sem pregão na B3 (mês, dia)
 _BR_HOLIDAYS_FIXED = {
-    (1, 1), (4, 21), (5, 1), (9, 7), (10, 12), (11, 2), (11, 15), (11, 20), (12, 25)
+    (1, 1), (4, 21), (5, 1), (9, 7), (10, 12), (11, 2), (11, 15), (11, 20), (12, 24), (12, 25), (12, 31)
 }
 
 
+def _easter_date(year):
+    """Calcula o Domingo de Páscoa (calendário Gregoriano, Meeus/Jones/Butcher)."""
+    a = year % 19
+    b = year // 100
+    c = year % 100
+    d = b // 4
+    e = b % 4
+    f = (b + 8) // 25
+    g = (b - f + 1) // 3
+    h = (19 * a + b - d - g + 15) % 30
+    i = c // 4
+    k = c % 4
+    l = (32 + 2 * e + 2 * i - h - k) % 7
+    m = (a + 11 * h + 22 * l) // 451
+    month = (h + l - 7 * m + 114) // 31
+    day = ((h + l - 7 * m + 114) % 31) + 1
+    return datetime(year, month, day).date()
+
+
 def _is_b3_business_day(d):
-    return d.weekday() < 5 and (d.month, d.day) not in _BR_HOLIDAYS_FIXED
+    if d.weekday() >= 5 or (d.month, d.day) in _BR_HOLIDAYS_FIXED:
+        return False
+    easter = _easter_date(d.year)
+    movable = {
+        easter - timedelta(days=48),  # Segunda de Carnaval
+        easter - timedelta(days=47),  # Terça de Carnaval
+        easter - timedelta(days=2),   # Sexta-feira Santa
+        easter + timedelta(days=60),  # Corpus Christi
+    }
+    return d not in movable
 
 
 def _next_b3_business_day(d):

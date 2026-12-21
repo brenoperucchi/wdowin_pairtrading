@@ -30,6 +30,7 @@ import re
 import threading
 import time
 from contextlib import contextmanager, nullcontext
+from functools import lru_cache
 
 
 @contextmanager
@@ -138,20 +139,79 @@ def norm_pdf(x: float) -> float:
     return math.exp(-0.5 * x * x) / SQRT2PI
 
 
+def _easter_sunday(year: int) -> date:
+    """Algoritmo gregoriano de Meeus/Jones/Butcher para o Domingo de Páscoa."""
+    a = year % 19
+    b = year // 100
+    c = year % 100
+    d = b // 4
+    e = b % 4
+    f = (b + 8) // 25
+    g = (b - f + 1) // 3
+    h = (19 * a + b - d - g + 15) % 30
+    i = c // 4
+    k = c % 4
+    l = (32 + 2 * e + 2 * i - h - k) % 7
+    m = (a + 11 * h + 22 * l) // 451
+    month = (h + l - 7 * m + 114) // 31
+    day = ((h + l - 7 * m + 114) % 31) + 1
+    return date(year, month, day)
+
+
+@lru_cache(maxsize=32)
+def b3_national_holidays(year: int) -> frozenset[date]:
+    """Feriados nacionais oficiais B3/ANBIMA para o ano informado."""
+    easter = _easter_sunday(year)
+    hols = {
+        date(year, 1, 1),    # Confraternização Universal
+        date(year, 4, 21),   # Tiradentes
+        date(year, 5, 1),    # Dia do Trabalho
+        date(year, 9, 7),    # Independência do Brasil
+        date(year, 10, 12),  # Nossa Senhora Aparecida
+        date(year, 11, 2),   # Finados
+        date(year, 11, 15),  # Proclamação da República
+        date(year, 12, 24),  # Véspera de Natal (sem pregão B3)
+        date(year, 12, 25),  # Natal
+        date(year, 12, 31),  # Véspera de Ano Novo (sem pregão B3)
+        easter - timedelta(days=48),  # Carnaval (segunda)
+        easter - timedelta(days=47),  # Carnaval (terça)
+        easter - timedelta(days=2),   # Sexta-Feira Santa
+        easter + timedelta(days=60),  # Corpus Christi
+    }
+    if year >= 2024:
+        hols.add(date(year, 11, 20))  # Dia Nacional de Zumbi e da Consciência Negra
+    return frozenset(hols)
+
+
+def _b3_holiday_iso_list(start_year: int, end_year: int) -> list[str]:
+    out: list[str] = []
+    for yr in range(min(start_year, end_year), max(start_year, end_year) + 1):
+        for dt in b3_national_holidays(yr):
+            out.append(dt.isoformat())
+    return sorted(out)
+
+
 def business_days_between(start_dt: date, end_dt: date) -> int:
     if end_dt <= start_dt:
         return 0
-    return int(np.busday_count(start_dt.isoformat(), end_dt.isoformat()))
+    hols = _b3_holiday_iso_list(start_dt.year, end_dt.year)
+    return int(np.busday_count(start_dt.isoformat(), end_dt.isoformat(), holidays=hols))
 
 
 def subtract_business_days(end_dt: date, n: int) -> date:
-    """Subtrai `n` dias úteis (segunda a sexta) de `end_dt`."""
+    """Subtrai `n` dias úteis B3 (segunda a sexta, excluindo feriados nacionais) de `end_dt`."""
     cur = end_dt
     rem = max(0, int(n))
+    hol_cache: dict[int, frozenset[date]] = {}
     while rem > 0:
         cur = cur - timedelta(days=1)
         if cur.weekday() < 5:
-            rem -= 1
+            hols = hol_cache.get(cur.year)
+            if hols is None:
+                hols = b3_national_holidays(cur.year)
+                hol_cache[cur.year] = hols
+            if cur not in hols:
+                rem -= 1
     return cur
 
 
@@ -309,7 +369,7 @@ def expiry_kind_label(exp_dt: date) -> str:
 
 def is_b3_live_hours(now_brt: datetime | None = None) -> bool:
     dt = now_brt or datetime.now(BRT)
-    if dt.weekday() >= 5:
+    if dt.weekday() >= 5 or dt.date() in b3_national_holidays(dt.year):
         return False
     hm = dt.hour * 60 + dt.minute
     return (9 * 60 + 55) <= hm <= (18 * 60 + 5)
@@ -621,7 +681,7 @@ class B3OptionsStrategyRadar:
 
     @staticmethod
     def _fetch_mt5_book_top(tickers: list[str]) -> dict[str, dict]:
-        """Lê topo do book (bid/ask e lotes) no MT5 apenas para os tickers selecionados."""
+        """Lê topo do book (bid/ask e lotes) no MT5 em lotes pequenos com polling rápido."""
         if mt5 is None or not tickers:
             return {}
         unique_tks: list[str] = []
@@ -636,50 +696,73 @@ class B3OptionsStrategyRadar:
         if not unique_tks:
             return {}
 
-        added: list[str] = []
         out: dict[str, dict] = {}
         buy_tp = getattr(mt5, "BOOK_TYPE_BUY", 2)
         sell_tp = getattr(mt5, "BOOK_TYPE_SELL", 1)
-        try:
-            for tk in unique_tks:
-                try:
-                    mt5.symbol_select(tk, True)
-                    if mt5.market_book_add(tk):
-                        added.append(tk)
-                except Exception:
+        batch_size = 6
+
+        for i in range(0, len(unique_tks), batch_size):
+            batch = unique_tks[i : i + batch_size]
+            added: list[str] = []
+            try:
+                for tk in batch:
+                    try:
+                        mt5.symbol_select(tk, True)
+                        if mt5.market_book_add(tk):
+                            added.append(tk)
+                    except Exception:
+                        continue
+                if not added:
                     continue
-            if not added:
-                return {}
-            time.sleep(0.12)
-            for tk in added:
-                try:
-                    entries = mt5.market_book_get(tk) or []
-                    bids = [
-                        e for e in entries
-                        if int(getattr(e, "type", -1)) == buy_tp and float(getattr(e, "price", 0.0) or 0.0) > 0
-                    ]
-                    asks = [
-                        e for e in entries
-                        if int(getattr(e, "type", -1)) == sell_tp and float(getattr(e, "price", 0.0) or 0.0) > 0
-                    ]
-                    best_bid = max(bids, key=lambda x: float(x.price)) if bids else None
-                    best_ask = min(asks, key=lambda x: float(x.price)) if asks else None
-                    out[tk] = {
-                        "bid": round(float(best_bid.price), 4) if best_bid else 0.0,
-                        "ask": round(float(best_ask.price), 4) if best_ask else 0.0,
-                        "bid_qty": int(getattr(best_bid, "volume", 0) or 0) if best_bid else 0,
-                        "ask_qty": int(getattr(best_ask, "volume", 0) or 0) if best_ask else 0,
-                        "bid_levels": len(bids),
-                        "ask_levels": len(asks),
-                    }
-                except Exception:
-                    continue
-        finally:
-            for tk in added:
-                try:
-                    mt5.market_book_release(tk)
-                except Exception:
-                    pass
+
+                raw_entries: dict[str, list] = {tk: [] for tk in added}
+                pending = list(added)
+                for sleep_sec in (0.12, 0.10, 0.10, 0.10):
+                    if not pending:
+                        break
+                    time.sleep(sleep_sec)
+                    next_pending: list[str] = []
+                    for tk in pending:
+                        try:
+                            entries = list(mt5.market_book_get(tk) or [])
+                        except Exception:
+                            entries = []
+                        if entries:
+                            raw_entries[tk] = entries
+                        else:
+                            next_pending.append(tk)
+                    pending = next_pending
+
+                for tk in added:
+                    try:
+                        entries = raw_entries.get(tk) or []
+                        bids = [
+                            e for e in entries
+                            if int(getattr(e, "type", -1)) == buy_tp and float(getattr(e, "price", 0.0) or 0.0) > 0
+                        ]
+                        asks = [
+                            e for e in entries
+                            if int(getattr(e, "type", -1)) == sell_tp and float(getattr(e, "price", 0.0) or 0.0) > 0
+                        ]
+                        best_bid = max(bids, key=lambda x: float(x.price)) if bids else None
+                        best_ask = min(asks, key=lambda x: float(x.price)) if asks else None
+                        out[tk] = {
+                            "bid": round(float(best_bid.price), 4) if best_bid else 0.0,
+                            "ask": round(float(best_ask.price), 4) if best_ask else 0.0,
+                            "bid_qty": int(getattr(best_bid, "volume", 0) or 0) if best_bid else 0,
+                            "ask_qty": int(getattr(best_ask, "volume", 0) or 0) if best_ask else 0,
+                            "bid_levels": len(bids),
+                            "ask_levels": len(asks),
+                            "has_book": bool(len(entries) > 0),
+                        }
+                    except Exception:
+                        continue
+            finally:
+                for tk in added:
+                    try:
+                        mt5.market_book_release(tk)
+                    except Exception:
+                        pass
         return out
 
     def _update_catalog_cache(self, symbol: str, catalog_rows: list[dict]) -> None:
@@ -1426,8 +1509,8 @@ class B3OptionsStrategyRadar:
                     l["spread_pct"] = round(((a_px - b_px) / mid_v) * 100.0, 1) if mid_v > 0 else 0.0
                     l["quote_status"] = "LIVE_BOOK"
                     changed = True
-                elif l.get("quote_status") == "LIVE_BOOK" and (bk.get("bid_levels", 0) == 0 or bk.get("ask_levels", 0) == 0):
-                    # Tick residual sem book ativo real no momento
+                elif bk.get("has_book") and l.get("quote_status") == "LIVE_BOOK" and (bk.get("bid_levels", 0) == 0 or bk.get("ask_levels", 0) == 0):
+                    # Book real respondeu sem duas pontas ativas no momento
                     l["bid"] = round(b_px, 2)
                     l["ask"] = round(a_px, 2)
                     l["spread_pct"] = None
@@ -2904,7 +2987,7 @@ class B3OptionsStrategyRadar:
                                     if include_book and bk:
                                         if bk.get("bid_levels", 0) > 0 and bk.get("ask_levels", 0) > 0 and bk_bid > 0.0 and bk_ask >= bk_bid:
                                             tb, ta = bk_bid, bk_ask
-                                        elif bk.get("bid_levels", 0) == 0 or bk.get("ask_levels", 0) == 0:
+                                        elif bk.get("has_book"):
                                             tb, ta = bk_bid, bk_ask
 
                                     if tb > 0.0 and ta > 0.0 and ta >= tb:

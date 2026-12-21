@@ -174,5 +174,5 @@ def test_wdo_com_mt5_atrasado_se_recupera_pela_gravacao_da_noite(monkeypatch):
     monkeypatch.setattr(main_dol, "init_mt5_robust", lambda *_: True)
     monkeypatch.setattr(main_dol, "_detect_active_wdo", lambda *_: "WDOF27")
     monkeypatch.setattr(main_dol.mt5, "symbols_get", lambda *_: [], raising=False)
-    price, sym, prices = main_dol.get_wdo_price(datetime.date(2026, 11, 30), D1)
+    price, sym, prices = main_dol.get_wdo_price(datetime.date(2026, 11, 30), expected_date=D1, strict_expected_date=True)
     assert (price, sym) == (5550.5, "WDOF27") and prices["WDOF27"] == 5550.5

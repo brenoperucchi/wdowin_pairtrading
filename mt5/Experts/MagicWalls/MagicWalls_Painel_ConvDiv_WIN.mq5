@@ -47,6 +47,17 @@ CMWLabExec       g_exec;
 double   g_tick          = 5.0;
 datetime g_last_bar_time = 0;
 datetime g_busy_bar_time = 0;
+string   g_pair_symbol   = "";
+
+int WdoContractYM(const string sym)
+  {
+   if(!MW_IsIndividualWdoContract(sym)) return 0;
+   string codes = "FGHJKMNQUVXZ";
+   int m_idx = StringFind(codes, StringSubstr(sym, 3, 1));
+   if(m_idx < 0) return 0;
+   int yr = (int)StringToInteger(StringSubstr(sym, 4, 2));
+   return yr * 12 + (m_idx + 1);
+  }
 
 //+------------------------------------------------------------------+
 //| Mediana exata de |wave| em bars[0..upto_idx] (modulo.py L523)    |
@@ -554,7 +565,7 @@ double PairOppWallTier(datetime b1_time, string b1_date, int d)
   {
    int want = MathMax(1, InpPairLookback + 1);
    MqlRates pr[];
-   int np = CopyRates(InpPairSymbol, PERIOD_M5, b1_time, want, pr);
+   int np = CopyRates(g_pair_symbol, PERIOD_M5, b1_time, want, pr);
    if(np <= 0)
       return 0.0;
    // Garante alinhamento causal estrito (sem barras futuras nem dados obsoletos)
@@ -619,20 +630,38 @@ double CalcNextLevelTP_All(const double &lvls_all[], double entry, int d,
 int OnInit()
   {
    g_tick = InpIsWin ? 5.0 : 0.5;
+   g_pair_symbol = InpPairSymbol;
+   if(!MQLInfoInteger(MQL_TESTER) && MW_IsIndividualWdoContract(g_pair_symbol))
+     {
+      SymbolSelect(g_pair_symbol, true);
+      datetime now_t = TimeCurrent();
+      datetime exp_t = (datetime)SymbolInfoInteger(g_pair_symbol, SYMBOL_EXPIRATION_TIME);
+      datetime ref_t = (TimeLocal() >= D'2025.01.01') ? TimeLocal() : now_t;
+      string active_wdo = MW_GetActiveB3WdoSymbol(ref_t);
+      bool expired = (exp_t > 0 && now_t > 0 && now_t >= exp_t);
+      int pair_ym   = WdoContractYM(g_pair_symbol);
+      int active_ym = WdoContractYM(active_wdo);
+      if(active_wdo != "" && active_wdo != g_pair_symbol && (expired || (active_ym > pair_ym)))
+        {
+         PrintFormat("[MW_PAINEL] Rolagem automatica do par: %s -> %s", g_pair_symbol, active_wdo);
+         g_pair_symbol = active_wdo;
+        }
+     }
+
    if(!g_flow.Load(InpIsWin))
       PrintFormat("[MW_PAINEL] Aviso: fluxo historico indisponivel (fallback ativo).");
    if(!g_walls.Init(InpIsWin))
       PrintFormat("[MW_PAINEL] Aviso: walls do ativo principal indisponiveis.");
    if(!g_pair_walls.Init(!InpIsWin))
-      PrintFormat("[MW_PAINEL] Aviso: walls do ativo par (%s) indisponiveis.", InpPairSymbol);
+      PrintFormat("[MW_PAINEL] Aviso: walls do ativo par (%s) indisponiveis.", g_pair_symbol);
 
    g_eng.Init(InpIsWin);
    g_exec.Init(InpMagicNumber, g_tick);
-   SymbolSelect(InpPairSymbol, true);
+   if(StringLen(g_pair_symbol) > 0)
+      SymbolSelect(g_pair_symbol, true);
 
    g_last_bar_time = 0;
    g_busy_bar_time = 0;
-      if(!MQLInfoInteger(MQL_TESTER) && StringLen(InpPairSymbol) > 0) SymbolSelect(InpPairSymbol, true);
    if(!MQLInfoInteger(MQL_TESTER)) { g_eng.ReplayTodayClosedBars(_Symbol, g_flow, true); if(g_eng.m_nb > 0) g_last_bar_time = g_eng.m_bars[g_eng.m_nb - 1].bar_time; }
    return(INIT_SUCCEEDED);
   }

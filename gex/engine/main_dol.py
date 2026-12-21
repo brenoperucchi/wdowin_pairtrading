@@ -2,6 +2,7 @@ import datetime
 import os
 import sys
 import re
+import time
 import numpy as np
 import pandas as pd
 import MetaTrader5 as mt5
@@ -9,15 +10,17 @@ import MetaTrader5 as mt5
 # Adicionar a pasta raiz ao sys.path para importações locais
 sys.path.append(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
+from core.mt5_client import is_mt5_symbol_expired
 from gex.engine.black76 import black76_gamma, implied_volatility_newton_raphson
 from gex.engine.b3_dol_parser import get_b3_dol_options_data
 from gex.engine.tradingview_exporter import save_walls_to_cache, export_unified_tradingview
-from gex.engine.mt5_prices import init_mt5_robust, get_b3_expected_wdo_contract
+from gex.engine.mt5_prices import init_mt5_robust, get_b3_expected_wdo_contract, _get_expected_trading_day
 from gex.engine.walls_calculator import annotate_wall_structure
 from gex.engine import d1_price
 from gex.engine.d1_price import StaleMarketData  # mesma exceção do WIN
 
 MT5_PATH = os.environ.get("MW_MT5_PATH", "C:/Program Files/MetaTrader 5/terminal64.exe")
+
 
 WDO_MONTH_CODES = {
     1: 'F', 2: 'G', 3: 'H', 4: 'J', 5: 'K', 6: 'M',
@@ -83,55 +86,91 @@ def _detect_active_wdo(ref_date=None):
 
     return best
 
+def _get_synced_m5_price(symbol, target_ts=None, min_date=None, max_retries=5, retry_delay=2.0, strict_min_date=False):
+    """Busca o preço M5 sincronizado às 16:55 (ou no mesmo timestamp `target_ts`) validando data mínima."""
+    rates = None
+    for attempt in range(1, max(1, int(max_retries)) + 1):
+        mt5.symbol_select(symbol, True)
+        rates = mt5.copy_rates_from_pos(symbol, mt5.TIMEFRAME_M5, 0, 500)
+        if rates is not None and len(rates) > 0:
+            last_bar_date = datetime.datetime.fromtimestamp(rates[-1][0], datetime.timezone.utc).date()
+            if min_date is None or last_bar_date >= min_date:
+                break
+            if attempt < max_retries:
+                print(f"MT5 DOL: {symbol} M5 desatualizado ({last_bar_date} < {min_date}). Tentativa {attempt}/{max_retries}...")
+        elif attempt < max_retries:
+            print(f"MT5 DOL: {symbol} sem barras M5 (Tentativa {attempt}/{max_retries}). Aguardando...")
+        if attempt < max_retries:
+            time.sleep(retry_delay)
 
-
-def _bar_date(ts):
-    return datetime.datetime.fromtimestamp(ts, datetime.timezone.utc).date()
-
-
-def _get_synced_m5_price(symbol, target_ts=None, expected_date=None):
-    """
-    Busca o preço M5 sincronizado às 16:55 (ou no mesmo timestamp `target_ts`) para um contrato WDO.
-
-    Com `expected_date` (o pregão de D-1 de que as Walls dependem), só aceita a barra 16:55 dessa data ou,
-    se o pregão fechou mais cedo, a última barra M5 dela. Sem barra dessa data devolve (None, None): às 07h30
-    o MT5 pode ainda não ter sincronizado o fim do pregão anterior, e o último 16:55 que existir seria de dias
-    antes (30/11/2026: WDOF27 5783,00 de 26/11 em vez de 5550,50 de 27/11). Sem `expected_date` mantém o
-    comportamento antigo, com os recursos finais (última barra, D1, tick).
-    """
-    mt5.symbol_select(symbol, True)
-    rates = mt5.copy_rates_from_pos(symbol, mt5.TIMEFRAME_M5, 0, 500)
     if rates is not None and len(rates) > 0:
         if target_ts is not None:
             for b in reversed(rates):
                 if b[0] == target_ts:
-                    return float(b[4]), b[0]
-        for b in reversed(rates):
-            dt = datetime.datetime.fromtimestamp(b[0], datetime.timezone.utc)
-            if dt.hour == 16 and dt.minute == 55 and (expected_date is None or dt.date() == expected_date):
-                return float(b[4]), b[0]
-        if expected_date is not None:
-            same_day = [b for b in rates if _bar_date(b[0]) == expected_date]
-            if same_day:
-                return float(same_day[-1][4]), same_day[-1][0]
-            return None, None
-        return float(rates[-1][4]), rates[-1][0]
-    if expected_date is not None:
-        return None, None
+                    b_date = datetime.datetime.fromtimestamp(b[0], datetime.timezone.utc).date()
+                    if min_date is None or b_date >= min_date:
+                        return float(b[4]), b[0]
 
-    rates_d1 = mt5.copy_rates_from_pos(symbol, mt5.TIMEFRAME_D1, 0, 2)
+        if min_date is not None:
+            exact_bars = [b for b in rates if datetime.datetime.fromtimestamp(b[0], datetime.timezone.utc).date() == min_date]
+            valid_bars = exact_bars or [b for b in rates if datetime.datetime.fromtimestamp(b[0], datetime.timezone.utc).date() >= min_date]
+            if valid_bars:
+                for b in reversed(valid_bars):
+                    dt = datetime.datetime.fromtimestamp(b[0], datetime.timezone.utc)
+                    if dt.hour == 16 and dt.minute == 55:
+                        return float(b[4]), b[0]
+                return float(valid_bars[-1][4]), valid_bars[-1][0]
+        else:
+            latest_date = datetime.datetime.fromtimestamp(rates[-1][0], datetime.timezone.utc).date()
+            for b in reversed(rates):
+                dt = datetime.datetime.fromtimestamp(b[0], datetime.timezone.utc)
+                if dt.date() == latest_date and dt.hour == 16 and dt.minute == 55:
+                    return float(b[4]), b[0]
+            return float(rates[-1][4]), rates[-1][0]
+
+    rates_d1 = mt5.copy_rates_from_pos(symbol, mt5.TIMEFRAME_D1, 0, 5)
     if rates_d1 is not None and len(rates_d1) > 0:
-        return float(rates_d1[-1][4]), rates_d1[-1][0]
+        if min_date is not None:
+            exact_d1 = [b for b in rates_d1 if datetime.datetime.fromtimestamp(b[0], datetime.timezone.utc).date() == min_date]
+            if exact_d1:
+                return float(exact_d1[-1][4]), exact_d1[-1][0]
+            newer_d1 = [b for b in rates_d1 if datetime.datetime.fromtimestamp(b[0], datetime.timezone.utc).date() >= min_date]
+            if newer_d1:
+                return float(newer_d1[-1][4]), newer_d1[-1][0]
+        else:
+            return float(rates_d1[-1][4]), rates_d1[-1][0]
 
     tick = mt5.symbol_info_tick(symbol)
-    if tick and tick.last > 0:
-        return float(tick.last), int(tick.time)
+    if tick and tick.last > 0 and tick.time > 0:
+        tick_date = datetime.datetime.fromtimestamp(tick.time, datetime.timezone.utc).date()
+        if min_date is None or tick_date >= min_date:
+            return float(tick.last), int(tick.time)
+
+    # Sem nenhum dado >= min_date em M5/D1/tick: apenas retorna dado antigo para target_ts=None com aviso explícito
+    if strict_min_date and min_date is not None:
+        return None, None
+    if target_ts is None:
+        if rates is not None and len(rates) > 0:
+            last_dt = datetime.datetime.fromtimestamp(rates[-1][0], datetime.timezone.utc)
+            print(f"[Aviso MT5 DOL] {symbol} sem dados >= {min_date}; usando última barra M5 disponível ({last_dt}).")
+            for b in reversed(rates):
+                dt = datetime.datetime.fromtimestamp(b[0], datetime.timezone.utc)
+                if dt.date() == last_dt.date() and dt.hour == 16 and dt.minute == 55:
+                    return float(b[4]), b[0]
+            return float(rates[-1][4]), rates[-1][0]
+        if rates_d1 is not None and len(rates_d1) > 0:
+            d1_dt = datetime.datetime.fromtimestamp(rates_d1[-1][0], datetime.timezone.utc)
+            print(f"[Aviso MT5 DOL] {symbol} sem dados >= {min_date}; usando último D1 disponível ({d1_dt.date()}).")
+            return float(rates_d1[-1][4]), rates_d1[-1][0]
+        if tick and tick.last > 0:
+            print(f"[Aviso MT5 DOL] {symbol} sem dados >= {min_date}; usando último tick disponível.")
+            return float(tick.last), int(tick.time)
     return None, None
 
-def get_wdo_price(ref_date=None, expected_date=None):
+def get_wdo_price(ref_date=None, extra_symbols=None, expected_date=None, strict_expected_date=False):
     """
-    Busca o preço M5 sincronizado do contrato WDO ativo no MT5 e também o mapa de preços
-    dos demais contratos WDO (para cálculo exato do diferencial de carry na rolagem).
+    Busca o preço M5 sincronizado do contrato WDO ativo no MT5 e apenas dos contratos
+    extras realmente usados no cálculo de carry (ex: front-month das opções DOL na rolagem).
     """
     if not init_mt5_robust(MT5_PATH):
         print("MT5 DOL: Erro ao inicializar. Usando fallback manual.")
@@ -149,28 +188,52 @@ def get_wdo_price(ref_date=None, expected_date=None):
         mt5.shutdown()
         return None, None, {}
 
-    if expected_date is not None:
-        # 16:55 de D-1 em cascata (gravado à noite, MT5 exato, barras do motor); nunca outro preço
-        got = d1_price.resolve(mt5, wdo_symbol, expected_date)
+    expected_date = expected_date if expected_date is not None else _get_expected_trading_day()
+    if strict_expected_date and expected_date is not None:
+        # 16:55 de D-1 em cascata (gravado à noite, MT5 exato, barras do motor); nunca fechamento, tick ou outro dia
+        got = d1_price.resolve(mt5, wdo_symbol, expected_date, attempts=6, delay=2.0)
         price, target_ts = (got.close, got.bar_ts) if got else (None, None)
-        if got:
-            print(f"MT5 DOL: {wdo_symbol} 16:55 de {expected_date} = {got.close:.2f} (fonte: {got.source})")
     else:
-        price, target_ts = _get_synced_m5_price(wdo_symbol)
-    if price is None and expected_date is not None:
+        price, target_ts = _get_synced_m5_price(
+            wdo_symbol,
+            min_date=expected_date,
+            max_retries=6,
+            retry_delay=2.0,
+        )
+    if price is None and strict_expected_date and expected_date is not None:
         mt5.shutdown()
         raise StaleMarketData(f"{wdo_symbol} sem barra M5 de {expected_date} no MT5")
+    if price and target_ts:
+        bar_dt_str = datetime.datetime.fromtimestamp(target_ts, datetime.timezone.utc).strftime("%Y-%m-%d %H:%M")
+        print(f"MT5 DOL: {wdo_symbol} sincronizado em {price:.2f} @ {bar_dt_str} (esperado >= {expected_date})")
+
     contract_prices = {}
     if price:
         contract_prices[wdo_symbol] = price
 
-    # Captura preços sincronizados no mesmo instante (16:55) para todos os contratos WDO recentes
-    syms = mt5.symbols_get("WDO*") or []
-    for s in syms:
-        if re.match(r'^WDO[A-Z]\d{2}$', s.name) and s.name != wdo_symbol:
-            p_other, _ = _get_synced_m5_price(s.name, target_ts=target_ts, expected_date=expected_date)
-            if p_other and p_other > 0:
-                contract_prices[s.name] = p_other
+    # Consulta no MT5 apenas contratos extras explicitamente necessários (ex: rolagem / carry)
+    for other_sym in (extra_symbols or ()):
+        other_norm = (other_sym or "").strip().upper()
+        if (
+            not other_norm
+            or other_norm == wdo_symbol
+            or not re.match(r'^WDO[A-Z]\d{2}$', other_norm)
+            or is_mt5_symbol_expired(other_norm, ref_date=ref_date)
+        ):
+            continue
+        if strict_expected_date and expected_date is not None:
+            got_other = d1_price.resolve(mt5, other_norm, expected_date, attempts=2, delay=1.0, use_engine=False)
+            p_other = got_other.close if got_other else None
+        else:
+            p_other, _ = _get_synced_m5_price(
+                other_norm,
+                target_ts=target_ts,
+                min_date=expected_date,
+                max_retries=2,
+                retry_delay=1.0,
+            )
+        if p_other and p_other > 0:
+            contract_prices[other_norm] = p_other
 
     mt5.shutdown()
     return price, wdo_symbol, contract_prices
@@ -184,20 +247,28 @@ def run_dol_gex_pipeline():
     print("=" * 60)
     
     today = datetime.date.today()
-    
-    # 1. Buscar preço atual do WDO do MT5 (sincronizado M5 16:55 + mapa de contratos para carry)
+
+    # 1. Carregar opções do CSV da B3 antes do MT5 para saber se há carry/rolagem entre séries
+    df_options = get_b3_dol_options_data()
+    extra_wdo_symbols = []
+    if not df_options.empty:
+        today_str = today.isoformat()
+        df_future = df_options[df_options['expiry'].str[:10] > today_str]
+        df_sel = df_future if not df_future.empty else df_options[df_options['expiry'].str[:10] >= today_str]
+        if not df_sel.empty:
+            front_month = sorted(df_sel['expiry'].unique())[0]
+            extra_wdo_symbols.append(_wdo_symbol_for_expiry(front_month))
+
+    # 2. Buscar preço atual do WDO do MT5 (somente contrato ativo + front-month se diferente)
     try:
-        from gex.engine.main import get_expected_trading_day
-        expected_date = get_expected_trading_day()
-    except Exception as exc:  # sem a data esperada, cai no comportamento antigo (sem checagem de data)
-        print(f"[Aviso] Não consegui obter o pregão esperado ({exc}); sem checagem de data do preço.")
-        expected_date = None
-    try:
-        current_wdo, active_contract, contract_prices = get_wdo_price(today, expected_date)
+        current_wdo, active_contract, contract_prices = get_wdo_price(
+            today,
+            extra_symbols=extra_wdo_symbols,
+            strict_expected_date=True,
+        )
     except StaleMarketData as exc:
-        # Não grava Walls com preço velho: sai com erro para o timer tentar de novo e não marcar o dia como concluído.
         print(f"\n[ERRO] Preço do MT5 desatualizado: {exc}.")
-        print("        Walls do WDO NÃO recalculadas; as anteriores ficam como estão. Nova tentativa pelo timer.")
+        print("        Walls do WDO NÃO recalculadas; as anteriores ficam como estão.")
         raise SystemExit(3)
     if not current_wdo:
         print("\nMT5 fechado ou indisponível.")
@@ -211,9 +282,6 @@ def run_dol_gex_pipeline():
             prices_str = ", ".join(f"{k}={v:.2f}" for k, v in sorted(contract_prices.items()))
             print(f"      Curva Futura WDO (MT5 16:55): {prices_str}")
         
-    # 2. Carregar opções do CSV da B3
-    df_options = get_b3_dol_options_data()
-    
     is_contingency = False
     if df_options.empty:
         print("\n[Aviso] B3 DOL: Nenhuma opção DOL com Open Interest encontrada no CSV.")

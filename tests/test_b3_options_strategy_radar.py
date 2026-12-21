@@ -5,7 +5,9 @@ import math
 import os
 import tempfile
 import unittest
-from datetime import datetime
+from datetime import date, datetime, timezone
+from types import SimpleNamespace
+from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from core.b3_options_journal import B3OptionsJournal, compute_position_mtm
@@ -15,8 +17,11 @@ from core.b3_options_strategy_radar import (
     B3OptionsStrategyRadar,
     DEFAULT_SYMBOLS,
     _compute_book_audit,
+    b3_national_holidays,
     bs_greeks,
+    business_days_between,
     implied_vol_bs,
+    subtract_business_days,
 )
 
 
@@ -326,7 +331,7 @@ class TestB3OptionsStrategyRadar(unittest.TestCase):
                     }
                 ]
             }
-            res_dirty = journal.sync_auto_recommendations(screener_dirty, now_brt=t_now)
+            res_dirty = journal.sync_auto_recommendations(screener_dirty, now_brt=t_now, auto_enabled=True)
             self.assertEqual(res_dirty["added"], 0)
             self.assertEqual(res_dirty["skipped_no_book"], 1)
 
@@ -357,7 +362,7 @@ class TestB3OptionsStrategyRadar(unittest.TestCase):
                     }
                 ]
             }
-            res1 = journal.sync_auto_recommendations(screener_clean, now_brt=t_now)
+            res1 = journal.sync_auto_recommendations(screener_clean, now_brt=t_now, auto_enabled=True)
             self.assertEqual(res1["added"], 1)
 
             # Caso 3: nova rodada no mesmo dia com preço diferente NÃO repinta a entrada original!
@@ -374,12 +379,173 @@ class TestB3OptionsStrategyRadar(unittest.TestCase):
                     }
                 ]
             }
-            res2 = journal.sync_auto_recommendations(screener_changed, now_brt=t_now)
+            res2 = journal.sync_auto_recommendations(screener_changed, now_brt=t_now, auto_enabled=True)
             self.assertEqual(res2["added"], 0)
             st = journal.get_state(now_brt=t_now)
             self.assertEqual(len(st["open"]), 1)
             self.assertAlmostEqual(st["open"][0]["entry_net_exec"], 1.15, places=2)
             self.assertAlmostEqual(st["open"][0]["legs"][0]["entry_exec_px"], 1.85, places=2)
+
+    def test_b3_holiday_business_days_match_profit_dtes(self):
+        start = date(2026, 12, 16)
+        self.assertIn(date(2026, 12, 24), b3_national_holidays(2026))
+        self.assertIn(date(2026, 12, 25), b3_national_holidays(2026))
+        self.assertIn(date(2026, 12, 31), b3_national_holidays(2026))
+        self.assertIn(date(2027, 1, 1), b3_national_holidays(2027))
+        self.assertIn(date(2027, 2, 8), b3_national_holidays(2027))
+        self.assertIn(date(2027, 2, 9), b3_national_holidays(2027))
+        self.assertIn(date(2027, 3, 26), b3_national_holidays(2027))
+        self.assertIn(date(2027, 4, 21), b3_national_holidays(2027))
+        self.assertIn(date(2027, 5, 27), b3_national_holidays(2027))
+
+        # O-2: 15/12/2026 -> 15/01/2027 = 19 dias úteis (descontando 24/12, 25/12, 31/12 e 01/01)
+        self.assertEqual(business_days_between(date(2026, 12, 15), date(2027, 1, 15)), 19)
+
+        expected = [
+            (date(2027, 1, 15), 18),
+            (date(2027, 1, 22), 23),
+            (date(2027, 2, 19), 41),
+            (date(2027, 3, 19), 61),
+            (date(2027, 4, 16), 80),
+            (date(2027, 5, 21), 104),
+            (date(2027, 6, 18), 123),
+        ]
+        for exp_dt, dte in expected:
+            self.assertEqual(business_days_between(start, exp_dt), dte, f"DTE mismatch for {exp_dt}")
+
+        # 5 du antes de 15/01/2027 = 08/01/2027; 5 du antes de 04/01/2027 pula 01/01, 31/12, 25/12 e 24/12
+        self.assertEqual(subtract_business_days(date(2027, 1, 15), 5), date(2027, 1, 8))
+        self.assertEqual(subtract_business_days(date(2027, 1, 4), 5), date(2026, 12, 22))
+
+    def test_journal_cross_day_dedup_and_cap6(self):
+        def _opp(sym, setup_id="BT_LONG_STRADDLE_35DU", expiry="2027-01-15"):
+            return {
+                "id": setup_id,
+                "name": setup_id,
+                "status": "ACTIVE",
+                "symbol": sym,
+                "expiry": expiry,
+                "bdays": 20,
+                "spot": 40.0,
+                "atm_iv": 28.0,
+                "data_source": "MT5_LIVE",
+                "book_status": "BOOK_OK",
+                "book_executable": True,
+                "debit": 2.50,
+                "net_mid": 2.48,
+                "spread_cost_unit": 0.04,
+                "tp_target_debit": 3.75,
+                "exit_deadline_date": "2027-01-08",
+                "legs": [
+                    {"action": "BUY", "type": "CE", "strike": 40.0, "ticker": f"{sym[:4]}A40", "price": 1.40, "bid": 1.38, "ask": 1.40, "bid_qty": 1000, "ask_qty": 1000, "spread_pct": 1.4, "quote_status": "LIVE_BOOK"},
+                    {"action": "BUY", "type": "PE", "strike": 40.0, "ticker": f"{sym[:4]}M40", "price": 1.10, "bid": 1.08, "ask": 1.10, "bid_qty": 1000, "ask_qty": 1000, "spread_pct": 1.8, "quote_status": "LIVE_BOOK"},
+                ],
+            }
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            jpath = os.path.join(tmpdir, "journal.json")
+            journal = B3OptionsJournal(journal_path=jpath)
+            day1 = datetime(2026, 12, 15, 11, 54, tzinfo=BRT)
+            day2 = datetime(2026, 12, 16, 11, 54, tzinfo=BRT)
+
+            r1 = journal.sync_auto_recommendations({"validated_opportunities": [_opp("PETR4")]}, now_brt=day1, auto_enabled=True)
+            self.assertEqual(r1["added"], 1)
+
+            # Dia seguinte: mesma estrutura ainda OPEN nao deve duplicar!
+            r2 = journal.sync_auto_recommendations({"validated_opportunities": [_opp("PETR4")]}, now_brt=day2, auto_enabled=True)
+            self.assertEqual(r2["added"], 0)
+            self.assertEqual(r2["skipped_already_open"], 1)
+
+            # Max 2 por ativo + Cap 6 global
+            many = [
+                _opp("PETR4", setup_id="BT_BULL_CALL_ITM_15DU", expiry="2027-01-08"),
+                _opp("PETR4", setup_id="BT_BULL_CALL_ATM_5DU", expiry="2026-12-23"),
+                _opp("VALE3", expiry="2027-01-15"),
+                _opp("VALE3", setup_id="BT_BULL_CALL_ITM_15DU", expiry="2027-01-08"),
+                _opp("ITUB4", expiry="2027-01-15"),
+                _opp("BOVA11", expiry="2027-01-15"),
+                _opp("BBAS3", expiry="2027-01-15"),
+                _opp("BBDC4", expiry="2027-01-15"),
+            ]
+            r3 = journal.sync_auto_recommendations({"validated_opportunities": many}, now_brt=day2, auto_enabled=True)
+            st = journal.get_state(now_brt=day2)
+            self.assertEqual(len(st["open"]), 6)
+            self.assertGreater(r3["skipped_cap_limit"], 0)
+            petr_count = sum(1 for e in st["open"] if e["symbol"] == "PETR4")
+            self.assertEqual(petr_count, 2)
+
+    def test_auto_radar_paused_by_default(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            jpath = os.path.join(tmpdir, "journal.json")
+            journal = B3OptionsJournal(journal_path=jpath)
+            day1 = datetime(2026, 12, 15, 11, 54, tzinfo=BRT)
+            sample = {
+                "validated_opportunities": [
+                    {
+                        "id": "BT_BULL_CALL_ITM_15DU",
+                        "name": "Trava Alta ITM 15du",
+                        "status": "ACTIVE",
+                        "symbol": "PETR4",
+                        "expiry": "2027-01-08",
+                        "bdays": 16,
+                        "spot": 38.50,
+                        "atm_iv": 28.0,
+                        "data_source": "MT5_LIVE",
+                        "book_status": "BOOK_OK",
+                        "book_executable": True,
+                        "debit": 1.15,
+                        "legs": [
+                            {"action": "BUY", "type": "CE", "strike": 37.5, "ticker": "PETRA375", "price": 1.85},
+                            {"action": "SELL", "type": "CE", "strike": 39.5, "ticker": "PETRA395", "price": 0.70},
+                        ],
+                    }
+                ]
+            }
+            with patch.dict(os.environ, {}, clear=False):
+                os.environ.pop("AUTO_RADAR_ENABLED", None)
+                res_paused = journal.sync_auto_recommendations(sample, now_brt=day1)
+            self.assertEqual(res_paused["added"], 0)
+            self.assertTrue(res_paused.get("paused"))
+            self.assertEqual(len(journal.get_state(now_brt=day1)["open"]), 0)
+
+    def test_fetch_ticker_quotes_preserves_tick_on_dom_timeout(self):
+        radar = B3OptionsStrategyRadar()
+        fixed_now = datetime(2026, 12, 16, 14, 30, 0, tzinfo=BRT)
+        tick_epoch = int(datetime(2026, 12, 16, 14, 29, 55, tzinfo=timezone.utc).timestamp())
+
+        fake_mt5 = SimpleNamespace(
+            symbol_info=lambda tk: SimpleNamespace(select=True, last=1.27, session_close=1.27),
+            symbol_select=lambda tk, flag: True,
+            symbol_info_tick=lambda tk: SimpleNamespace(time=tick_epoch, bid=1.24, ask=1.26, last=1.27),
+        )
+        fake_book = {
+            "PETRA424": {"bid": 0.0, "ask": 0.0, "bid_qty": 0, "ask_qty": 0, "bid_levels": 0, "ask_levels": 0, "has_book": False},
+            "PETRM424": {"bid": 1.27, "ask": 0.0, "bid_qty": 500, "ask_qty": 0, "bid_levels": 1, "ask_levels": 0, "has_book": True},
+        }
+
+        class _FakeDatetime(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return fixed_now if tz is not None else fixed_now.replace(tzinfo=None)
+
+        with (
+            patch("core.b3_options_strategy_radar.mt5", fake_mt5),
+            patch("core.b3_options_strategy_radar.is_b3_live_hours", return_value=True),
+            patch("core.b3_options_strategy_radar.datetime", _FakeDatetime),
+            patch.object(radar, "_ensure_mt5", return_value=True),
+            patch.object(radar, "_fetch_mt5_book_top", return_value=fake_book),
+        ):
+            res = radar.fetch_ticker_quotes(["PETRA424", "PETRM424"], include_book=True)
+
+        q = res["quotes"]
+        # DOM timeout (has_book=False) preserves valid tick.bid/tick.ask as LIVE_BOOK
+        self.assertEqual(q["PETRA424"]["quote_status"], "LIVE_BOOK")
+        self.assertAlmostEqual(q["PETRA424"]["bid"], 1.24, places=2)
+        self.assertAlmostEqual(q["PETRA424"]["ask"], 1.26, places=2)
+        # Real one-sided book (has_book=True, ask_levels=0) downgrades to LAST_ONLY
+        self.assertEqual(q["PETRM424"]["quote_status"], "LAST_ONLY")
+        self.assertAlmostEqual(q["PETRM424"]["bid"], 1.27, places=2)
+        self.assertAlmostEqual(q["PETRM424"]["ask"], 0.0, places=2)
 
 
 if __name__ == "__main__":
