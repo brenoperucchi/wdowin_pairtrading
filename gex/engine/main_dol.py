@@ -174,6 +174,21 @@ def get_wdo_price(ref_date=None, extra_symbols=None, expected_date=None, strict_
     """
     if not init_mt5_robust(MT5_PATH):
         print("MT5 DOL: Erro ao inicializar. Usando fallback manual.")
+        if strict_expected_date:
+            # sem o terminal, a gravação da noite ainda vale (revisão do Miqueias na issue #7); contrato pelo calendário
+            exp_day = expected_date if expected_date is not None else _get_expected_trading_day()
+            sym = get_b3_expected_wdo_contract(ref_date)[0]
+            got = d1_price.stored_offline(sym, exp_day) if sym and exp_day else None
+            if got:
+                print(f"MT5 DOL: usando a gravação da noite das 16:55 de {exp_day} para {sym}: {got.close:.2f}")
+                prices = {sym: got.close}
+                for other in (extra_symbols or ()):
+                    o = (other or "").strip().upper()
+                    if o and o != sym and re.match(r'^WDO[A-Z]\d{2}$', o):
+                        got_o = d1_price.stored_offline(o, exp_day)
+                        if got_o:
+                            prices[o] = got_o.close
+                return got.close, sym, prices
         return None, None, {}
 
     wdo_symbol = _detect_active_wdo(ref_date)

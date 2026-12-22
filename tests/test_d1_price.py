@@ -176,3 +176,60 @@ def test_wdo_com_mt5_atrasado_se_recupera_pela_gravacao_da_noite(monkeypatch):
     monkeypatch.setattr(main_dol.mt5, "symbols_get", lambda *_: [], raising=False)
     price, sym, prices = main_dol.get_wdo_price(datetime.date(2026, 11, 30), expected_date=D1, strict_expected_date=True)
     assert (price, sym) == (5550.5, "WDOF27") and prices["WDOF27"] == 5550.5
+
+
+# ── Revisão do Miqueias na issue #7 (22/12/2026): três buracos da cascata ──
+
+def test_conflito_da_segunda_rodada_derruba_o_single_da_primeira(monkeypatch):
+    # 18:50: só o MT5 respondeu (single). 20:30: o motor responde com outro preço. O single não pode valer de manhã.
+    data = {}
+    d1_price.record_day(FakeMt5({"WDOF27": [_bar(27, 16, 55, 5550.5)]}), ["WDOF27"], D1, data, use_engine=False)
+    monkeypatch.setattr(d1_price, "_engine_day", lambda *a, **k: _engine("WDOF27", [("16:55", 5600.0)]))
+    res = d1_price.record_day(FakeMt5({"WDOF27": [_bar(27, 16, 55, 5550.5)]}), ["WDOF27"], D1, data)
+    d1_price.save_prices(data)
+    rec = data[D1.isoformat()]["WDOF27"]
+    assert res == {"WDOF27": "conflict"} and rec["status"] == "conflict" and rec["close"] is None
+    assert rec["previous"]["close"] == 5550.5          # o valor antigo fica só para auditoria
+    assert d1_price.stored_close("WDOF27", D1) is None
+
+
+def test_pregao_que_fechou_cedo_e_gravado_na_noite_do_proprio_dia():
+    # véspera de feriado: o pregão de 27/11 acabou às 15:25; às 18:50 ainda não existe o dia seguinte no MT5
+    bars = [_bar(27, 14, 55, 5560.0), _bar(27, 15, 25, 5558.0)]
+    data = {}
+    noite = datetime.datetime(2026, 11, 27, 18, 50)
+    res = d1_price.record_day(FakeMt5({"WDOF27": bars}), ["WDOF27"], D1, data, use_engine=False, now=noite)
+    d1_price.save_prices(data)
+    assert res == {"WDOF27": "single"} and d1_price.stored_close("WDOF27", D1) == (5558.0, _ts(27, 15, 25))
+    # durante o pregão o mesmo dia ainda não acabou: não grava a última barra
+    data2 = {}
+    tarde = datetime.datetime(2026, 11, 27, 15, 30)
+    assert d1_price.record_day(FakeMt5({"WDOF27": bars}), ["WDOF27"], D1, data2, use_engine=False, now=tarde) == {"WDOF27": "missing"}
+
+
+def test_win_com_mt5_fechado_usa_a_gravacao_da_noite(monkeypatch):
+    from gex.engine import mt5_prices
+    data = {}
+    d1_price.record_day(FakeMt5({"WING27": [_bar(27, 16, 55, 161000.0)], "IBOV": [_bar(27, 16, 55, 159000.0)]}),
+                        ["WING27", "IBOV"], D1, data, use_engine=False)
+    d1_price.save_prices(data)
+    fechado = _fake_win_mt5({})
+    fechado.initialize = lambda *a, **k: False
+    monkeypatch.setattr(mt5_prices, "mt5", fechado)
+    monkeypatch.setattr(mt5_prices.os.path, "exists", lambda *_: True)
+    monkeypatch.setattr(mt5_prices, "get_b3_expected_win_contract", lambda *a: ("WING27", None, None))
+    monkeypatch.setattr(mt5_prices, "_get_expected_trading_day", lambda: D1)
+    f_win, s_ibov, when = mt5_prices.get_mt5_prices()
+    assert (f_win, s_ibov) == (161000.0, 159000.0) and when.hour == 16 and when.minute == 55
+
+
+def test_wdo_com_mt5_fechado_usa_a_gravacao_da_noite(monkeypatch):
+    pytest.importorskip("pandas")
+    from gex.engine import main_dol
+    data = {}
+    d1_price.record_day(FakeMt5({"WDOF27": [_bar(27, 16, 55, 5550.5)]}), ["WDOF27"], D1, data, use_engine=False)
+    d1_price.save_prices(data)
+    monkeypatch.setattr(main_dol, "init_mt5_robust", lambda *_: False)
+    monkeypatch.setattr(main_dol, "get_b3_expected_wdo_contract", lambda *a, **k: ("WDOF27", "WDOZ26"))
+    price, sym, prices = main_dol.get_wdo_price(datetime.date(2026, 11, 30), expected_date=D1, strict_expected_date=True)
+    assert (price, sym) == (5550.5, "WDOF27") and prices == {"WDOF27": 5550.5}

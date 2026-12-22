@@ -71,11 +71,14 @@ class D1Close:
 
 # ---------------------------------------------------------------- sources
 
-def mt5_bar(mt5, symbol: str, day: dt.date, allow_early_close: bool = False) -> Optional[tuple[float, int]]:
+def mt5_bar(mt5, symbol: str, day: dt.date, allow_early_close: bool = False,
+            day_over: bool = False) -> Optional[tuple[float, int]]:
     """Close of the 16:55 M5 bar of ``day`` in MT5, or None.
 
     ``allow_early_close`` (evening only, when the day is surely over): a session that closed before 16:55 uses its last
-    bar. In the morning this is never allowed, since a partially synced day also ends before 16:55.
+    bar. The day counts as over when a later session exists in MT5 or ``day_over`` (the evening run of the same day,
+    after the session: on a short session's own evening there is no later session yet, Miqueias' review in #7).
+    In the morning this is never allowed, since a partially synced day also ends before 16:55.
     """
     try:
         mt5.symbol_select(symbol, True)
@@ -91,7 +94,7 @@ def mt5_bar(mt5, symbol: str, day: dt.date, allow_early_close: bool = False) -> 
     if allow_early_close:
         same_day = [b for b in rates if _bar_date(b[0]) == day]
         later = [b for b in rates if _bar_date(b[0]) > day]
-        if same_day and int(same_day[-1][0]) < target and later:   # a later session exists: the day is complete
+        if same_day and int(same_day[-1][0]) < target and (later or day_over):   # the day is complete
             return float(same_day[-1][4]), int(same_day[-1][0])
     return None
 
@@ -176,6 +179,12 @@ def stored_close(symbol: str, day: dt.date, path: Optional[str] = None) -> Optio
     return float(entry["close"]), int(entry["bar_ts"])
 
 
+def stored_offline(symbol: str, day: dt.date, path: Optional[str] = None) -> Optional[D1Close]:
+    """Recorded 16:55 close without touching MT5: used when the terminal is closed or offline in the morning."""
+    got = stored_close((symbol or "").upper(), day, path)
+    return D1Close(symbol.upper(), day, got[0], got[1], "gravado") if got else None
+
+
 # ---------------------------------------------------------------- morning
 
 def resolve(mt5, symbol: str, day: dt.date, attempts: int = 6, delay: float = 5.0, use_engine: bool = True,
@@ -199,9 +208,21 @@ def resolve(mt5, symbol: str, day: dt.date, attempts: int = 6, delay: float = 5.
 
 # ---------------------------------------------------------------- evening
 
-def record_day(mt5, symbols: list[str], day: dt.date, data: dict, use_engine: bool = True) -> dict:
+SESSION_OVER = (18, 0)   # BRT: after this the session of the day is surely closed (even the after-market)
+
+
+def session_over(day: dt.date, now: Optional[dt.datetime] = None) -> bool:
+    """True when ``now`` (BRT wall clock) is past the end of ``day``'s session."""
+    if now is None:
+        now = dt.datetime.now(dt.timezone(dt.timedelta(hours=-3))).replace(tzinfo=None)
+    return now >= dt.datetime(day.year, day.month, day.day, *SESSION_OVER)
+
+
+def record_day(mt5, symbols: list[str], day: dt.date, data: dict, use_engine: bool = True,
+               now: Optional[dt.datetime] = None) -> dict:
     """Record the 16:55 close of each symbol for ``day`` in ``data`` (in place). Returns {symbol: status}."""
     out = {}
+    over = session_over(day, now)
     day_rec = data.setdefault(day.isoformat(), {})
     for symbol in symbols:
         symbol = symbol.upper()
@@ -209,7 +230,7 @@ def record_day(mt5, symbols: list[str], day: dt.date, data: dict, use_engine: bo
         if prev.get("status") == "confirmed":
             out[symbol] = "confirmed"
             continue
-        from_mt5 = mt5_bar(mt5, symbol, day, allow_early_close=True)
+        from_mt5 = mt5_bar(mt5, symbol, day, allow_early_close=True, day_over=over)
         from_engine = engine_bar(symbol, day) if use_engine else None
         if from_mt5 is None and from_engine is None:
             out[symbol] = prev.get("status", "missing")
@@ -227,9 +248,9 @@ def record_day(mt5, symbols: list[str], day: dt.date, data: dict, use_engine: bo
         else:
             entry.update(close=from_engine, bar_ts=bar_ts(day), status="single")
         if entry["status"] == "conflict" and prev.get("status") == "single":
-            out[symbol] = "conflict"
-            day_rec[symbol] = {**prev, "conflict": entry}
-            continue
+            # a second run found a disagreement: the earlier single price is no longer trusted (the morning reads MT5
+            # itself); it stays only as an audit field (Miqueias' review in #7)
+            entry["previous"] = {k: v for k, v in prev.items() if k != "previous"}
         day_rec[symbol] = entry
         out[symbol] = entry["status"]
     return out

@@ -570,6 +570,25 @@ def _detect_active_win(ref_date=None):
     return best
 
 
+def _offline_d1_prices():
+    """WIN e IBOV das 16:55 de D-1 só pela gravação da noite, sem o MT5 (terminal fechado ou fora da rede de manhã).
+
+    O contrato vem do calendário da B3 (o mesmo que o _detect_active_win prefere). Revisão do Miqueias na issue #7:
+    antes o arquivo nem era lido quando o MT5 não inicializava.
+    """
+    from gex.engine import d1_price
+    expected_date = _get_expected_trading_day()
+    win_symbol = get_b3_expected_win_contract()[0]
+    got_win = d1_price.stored_offline(win_symbol, expected_date) if win_symbol else None
+    got_ibov = d1_price.stored_offline(SYMBOL_IBOV, expected_date) if got_win else None
+    if not (got_win and got_ibov):
+        return None
+    print(f"MT5 indisponível: usando a gravação da noite das 16:55 de {expected_date} ({win_symbol} e {SYMBOL_IBOV})")
+    print(f"  S_IBOV ({SYMBOL_IBOV}):      {got_ibov.close:.2f}  (fonte: gravado)")
+    print(f"  F_WIN  ({win_symbol}):  {got_win.close:.2f}  (fonte: gravado)")
+    return got_win.close, got_ibov.close, datetime.fromtimestamp(got_win.bar_ts, timezone.utc)
+
+
 def get_mt5_prices(max_retries=6, retry_delay=5, strict=True):
     """
     Conecta ao MT5 e retorna (F_WIN, S_IBOV) sincronizados.
@@ -606,7 +625,8 @@ def get_mt5_prices(max_retries=6, retry_delay=5, strict=True):
     if not init_success:
         print(f"MT5: Erro ao inicializar ({mt5.last_error()})")
         print(f"     Verifique se o MetaTrader 5 esta aberto.")
-        return None, None, None
+        offline = _offline_d1_prices() if strict else None
+        return offline if offline else (None, None, None)
     
     # 1. Aguarda a conexão do terminal com o servidor da corretora
     connected = False
@@ -621,7 +641,8 @@ def get_mt5_prices(max_retries=6, retry_delay=5, strict=True):
     if not connected:
         print("MT5: Terminal não está conectado à rede da corretora.")
         mt5.shutdown()
-        return None, None, None
+        offline = _offline_d1_prices() if strict else None
+        return offline if offline else (None, None, None)
 
     expected_date = _get_expected_trading_day()
     if strict:
