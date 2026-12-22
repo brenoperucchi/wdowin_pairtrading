@@ -12,12 +12,15 @@ test("parâmetro vira a lista de saídas, respeitando o ativo", () => {
     assert.deepEqual(exitKeysFromParam("fixa", "WDO"), ["card_op"]);
 });
 
-test("clicar soma ou tira; a última ligada não desliga", () => {
+test("clicar soma ou tira; dá para ficar sem nenhuma", () => {
     assert.equal(toggleExitParam("", "WIN", "fixo"), "ambas");
     assert.equal(toggleExitParam("ambas", "WIN", "card_op"), "fixa");
     assert.equal(toggleExitParam("ambas", "WIN", "fixo"), "");
-    assert.equal(toggleExitParam("", "WIN", "card_op"), "");
-    assert.equal(toggleExitParam("fixa", "WIN", "fixo"), "fixa");
+    assert.equal(toggleExitParam("", "WIN", "card_op"), "nenhuma");
+    assert.equal(toggleExitParam("fixa", "WIN", "fixo"), "nenhuma");
+    assert.equal(toggleExitParam("nenhuma", "WIN", "fixo"), "fixa");
+    assert.equal(toggleExitParam("nenhuma", "WIN", "card_op"), "");
+    assert.deepEqual(exitKeysFromParam("nenhuma", "WIN"), []);
 });
 
 test("as duas juntas: um marcador por entrada e etiqueta com a estratégia", () => {
@@ -30,6 +33,7 @@ test("as duas juntas: um marcador por entrada e etiqueta com a estratégia", () 
     const one = mergeLedgerExits(ledger, ["fixo"], "WIN");
     assert.equal(one.ops[0]._tagLabel, "C1");
     assert.equal(mergeLedgerExits(null, ["card_op"], "WIN"), null);
+    assert.equal(mergeLedgerExits(ledger, [], "WIN"), null);
 });
 
 test("barra numa linha só, sem o seletor M5/M1", () => {

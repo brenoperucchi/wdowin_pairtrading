@@ -268,8 +268,7 @@ function FluxoRealAsgChart({
     const chartTf = SHOW_TF_SWITCH && parseEnum(tfParam, ["m1"], "") === "m1" ? "M1" : "M5"; // "M5" | "M1"
     // Saída mostrada nas operações registradas (?saida=fixa; sem parâmetro = stop do card + sinal oposto)
     const [saidaParam, setSaidaParam] = useUrlParam("saida");
-    const opsExitKeys = exitKeysFromParam(saidaParam, symKey);
-    const opsExitKey = opsExitKeys[0];
+    const opsExitKeys = exitKeysFromParam(saidaParam, symKey); // pode vir vazia: gráfico sem estratégia
     const [capitalParam, setCapitalParam] = useUrlParam("capital");
     // Cor dos candles (?candles=color|mono); sem parâmetro, o padrão de cada visão
     const [candlesParam, setCandlesParam] = useUrlParam("candles");
@@ -2237,7 +2236,7 @@ function FluxoRealAsgChart({
                                         title="Exibir ou ocultar os sinais numerados (1, 2, 3...) no gráfico"
                                     >
                                         {on && <span className="mw-dot-accent" />}
-                                        <span>Operações{on ? ` (${ledgerExit ? ledgerExit.entries : opsState.status === "erro_motor" ? "erro" : "…"})` : ""}</span>
+                                        <span>Operações{on ? ` (${!opsExitKeys.length ? 0 : ledgerExit ? ledgerExit.entries : opsState.status === "erro_motor" ? "erro" : "…"})` : ""}</span>
                                     </button>
                                     {/* a escolha da estratégia saiu daqui: fica na linha do M5/M1, à direita */}
                                     {on && showExtraLayers && (

@@ -32,20 +32,22 @@ export function exitKeyFromParam(param, asset) {
 
 /**
  * Saídas escolhidas (pode ser mais de uma, Breno 22/12/2026): ?saida= vazio = Estratégia 1, "fixa" = Estratégia 2,
- * "ambas" = as duas juntas. Só as que o ativo tem; nunca vazio.
+ * "ambas" = as duas juntas, "nenhuma" = gráfico sem estratégia. Só as que o ativo tem.
  */
 export function exitKeysFromParam(param, asset) {
     const ids = opsExitsFor(asset).map((e) => e.id);
     const p = String(param || "");
+    if (p === "nenhuma") return [];
     const want = p === "ambas" ? ["card_op", "fixo"] : [p === "fixa" ? "fixo" : "card_op"];
     const got = want.filter((id) => ids.includes(id));
     return got.length ? got : [ids[0]];
 }
 
-/** Valor de ?saida= depois de clicar numa estratégia: liga ou desliga ela; a última ligada não desliga. */
+/** Valor de ?saida= depois de clicar numa estratégia: liga ou desliga ela; pode ficar sem nenhuma (livre). */
 export function toggleExitParam(param, asset, id) {
     const cur = exitKeysFromParam(param, asset);
-    const next = cur.includes(id) ? (cur.length > 1 ? cur.filter((x) => x !== id) : cur) : [...cur, id];
+    const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
+    if (!next.length) return "nenhuma";
     if (next.includes("card_op") && next.includes("fixo")) return "ambas";
     return next[0] === "fixo" ? "fixa" : "";
 }
