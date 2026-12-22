@@ -10,6 +10,7 @@ import { candlePaletteFromParam, nextCandleParam, candleLabel, candleColors } fr
 import { MT5_TOP6_SET, WALLS_FLOW_6_IDS, filterSignalsForHost } from "../utils/signalFilters";
 import FlashNumber from "./FlashNumber";
 import OpsCapitalDrawer, { OpsCapitalPanel } from "./OpsCapitalDrawer";
+import { SHOW_LEGACY_PORTFOLIO } from "../utils/legacyPortfolio";
 import CombinedOpsDayCard from "./CombinedOpsDayCard";
 import { flowViewLabel, nextFlowView } from "../utils/flowView.js";
 
@@ -9132,7 +9133,7 @@ function IntradayCompassPanel({
                             )}
                         </>
                     )}
-                    {!isManualHost && (
+                    {SHOW_LEGACY_PORTFOLIO && !isManualHost && (
                         <Portfolio4SistematicasPanel
                             portfolioData={compassData?.portfolio_4_sistematicas}
                             winPayload={winP}

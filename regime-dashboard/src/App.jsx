@@ -7,6 +7,7 @@ import SignalHistogram from "./components/SignalHistogram";
 import IndexChart from "./components/IndexChart";
 import IntradayCompassPanel from "./components/IntradayCompassPanel";
 import LiveTradingCalendar from "./components/LiveTradingCalendar";
+import { SHOW_LEGACY_PORTFOLIO } from "./utils/legacyPortfolio";
 import StatArbBacktest2026Panel from "./components/StatArbBacktest2026Panel";
 import StatArbLiveTradePanel from "./components/StatArbLiveTradePanel";
 import MagicWallsMark from "./components/MagicWallsMark";
@@ -356,7 +357,7 @@ export default function App() {
     }, [isManual, selectedDate, isViewingHistory]);
 
     useEffect(() => {
-        if (USE_FIREBASE || FIREBASE_MIRROR || isManual) return undefined;
+        if (!SHOW_LEGACY_PORTFOLIO || USE_FIREBASE || FIREBASE_MIRROR || isManual) return undefined;
         let active = true;
         async function fetchPortfolioBt() {
             try {
@@ -977,7 +978,9 @@ export default function App() {
     const waitingInitialData = isManual ? !compassData : (!data && !compassData && !isViewingHistory);
     const feedUnavailableNow = waitingInitialData && (Boolean(compassError) || status === "fallback");
 
-    const effectivePortfolioData = compassData?.portfolio_4_sistematicas || portfolioBtData || null;
+    const effectivePortfolioData = SHOW_LEGACY_PORTFOLIO
+        ? (compassData?.portfolio_4_sistematicas || portfolioBtData || null)
+        : null;
     const compassDataWithPortfolio = useMemo(() => {
         if (!compassData) return compassData;
         if (compassData.portfolio_4_sistematicas || !effectivePortfolioData) return compassData;
