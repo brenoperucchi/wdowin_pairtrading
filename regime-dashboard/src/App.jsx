@@ -189,7 +189,10 @@ export default function App() {
     const [assetParam, setAssetParam] = useUrlParam("asset");
     const assetView = parseEnum(assetParam, ["win", "wdo", "dual"], "dual").toUpperCase(); // tela estreita força WIN em effectiveAssetView
     const setAssetView = useCallback((v) => setAssetParam(String(v).toLowerCase()), [setAssetParam]);
-    const [dualLayout, setDualLayout] = useState("stacked"); // "stacked" | "split"
+    // Disposição da visão dupla na URL (?layout=split; sem parâmetro = empilhado)
+    const [layoutParam, setLayoutParam] = useUrlParam("layout");
+    const dualLayout = parseEnum(layoutParam, ["split"], "") === "split" ? "split" : "stacked";
+    const setDualLayout = useCallback((v) => setLayoutParam(v === "split" ? "split" : ""), [setLayoutParam]);
     const [winWidth, setWinWidth] = useState(() => (typeof window !== "undefined" ? window.innerWidth : 1440));
     // Modo único: Pro (22/12/2026, decisão do Breno). Sem os botões Simples/Pro.
     const isSimpleMode = false;
@@ -1203,6 +1206,7 @@ export default function App() {
                             selectedAssetProp={isManual ? effectiveAssetView : undefined}
                             onSelectAssetProp={isManual ? setAssetView : undefined}
                             dualLayout={canSplitDual ? dualLayout : "stacked"}
+                            onChangeDualLayout={!isManual && canSplitDual ? setDualLayout : undefined}
                             simpleMode={isSimpleMode}
                         />
                     )}

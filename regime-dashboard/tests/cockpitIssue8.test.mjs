@@ -34,3 +34,11 @@ test("modo único Pro, sem os botões Simples/Pro", () => {
     assert.doesNotMatch(app, /Modo de exibição do painel/);
     assert.doesNotMatch(app, /onChangeSimpleMode/);
 });
+
+test("visão dupla: sem o card da carteira antiga e com Empilhado/Lado a lado no terminal completo", () => {
+    assert.doesNotMatch(panel, /CombinedPortfolioDayCard/);
+    assert.match(panel, /typeof onChangeDualLayout === "function"/);
+    assert.match(panel, /className=\{dualLayout === "split" \? "mw-grid-dual-split"/);
+    assert.match(app, /useUrlParam\("layout"\)/);
+    assert.match(app, /onChangeDualLayout=\{!isManual && canSplitDual \? setDualLayout : undefined\}/);
+});

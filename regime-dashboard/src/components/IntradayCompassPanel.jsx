@@ -6015,151 +6015,6 @@ function DailyOperationsEquityChart({ symKey, signalsLog = [], scorecard = {}, s
 }
 
 /* ── CURVA DE CAPITAL DA CARTEIRA COMBINADA (WIN + WDO JUNTOS NO DIA) ── */
-function CombinedPortfolioDayCard({ winPayload, wdoPayload }) {
-    const [winContracts, setWinContracts] = useState(1);
-    const [wdoContracts, setWdoContracts] = useState(1);
-    const isWallsFlow = isWallsFlowLocalhost();
-
-    const winSigs = [...filterSignalsForHost(winPayload?.caminho_a?.signals_log || [], isWallsFlow)].reverse();
-    const wdoSigs = [...filterSignalsForHost(wdoPayload?.caminho_a?.signals_log || [], isWallsFlow)].reverse();
-
-    const merged = [
-        ...winSigs.map(s => ({ ...s, asset: "WIN", contracts: winContracts, brlMult: 0.20 * winContracts })),
-        ...wdoSigs.map(s => ({ ...s, asset: "WDO", contracts: wdoContracts, brlMult: 10.0 * wdoContracts })),
-    ].sort((a, b) => String(a.time || "").localeCompare(String(b.time || "")));
-
-    let cumBrl = 0;
-    let peakBrl = 0;
-    let maxDdBrl = 0;
-    let winBrl = 0;
-    let wdoBrl = 0;
-    let gainBrl = 0;
-    let lossBrl = 0;
-
-    const eqPts = [{ time: "09:00", cumBrl: 0, asset: "—", tradeBrl: 0 }];
-    merged.forEach((s) => {
-        const st = String(s.validation_status || "");
-        const pts = st === "EM_ANDAMENTO" ? 0 : Number(s.realized_pts || 0);
-        const tBrl = st === "EM_ANDAMENTO"
-            ? 0
-            : (s.brl_1c !== undefined && s.brl_1c !== null
-                ? Number(s.brl_1c) * s.contracts
-                : pts * s.brlMult);
-        if (st !== "EM_ANDAMENTO") {
-            if (tBrl >= 0) gainBrl += tBrl;
-            else lossBrl += Math.abs(tBrl);
-            if (s.asset === "WIN") winBrl += tBrl;
-            else wdoBrl += tBrl;
-        }
-        cumBrl += tBrl;
-        if (cumBrl > peakBrl) peakBrl = cumBrl;
-        if (peakBrl - cumBrl > maxDdBrl) maxDdBrl = peakBrl - cumBrl;
-        eqPts.push({
-            time: s.time,
-            cumBrl,
-            asset: s.asset,
-            tradeBrl: tBrl,
-            type: s.type,
-        });
-    });
-
-    const isPos = cumBrl >= 0;
-    const col = isPos ? "#4cc38a" : "#e5484d";
-    const pf = lossBrl > 0 ? (gainBrl / lossBrl) : (gainBrl > 0 ? 9.9 : 1.0);
-
-    const w = 900, h = 84, padL = 14, padR = 76, padT = 10, padB = 16;
-    const plotW = w - padL - padR, plotH = h - padT - padB;
-    let minV = 0, maxV = 0;
-    eqPts.forEach(p => {
-        if (p.cumBrl < minV) minV = p.cumBrl;
-        if (p.cumBrl > maxV) maxV = p.cumBrl;
-    });
-    const span = Math.max(100, maxV - minV);
-    minV -= span * 0.12;
-    maxV += span * 0.12;
-    const rng = Math.max(1e-6, maxV - minV);
-    const toX = (i) => padL + (i / Math.max(1, eqPts.length - 1)) * plotW;
-    const toY = (v) => padT + plotH - ((v - minV) / rng) * plotH;
-    const yZero = toY(0);
-    const poly = eqPts.map((p, i) => `${toX(i).toFixed(1)},${toY(p.cumBrl).toFixed(1)}`).join(" ");
-    const area = `${toX(0).toFixed(1)},${yZero.toFixed(1)} ${poly} ${toX(eqPts.length - 1).toFixed(1)},${yZero.toFixed(1)}`;
-
-    return (
-        <div
-            className="mw-card"
-            style={{
-                borderLeft: `2px solid ${col}`,
-                padding: "14px 20px",
-                display: "flex",
-                flexDirection: "column",
-                gap: 10,
-            }}
-        >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
-                <div style={{ display: "flex", alignItems: "baseline", gap: 12, flexWrap: "wrap" }}>
-                    <span style={{ fontSize: 14, fontWeight: 600, color: "var(--mw-text-1)" }}>
-                        Carteira combinada do dia
-                    </span>
-                    <span className="mw-mono" style={{ fontSize: 12, color: "var(--mw-text-3)" }}>
-                        {isWallsFlow
-                            ? "Carteira 5176 · 7 estratégias (WIN + WDO)"
-                            : "Portfólio Elite M5 · 5 WIN + 3 WDO"}
-                    </span>
-                </div>
-                <div className="mw-mono" style={{ display: "flex", alignItems: "center", gap: 16, fontSize: 12, flexWrap: "wrap" }}>
-                    <span style={{ color: "var(--mw-text-3)" }}>
-                        WIN ({isWallsFlow ? `${winContracts}x` : `${winContracts}c`}){" "}
-                        <strong style={{ color: winBrl >= 0 ? "var(--mw-accent-ink)" : "var(--mw-neg)", fontWeight: 500 }}>
-                            {winBrl >= 0 ? "+" : "−"}R$ {fmtNum(Math.abs(winBrl), 0)}
-                        </strong>
-                    </span>
-                    <span style={{ color: "var(--mw-text-3)" }}>
-                        WDO ({wdoContracts}c){" "}
-                        <strong style={{ color: wdoBrl >= 0 ? "var(--mw-flip)" : "var(--mw-neg)", fontWeight: 500 }}>
-                            {wdoBrl >= 0 ? "+" : "−"}R$ {fmtNum(Math.abs(wdoBrl), 0)}
-                        </strong>
-                    </span>
-                    <span style={{
-                        color: col,
-                        fontSize: 13,
-                        fontWeight: 600,
-                        background: isPos ? "var(--mw-pos-bg)" : "var(--mw-neg-bg)",
-                        padding: "4px 10px",
-                        borderRadius: 6,
-                        border: `1px solid ${isPos ? "rgba(76, 195, 138, 0.28)" : "rgba(229, 72, 77, 0.28)"}`,
-                        whiteSpace: "nowrap",
-                    }}>
-                        {cumBrl >= 0 ? "+" : "−"}R$ {fmtNum(Math.abs(cumBrl), 0)}
-                        <span style={{ color: "var(--mw-text-2)", fontWeight: 400, marginLeft: 8, fontSize: 11.5 }}>
-                            {merged.length} ops · PF {fmtNum(pf, 2)}x · DD −R$ {fmtNum(maxDdBrl, 0)}
-                        </span>
-                    </span>
-                </div>
-            </div>
-            <svg viewBox={`0 0 ${w} ${h}`} style={{ width: "100%", height: "auto", display: "block", background: "var(--mw-bg)", borderRadius: 8, border: "1px solid var(--mw-hairline)" }}>
-                <line x1={padL} y1={yZero} x2={padL + plotW} y2={yZero} stroke="rgba(238,240,245,0.12)" strokeWidth="1" strokeDasharray="3,3" />
-                <polygon points={area} fill={col} fillOpacity="0.12" />
-                <polyline fill="none" stroke={col} strokeWidth="2" points={poly} />
-                {eqPts.map((p, i) => (
-                    <circle
-                        key={`comb-pt-${i}`}
-                        cx={toX(i)}
-                        cy={toY(p.cumBrl)}
-                        r={i === eqPts.length - 1 ? "3.8" : "2.8"}
-                        fill={i === 0 ? "#848da2" : p.asset === "WIN" ? "#38bdf8" : "#d4a259"}
-                        stroke="#0e1118"
-                        strokeWidth="1"
-                    >
-                        <title>{`${p.time} · ${p.asset} (${p.type || "Início"}) → Acumulado: R$ ${fmtNum(p.cumBrl, 0)}`}</title>
-                    </circle>
-                ))}
-                <text x={padL + plotW + 8} y={toY(cumBrl) + 3.5} fill={col} fontSize="10.5" fontWeight="600" fontFamily="var(--mono)">
-                    {cumBrl >= 0 ? "+" : "−"}R$ {fmtNum(Math.abs(cumBrl), 0)}
-                </text>
-            </svg>
-        </div>
-    );
-}
 
 /* ── CURVA DE CAPITAL AUDITADA (MODO 5174 vs MODO 5176) ── */
 const MT5_STRAT_META = [
@@ -8715,6 +8570,7 @@ function IntradayCompassPanel({
     selectedAssetProp,
     onSelectAssetProp,
     dualLayout = "stacked",
+    onChangeDualLayout,
     simpleMode = true,
 }) {
     const [internalSelectedAsset, setInternalSelectedAsset] = useState(() => (isWallsFlowLocalhost() ? "DUAL" : "WIN")); // "WIN" | "WDO" | "DUAL"
@@ -8920,13 +8776,33 @@ function IntradayCompassPanel({
                         <>
                             <ConfluenceNarratorPanel data={compassData?.confluence_narrator} selectedAsset={selectedAsset} />
                             {selectedAsset === "DUAL" ? (
-                                <div className={isManualHost && dualLayout === "split" ? "mw-grid-dual-split" : "mw-grid-stacked"}>
-                                    {!isManualHost && <CombinedPortfolioDayCard winPayload={winP} wdoPayload={wdoP} />}
+                                <>
+                                {/* Terminal completo: Empilhado / Lado a lado aqui (no manual fica na barra do topo). Issue #8. */}
+                                {typeof onChangeDualLayout === "function" && (
+                                    <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 8 }}>
+                                        <div className="mw-track" role="group" aria-label="Disposição da visão dupla">
+                                            {[["stacked", "Empilhado", "WIN acima, WDO abaixo"], ["split", "Lado a lado", "WIN e WDO lado a lado"]].map(([id, label, title]) => (
+                                                <button
+                                                    key={id}
+                                                    type="button"
+                                                    className="mw-btn"
+                                                    data-testid={`dual-layout-${id}`}
+                                                    data-active={dualLayout === id ? "true" : "false"}
+                                                    onClick={() => onChangeDualLayout(id)}
+                                                    title={title}
+                                                >
+                                                    {label}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
+                                )}
+                                <div className={dualLayout === "split" ? "mw-grid-dual-split" : "mw-grid-stacked"}>
                                     <SingleAssetCockpitView
                                         symKey="WIN"
                                         payload={winP}
                                         manualMode={isManualHost}
-                                        isSideBySide={isManualHost && dualLayout === "split"}
+                                        isSideBySide={dualLayout === "split"}
                                         sessionDateOverride={activeDate || compassData.selected_date || todayDateStr || ""}
                                         compassData={compassData}
                                         simpleMode={simpleMode}
@@ -8935,12 +8811,13 @@ function IntradayCompassPanel({
                                         symKey="WDO"
                                         payload={wdoP}
                                         manualMode={isManualHost}
-                                        isSideBySide={isManualHost && dualLayout === "split"}
+                                        isSideBySide={dualLayout === "split"}
                                         sessionDateOverride={activeDate || compassData.selected_date || todayDateStr || ""}
                                         compassData={compassData}
                                         simpleMode={simpleMode}
                                     />
                                 </div>
+                                </>
                             ) : (
                                 <SingleAssetCockpitView
                                     symKey={selectedAsset}
