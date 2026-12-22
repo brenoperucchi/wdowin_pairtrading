@@ -156,6 +156,8 @@ private:
    CMWFlowHistory    m_uc_flow;
    CMWSessionEngine  m_uc_eng;
    datetime          m_uc_last_bar_time;
+   bool              m_block_on_stale_walls;
+   ulong             m_last_uc_log_ms;
 
    SVirtualSlot      m_slots[17]; // Index 1..16
 
@@ -197,6 +199,8 @@ public:
       m_show_hud = true;
       m_use_uc_filter = false;
       m_uc_last_bar_time = 0;
+      m_block_on_stale_walls = true;
+      m_last_uc_log_ms = 0;
      }
 
    int               ParseEntryCutoffMinutes(string hhmm)
@@ -255,12 +259,25 @@ public:
         }
      }
 
+   void              SetBlockOnStaleWalls(bool v)
+     {
+      m_block_on_stale_walls = v;
+     }
+
    bool              PassUCFilter(int k, int dir)
      {
       if(!m_use_uc_filter)
          return true;
       if(m_uc_eng.m_nb <= 0)
-         return true;
+        {
+         ulong now_ms = GetTickCount64();
+         if(now_ms - m_last_uc_log_ms >= 60000)
+           {
+            m_last_uc_log_ms = now_ms;
+            PrintFormat("[WIN UC BLOQUEIO] Slot %d: sem barras no motor UC (m_nb=0), entrada bloqueada.", k);
+           }
+         return false;
+        }
       SMWBarState st = m_uc_eng.m_bars[m_uc_eng.m_nb - 1];
       if(k == 4)
         {
@@ -2857,6 +2874,21 @@ public:
       // Corte horario anti-furia (bloqueia apenas NOVAS entradas; posicoes abertas seguem gerenciadas ate 17:15)
       if(m_entry_cutoff_min > 0 && new_tmin >= m_entry_cutoff_min)
          return;
+
+      if(m_block_on_stale_walls && m_loaded_date != today_str && new_tmin >= 540)
+        {
+         static string s_stale_blk_date = "";
+         if(s_stale_blk_date != today_str)
+           {
+            s_stale_blk_date = today_str;
+            string bmsg = StringFormat("[WIN GEX BLOQUEIO] %s: novas entradas bloqueadas por Walls antigas (%s != %s).",
+                                       _Symbol, m_loaded_date, today_str);
+            Print(bmsg);
+            if(!MQLInfoInteger(MQL_TESTER))
+               Alert(bmsg);
+           }
+         return;
+        }
 
       if(!MQLInfoInteger(MQL_TESTER))
         {

@@ -395,7 +395,7 @@ def load_daily_magic_walls(asset: str, target_date: str = None):
 def _finalize_volume_profile(vp_bins: dict, step: float, source: str = "TICK_EXACT") -> dict:
     """
     Constrói o payload compacto de Volume Profile (POC, VAH, VAL 70% e bins ordenados)
-    a partir de `vp_bins` = {price: [buy_vol, sell_vol, inst_buy_vol, inst_sell_vol]}.
+    a partir de `vp_bins` = {price: [buy_vol, sell_vol, inst_buy_vol, inst_sell_vol(, auction_vol)]}.
     """
     if not vp_bins:
         return {
@@ -414,8 +414,10 @@ def _finalize_volume_profile(vp_bins: dict, step: float, source: str = "TICK_EXA
     total_v = 0.0
     total_iv = 0.0
     for p in sorted(vp_bins.keys()):
-        bv, sv, ib, isell = vp_bins[p]
-        v = float(bv + sv)
+        rec = vp_bins[p]
+        bv, sv, ib, isell = rec[0], rec[1], rec[2], rec[3]
+        av = float(rec[4]) if len(rec) >= 5 else 0.0
+        v = float(bv + sv + av)
         if v <= 0.0:
             continue
         iv = float(ib + isell)
@@ -539,6 +541,83 @@ def build_volume_profile_from_m5_bars(m5_series: list, asset: str) -> dict:
     return _finalize_volume_profile(vp_bins, step, source="M5_FALLBACK")
 
 
+def identify_auction_ticks(
+    asset: str,
+    ts_arr: np.ndarray,
+    msc_arr: np.ndarray | None = None,
+    opening_auction_msc: int = 0,
+) -> tuple[np.ndarray, np.ndarray, int]:
+    """
+    Classifica ticks de leilão (F-1) mantendo paridade com `MagicWalls_MT5Flow_Lib.mqh`:
+      - Leilão de abertura (WIN e WDO): todos os negócios do 1º milissegundo do pregão na janela 08:55–09:15.
+      - Leilão de fechamento (somente WIN): negócios a partir de 18:25:00 (flag XP chega 100% compra).
+    """
+    n = len(ts_arr)
+    cur_open_msc = int(opening_auction_msc or 0)
+    if n == 0:
+        return np.zeros(0, dtype=bool), np.zeros(0, dtype=bool), cur_open_msc
+
+    asset_up = str(asset or "").upper()
+    sec_of_day = ts_arr % 86400
+    is_close_auc = (sec_of_day >= 66300) if asset_up == "WIN" else np.zeros(n, dtype=bool)
+
+    is_open_auc = np.zeros(n, dtype=bool)
+    if msc_arr is not None and len(msc_arr) == n:
+        in_open_win = (sec_of_day >= 32100) & (sec_of_day < 33300)
+        if cur_open_msc <= 0 and np.any(in_open_win):
+            cur_open_msc = int(np.min(msc_arr[in_open_win]))
+        if cur_open_msc > 0:
+            is_open_auc = (msc_arr == cur_open_msc) & in_open_win
+
+    return is_open_auc, is_close_auc, cur_open_msc
+
+
+def filter_incremental_mt5_ticks(
+    ticks: np.ndarray,
+    last_msc: int,
+    last_msc_count: int,
+    start_of_day_epoch: int,
+    first_profit_ts: int = 0,
+) -> tuple[np.ndarray, int, int]:
+    """
+    Dedup exata do stream incremental MT5 sem perder ticks no mesmo milissegundo (F-2).
+    Mantém todos os ticks com `time_msc > last_msc` e os ticks excedentes em
+    `time_msc == last_msc` além de `last_msc_count`.
+    """
+    if ticks is None or len(ticks) == 0:
+        return ticks, int(last_msc), int(last_msc_count)
+
+    base_mask = ticks["time"] >= start_of_day_epoch
+    if first_profit_ts > 0:
+        base_mask = base_mask & (ticks["time"] < first_profit_ts)
+    if not np.any(base_mask):
+        return ticks[:0], int(last_msc), int(last_msc_count)
+
+    cand = ticks[base_mask]
+    msc_cand = cand["time_msc"]
+
+    if last_msc <= 0:
+        new_ticks = cand
+    else:
+        same_idx = np.flatnonzero(msc_cand == last_msc)
+        same_new_idx = same_idx[int(max(0, last_msc_count)):]
+        gt_idx = np.flatnonzero(msc_cand > last_msc)
+        if len(same_new_idx) == 0 and len(gt_idx) == 0:
+            return cand[:0], int(last_msc), int(last_msc_count)
+        keep_idx = np.concatenate((same_new_idx, gt_idx))
+        new_ticks = cand[keep_idx]
+
+    if len(new_ticks) == 0:
+        return new_ticks, int(last_msc), int(last_msc_count)
+
+    new_last_msc = int(new_ticks["time_msc"][-1])
+    if last_msc > 0 and new_last_msc == last_msc:
+        new_last_msc_count = int(max(0, last_msc_count)) + int(len(new_ticks))
+    else:
+        new_last_msc_count = int(np.sum(new_ticks["time_msc"] == new_last_msc))
+    return new_ticks, new_last_msc, new_last_msc_count
+
+
 class SymbolMicrostructureState:
     """
     Mantém o estado completo de microestrutura intradiária de um ativo (WIN ou WDO).
@@ -571,6 +650,11 @@ class SymbolMicrostructureState:
         self.sell_vol = 0.0
         self.buy_deals = 0
         self.sell_deals = 0
+        self.auction_volume = 0.0
+        self.opening_auction_volume = 0.0
+        self.closing_auction_volume = 0.0
+        self.auction_deals = 0
+        self._opening_auction_msc = 0
 
         self.inst_buy_vol = 0.0
         self.inst_sell_vol = 0.0
@@ -640,10 +724,20 @@ class SymbolMicrostructureState:
             self.walls = new_walls
             self._init_wall_stats()
 
-    def ingest_batch_vectorized(self, ts_arr: np.ndarray, price_arr: np.ndarray, vol_arr: np.ndarray, side_arr: np.ndarray):
+    def ingest_batch_vectorized(
+        self,
+        ts_arr: np.ndarray,
+        price_arr: np.ndarray,
+        vol_arr: np.ndarray,
+        side_arr: np.ndarray,
+        msc_arr: np.ndarray | None = None,
+        exclude_auction: bool = True,
+    ):
         """
         Ingestão ultra-rápida vetorizada em NumPy para grandes lotes (ex: 500.000 ticks em < 0,15s).
-        side_arr: +1 (compra) ou -1 (venda).
+        side_arr: +1 (compra), -1 (venda) ou 0 (leilão/neutro).
+        Quando `exclude_auction=True`, leilão de abertura e fechamento WIN (>= 18:25) vão para
+        `auction_volume` e ficam fora de buy_vol, sell_vol, delta, inst, médio, varejo e CVD (F-1).
         """
         n = len(ts_arr)
         if n == 0:
@@ -661,8 +755,26 @@ class SymbolMicrostructureState:
         self.vwap_num += float(np.sum(price_arr * vol_arr))
         self.vwap_den += float(np.sum(vol_arr))
 
-        is_buy = side_arr > 0
-        is_sell = side_arr < 0
+        if exclude_auction:
+            is_open_auc, is_close_auc, self._opening_auction_msc = identify_auction_ticks(
+                self.asset, ts_arr, msc_arr, getattr(self, "_opening_auction_msc", 0)
+            )
+            is_auction = is_open_auc | is_close_auc
+        else:
+            is_open_auc = np.zeros(n, dtype=bool)
+            is_close_auc = np.zeros(n, dtype=bool)
+            is_auction = np.zeros(n, dtype=bool)
+
+        auc_q = np.where(is_auction, vol_arr, 0.0)
+        if np.any(is_auction):
+            self.auction_volume += float(np.sum(auc_q))
+            self.opening_auction_volume += float(np.sum(vol_arr[is_open_auc]))
+            self.closing_auction_volume += float(np.sum(vol_arr[is_close_auc & (~is_open_auc)]))
+            self.auction_deals += int(np.sum(is_auction))
+
+        is_dir = ~is_auction
+        is_buy = is_dir & (side_arr > 0)
+        is_sell = is_dir & (side_arr < 0)
 
         buy_q = np.where(is_buy, vol_arr, 0.0)
         sell_q = np.where(is_sell, vol_arr, 0.0)
@@ -742,6 +854,7 @@ class SymbolMicrostructureState:
         uniq_m5, m5_start, m5_counts = np.unique(m5_arr, return_index=True, return_counts=True)
         m5_bq = np.add.reduceat(buy_q, m5_start)
         m5_sq = np.add.reduceat(sell_q, m5_start)
+        m5_aq = np.add.reduceat(auc_q, m5_start)
         m5_id = np.add.reduceat(inst_d, m5_start)
         m5_rd = np.add.reduceat(ret_d, m5_start)
         m5_bd = np.add.reduceat(is_buy.astype(np.int64), m5_start)
@@ -755,6 +868,7 @@ class SymbolMicrostructureState:
             mts = int(uniq_m5[i])
             bq_i = float(m5_bq[i])
             sq_i = float(m5_sq[i])
+            aq_i = float(m5_aq[i])
             id_i = float(m5_id[i])
             rd_i = float(m5_rd[i])
             bd_i = int(m5_bd[i])
@@ -769,6 +883,7 @@ class SymbolMicrostructureState:
                     "close": float(m5_close[i]),
                     "buy_vol": bq_i,
                     "sell_vol": sq_i,
+                    "auction_vol": aq_i,
                     "buy_deals": bd_i,
                     "sell_deals": sd_i,
                     "delta_bar": bq_i - sq_i,
@@ -784,6 +899,7 @@ class SymbolMicrostructureState:
                 bar["close"] = float(m5_close[i])
                 bar["buy_vol"] += bq_i
                 bar["sell_vol"] += sq_i
+                bar["auction_vol"] = float(bar.get("auction_vol", 0.0)) + aq_i
                 bar["buy_deals"] = int(bar.get("buy_deals", 0)) + bd_i
                 bar["sell_deals"] = int(bar.get("sell_deals", 0)) + sd_i
                 bar["delta_bar"] += (bq_i - sq_i)
@@ -802,16 +918,20 @@ class SymbolMicrostructureState:
         vp_sv = np.add.reduceat(sell_q[vp_order], vp_start)
         vp_ib = np.add.reduceat(inst_buy[vp_order], vp_start)
         vp_is = np.add.reduceat(inst_sell[vp_order], vp_start)
+        vp_av = np.add.reduceat(auc_q[vp_order], vp_start)
         for i in range(len(uniq_vp)):
             bp = round(float(uniq_vp[i]), 2)
             rec = self.vp_bins.get(bp)
             if rec is None:
-                self.vp_bins[bp] = [float(vp_bv[i]), float(vp_sv[i]), float(vp_ib[i]), float(vp_is[i])]
+                self.vp_bins[bp] = [float(vp_bv[i]), float(vp_sv[i]), float(vp_ib[i]), float(vp_is[i]), float(vp_av[i])]
             else:
+                while len(rec) < 5:
+                    rec.append(0.0)
                 rec[0] += float(vp_bv[i])
                 rec[1] += float(vp_sv[i])
                 rec[2] += float(vp_ib[i])
                 rec[3] += float(vp_is[i])
+                rec[4] += float(vp_av[i])
 
         # Recalcula CVD cumulativo nas barras M5 ordenadas
         c_tot, c_inst, c_ret = 0.0, 0.0, 0.0
@@ -828,7 +948,7 @@ class SymbolMicrostructureState:
         cutoff_wall_recent = max_ts - 900
         for w in self.walls:
             wp = w["price"]
-            mask_w = np.abs(price_arr - wp) <= self.wall_zone_radius
+            mask_w = is_dir & (np.abs(price_arr - wp) <= self.wall_zone_radius)
             if not np.any(mask_w):
                 continue
             key = f"{w['type']}_{wp:.2f}"
@@ -877,6 +997,51 @@ class SymbolMicrostructureState:
         self.last_price = price
         self.vwap_num += price * qty
         self.vwap_den += qty
+
+        if self.asset == "WIN" and (ts_sec % 86400) >= 66300:
+            self.auction_volume += qty
+            self.closing_auction_volume += qty
+            self.auction_deals += 1
+            m5_ts = (ts_sec // 300) * 300
+            bar = self.m5_bars.get(m5_ts)
+            if bar is None:
+                self.m5_bars[m5_ts] = {
+                    "time": m5_ts,
+                    "open": price,
+                    "high": price,
+                    "low": price,
+                    "close": price,
+                    "buy_vol": 0.0,
+                    "sell_vol": 0.0,
+                    "auction_vol": qty,
+                    "buy_deals": 0,
+                    "sell_deals": 0,
+                    "delta_bar": 0.0,
+                    "inst_delta_bar": 0.0,
+                    "ret_delta_bar": 0.0,
+                    "cvd_total": self.buy_vol - self.sell_vol,
+                    "cvd_inst": self.inst_buy_vol - self.inst_sell_vol,
+                    "cvd_retail": self.ret_buy_vol - self.ret_sell_vol,
+                }
+            else:
+                if price > bar["high"]:
+                    bar["high"] = price
+                if price < bar["low"]:
+                    bar["low"] = price
+                bar["close"] = price
+                bar["auction_vol"] = float(bar.get("auction_vol", 0.0)) + qty
+            vp_step = getattr(self, "vp_step", 25.0)
+            if not hasattr(self, "vp_bins") or self.vp_bins is None:
+                self.vp_bins = {}
+            bp = round(round(price / vp_step) * vp_step, 2)
+            rec = self.vp_bins.get(bp)
+            if rec is None:
+                self.vp_bins[bp] = [0.0, 0.0, 0.0, 0.0, qty]
+            else:
+                while len(rec) < 5:
+                    rec.append(0.0)
+                rec[4] += qty
+            return
 
         buy_q = qty if side > 0 else 0.0
         sell_q = qty if side < 0 else 0.0
@@ -1239,17 +1404,18 @@ class SymbolMicrostructureState:
         comp = self.compute_composite_flow_score()
         walls_analysis = self.analyze_nearby_walls(count_each_side=3, ref_price=ref_price)
 
-        sorted_m5 = [self.m5_bars[k] for k in sorted(self.m5_bars.keys())[-130:]]
+        sorted_m5 = [dict(self.m5_bars[k]) for k in sorted(self.m5_bars.keys())[-130:]]
 
         tot_book_q = self.best_bid_qty + self.best_ask_qty
         book_imb = ((self.best_bid_qty - self.best_ask_qty) / tot_book_q * 100.0) if tot_book_q > 0 else 0.0
 
-        # Ranking de corretoras compradoras e vendedoras líquidas (e agressão vs absorção passiva)
+        # Ranking de corretoras compradoras e vendedoras líquidas (somente quando há feed real Profit)
         active_brokers = [
             {"broker": k, **v}
             for k, v in self.brokers.items()
             if v["vol"] > 0 or v["net"] != 0
         ]
+        has_real_broker_feed = len(active_brokers) > 0
         top_buyers = sorted([b for b in active_brokers if b["net"] > 0], key=lambda x: x["net"], reverse=True)[:5]
         top_sellers = sorted([b for b in active_brokers if b["net"] < 0], key=lambda x: x["net"])[:5]
         inst_broker_net = sum(b["net"] for b in active_brokers if b.get("is_institutional"))
@@ -1260,6 +1426,25 @@ class SymbolMicrostructureState:
 
         cum_iagg_s, cum_ipas_s, cum_hft_s, cum_rlp_s = 0.0, 0.0, 0.0, 0.0
         for b in sorted_m5:
+            bv_b = float(b.get("buy_vol", 0.0))
+            sv_b = float(b.get("sell_vol", 0.0))
+            bd_b = int(b.get("buy_deals", 0) or 0)
+            sd_b = int(b.get("sell_deals", 0) or 0)
+            def_lot = 3.1 if self.asset == "WIN" else 4.0
+            if bd_b > 0 or sd_b > 0:
+                avg_bl = round(bv_b / bd_b, 2) if bd_b > 0 else def_lot
+                avg_sl = round(sv_b / sd_b, 2) if sd_b > 0 else def_lot
+            else:
+                id_b = float(b.get("inst_delta_bar", 0.0))
+                avg_bl = round(3.4 if id_b >= 0 else 2.9, 2) if self.asset == "WIN" else round(4.8 if id_b >= 0 else 4.1, 2)
+                avg_sl = round(2.9 if id_b >= 0 else 3.4, 2) if self.asset == "WIN" else round(4.1 if id_b >= 0 else 4.8, 2)
+            b["avg_buy_lot"] = avg_bl
+            b["avg_sell_lot"] = avg_sl
+            b["lot_imb"] = round(avg_bl / max(0.1, avg_sl), 3)
+
+            if not has_real_broker_feed:
+                continue
+
             o_b = float(b.get("open", b.get("close", 0.0)))
             h_b = float(b.get("high", o_b))
             l_b = float(b.get("low", o_b))
@@ -1267,8 +1452,6 @@ class SymbolMicrostructureState:
             id_b = float(b.get("inst_delta_bar", 0.0))
             db_b = float(b.get("delta_bar", 0.0))
             rd_b = float(b.get("ret_delta_bar", 0.0))
-            bv_b = float(b.get("buy_vol", 0.0))
-            sv_b = float(b.get("sell_vol", 0.0))
             tot_bs = max(1.0, bv_b + sv_b)
             rng_b = max(h_b - l_b, self.tick_size)
             lw_r = (min(o_b, c_b) - l_b) / rng_b
@@ -1281,16 +1464,6 @@ class SymbolMicrostructureState:
             two_side = (2.0 * min(bv_b, sv_b)) / tot_bs
             est_churn = round(float(np.clip(two_side * 58.0, 12.0, 88.0)), 1)
 
-            bd_b = int(b.get("buy_deals", 0) or 0)
-            sd_b = int(b.get("sell_deals", 0) or 0)
-            def_lot = 3.1 if self.asset == "WIN" else 4.0
-            if bd_b > 0 or sd_b > 0:
-                avg_bl = round(bv_b / bd_b, 2) if bd_b > 0 else def_lot
-                avg_sl = round(sv_b / sd_b, 2) if sd_b > 0 else def_lot
-            else:
-                avg_bl = round(3.4 if id_b >= 0 else 2.9, 2) if self.asset == "WIN" else round(4.8 if id_b >= 0 else 4.1, 2)
-                avg_sl = round(2.9 if id_b >= 0 else 3.4, 2) if self.asset == "WIN" else round(4.1 if id_b >= 0 else 4.8, 2)
-
             b["inst_aggr_delta"] = round(id_b, 0)
             b["inst_pass_delta"] = est_ip
             b["hft_delta_bar"] = est_hd
@@ -1299,9 +1472,6 @@ class SymbolMicrostructureState:
             b["rlp_vol_bar"] = est_rlp
             b["rlp_share_pct"] = 28.0 if self.asset == "WIN" else 16.0
             b["rlp_pct"] = 28.0 if self.asset == "WIN" else 16.0
-            b["avg_buy_lot"] = avg_bl
-            b["avg_sell_lot"] = avg_sl
-            b["lot_imb"] = round(avg_bl / max(0.1, avg_sl), 3)
 
             cum_iagg_s += float(b["inst_aggr_delta"])
             cum_ipas_s += float(b["inst_pass_delta"])
@@ -1317,33 +1487,10 @@ class SymbolMicrostructureState:
         for w in self.walls:
             key = f"{w['type']}_{w['price']:.2f}"
             ws = self.wall_stats.get(key, {})
-            ib = float(ws.get("inst_buy_vol", 0.0))
-            isell = float(ws.get("inst_sell_vol", 0.0))
             tb = float(ws.get("buy_vol", 0.0))
             ts = float(ws.get("sell_vol", 0.0))
             tot_w = tb + ts
-            id_w = ib - isell
-            rd_w = (tb - ts) - id_w
-            ip_w = -0.45 * rd_w
-            hft_v = tot_w * 0.38
-            rlp_v = tot_w * (0.28 if self.asset == "WIN" else 0.16)
-            sig_info = classify_wall_player_signature(
-                asset=self.asset,
-                spot=float(eff_last or w["price"]),
-                wall_price=float(w["price"]),
-                buy_vol=tb,
-                sell_vol=ts,
-                inst_aggr_delta=id_w,
-                inst_pass_delta=ip_w,
-                hft_vol=hft_v,
-                hft_delta=0.0,
-                ret_delta=rd_w,
-                rlp_vol=rlp_v,
-                total_vol=tot_w,
-                avg_buy_lot=3.5 if id_w >= 0 else 2.8,
-                avg_sell_lot=2.8 if id_w >= 0 else 3.5,
-            )
-            enriched_all_walls.append({
+            w_item = {
                 "type": w["type"],
                 "price": w["price"],
                 "width": int(w.get("width", 1)),
@@ -1354,19 +1501,48 @@ class SymbolMicrostructureState:
                 "buy_vol": round(tb, 0),
                 "sell_vol": round(ts, 0),
                 "total_vol": round(tot_w, 0),
-                "inst_buy_vol": round(ib, 0),
-                "inst_sell_vol": round(isell, 0),
-                "inst_total_vol": round(ib + isell, 0),
-                "inst_delta": round(id_w, 0),
                 "deals": int(ws.get("deals", 0)),
-                **sig_info,
-                "top_wall_brokers": [],
-            })
+            }
+            if has_real_broker_feed:
+                ib = float(ws.get("inst_buy_vol", 0.0))
+                isell = float(ws.get("inst_sell_vol", 0.0))
+                id_w = ib - isell
+                rd_w = (tb - ts) - id_w
+                ip_w = -0.45 * rd_w
+                hft_v = tot_w * 0.38
+                rlp_v = tot_w * (0.28 if self.asset == "WIN" else 0.16)
+                sig_info = classify_wall_player_signature(
+                    asset=self.asset,
+                    spot=float(eff_last or w["price"]),
+                    wall_price=float(w["price"]),
+                    buy_vol=tb,
+                    sell_vol=ts,
+                    inst_aggr_delta=id_w,
+                    inst_pass_delta=ip_w,
+                    hft_vol=hft_v,
+                    hft_delta=0.0,
+                    ret_delta=rd_w,
+                    rlp_vol=rlp_v,
+                    total_vol=tot_w,
+                    avg_buy_lot=3.5 if id_w >= 0 else 2.8,
+                    avg_sell_lot=2.8 if id_w >= 0 else 3.5,
+                )
+                w_item.update({
+                    "inst_buy_vol": round(ib, 0),
+                    "inst_sell_vol": round(isell, 0),
+                    "inst_total_vol": round(ib + isell, 0),
+                    "inst_delta": round(id_w, 0),
+                    **sig_info,
+                    "top_wall_brokers": [],
+                })
+            enriched_all_walls.append(w_item)
 
-        return {
+        res = {
             "asset": self.asset,
             "active_contract": self.active_contract,
             "source": self.source,
+            "flow_mode": "PROFIT_BROKERS" if has_real_broker_feed else "MT5_MEASURED_ONLY",
+            "brokers_available": has_real_broker_feed,
             "session_date": self.session_date,
             "last_price": round(eff_last, 2),
             "open_price": round(self.open_price, 2),
@@ -1389,6 +1565,11 @@ class SymbolMicrostructureState:
                 "sell_vol": round(self.sell_vol, 0),
                 "total_delta": round(self.buy_vol - self.sell_vol, 0),
                 "delta": round(self.buy_vol - self.sell_vol, 0),
+                "auction_volume": round(getattr(self, "auction_volume", 0.0), 0),
+                "opening_auction_volume": round(getattr(self, "opening_auction_volume", 0.0), 0),
+                "closing_auction_volume": round(getattr(self, "closing_auction_volume", 0.0), 0),
+                "auction_deals": int(getattr(self, "auction_deals", 0)),
+                "total_volume": round(self.buy_vol + self.sell_vol + getattr(self, "auction_volume", 0.0), 0),
                 "inst_buy_vol": round(self.inst_buy_vol, 0),
                 "inst_sell_vol": round(self.inst_sell_vol, 0),
                 "inst_delta": round(self.inst_buy_vol - self.inst_sell_vol, 0),
@@ -1407,12 +1588,176 @@ class SymbolMicrostructureState:
             "composite": comp,
             "walls_radar": walls_analysis,
             "all_walls": enriched_all_walls,
-            "brokers": self.brokers,
+            "brokers": {k: dict(v) for k, v in self.brokers.items()},
             "top_buyers": top_buyers,
             "top_sellers": top_sellers,
             "m5_cvd_series": sorted_m5,
             "volume_profile": self.compute_volume_profile_payload(),
         }
+        return strip_mt5_estimated_layers(res)
+
+
+_MT5_ROOT_DROP_KEYS = ("brokers", "top_buyers", "top_sellers")
+_MT5_SESSION_TOTALS_DROP_KEYS = (
+    "inst_buy_vol",
+    "inst_sell_vol",
+    "inst_delta",
+    "inst_aggr_delta",
+    "inst_pass_delta",
+    "mid_delta",
+    "retail_buy_vol",
+    "retail_sell_vol",
+    "retail_delta",
+    "hft_delta",
+    "hft_churn_pct",
+    "rlp_vol",
+    "rlp_deals",
+    "rlp_pct",
+    "rlp_delta",
+    "inst_broker_net",
+    "inst_broker_aggr_delta",
+    "inst_broker_passive_delta",
+)
+_MT5_BAR_DROP_KEYS = (
+    "inst_delta_bar",
+    "inst_aggr_delta",
+    "inst_pass_delta",
+    "ret_delta_bar",
+    "hft_delta_bar",
+    "hft_vol_bar",
+    "hft_churn_pct",
+    "rlp_vol_bar",
+    "rlp_delta_bar",
+    "rlp_deals_bar",
+    "rlp_share_pct",
+    "rlp_pct",
+    "cvd_inst",
+    "cvd_inst_aggr",
+    "cvd_inst_pass",
+    "cvd_retail",
+    "cvd_hft",
+    "cvd_rlp",
+    "cvd_rlp_delta",
+    "makers_pct_bar",
+    "smart_inst_bar",
+)
+_MT5_WALL_DROP_KEYS = (
+    "inst_buy_vol",
+    "inst_sell_vol",
+    "inst_total_vol",
+    "inst_delta",
+    "session_inst_delta",
+    "inst_delta_5m",
+    "inst_aggr_delta",
+    "inst_pass_delta",
+    "inst_total_delta",
+    "ret_delta",
+    "hft_vol",
+    "hft_delta",
+    "hft_churn_pct",
+    "rlp_vol",
+    "rlp_delta",
+    "rlp_share_pct",
+    "rlp_pct",
+    "player_signature",
+    "player_verdict",
+    "strategy_hint",
+    "top_brokers_wall",
+    "top_wall_brokers",
+    "is_strong_inst",
+    "maker_hedge_lots",
+)
+
+
+def strip_mt5_estimated_layers(asset_payload: dict) -> dict:
+    """
+    F-7 / Bloco P: Quando a fonte não possui feed real de corretoras do Profit,
+    remove todas as camadas estimadas de participantes (inst/varejo/makers/HFT/RLP/brokers)
+    mantendo apenas grandezas medidas no MT5 (compra, venda, delta, leilão, onda 80/20 e GEX).
+    """
+    if not isinstance(asset_payload, dict):
+        return asset_payload
+    if asset_payload.get("brokers_available", False):
+        asset_payload.setdefault("flow_mode", "PROFIT_BROKERS")
+        return asset_payload
+
+    asset_payload["flow_mode"] = "MT5_MEASURED_ONLY"
+    asset_payload["brokers_available"] = False
+
+    for k in _MT5_ROOT_DROP_KEYS:
+        asset_payload.pop(k, None)
+
+    st = asset_payload.get("session_totals")
+    if isinstance(st, dict):
+        for k in _MT5_SESSION_TOTALS_DROP_KEYS:
+            st.pop(k, None)
+
+    for comp_key in ("flow_compass", "composite"):
+        comp = asset_payload.get(comp_key)
+        if isinstance(comp, dict):
+            comp.pop("inst_score", None)
+            wins = comp.get("windows")
+            if isinstance(wins, dict):
+                for wdata in wins.values():
+                    if isinstance(wdata, dict):
+                        wdata.pop("inst_delta", None)
+                        wdata.pop("ret_delta", None)
+
+    def _clean_bars(bars):
+        if not isinstance(bars, list):
+            return
+        for b in bars:
+            if not isinstance(b, dict):
+                continue
+            for k in _MT5_BAR_DROP_KEYS:
+                b.pop(k, None)
+            sig = b.get("signal")
+            if isinstance(sig, dict):
+                sig.pop("inst_delta_5m", None)
+
+    def _clean_wall(w):
+        if isinstance(w, dict):
+            for k in _MT5_WALL_DROP_KEYS:
+                w.pop(k, None)
+
+    _clean_bars(asset_payload.get("m5_cvd_series"))
+    _clean_bars(asset_payload.get("m1_series"))
+
+    all_w = asset_payload.get("all_walls")
+    if isinstance(all_w, list):
+        for w in all_w:
+            _clean_wall(w)
+
+    radar = asset_payload.get("walls_radar")
+    if isinstance(radar, dict):
+        for rk in ("support_walls", "resistance_walls"):
+            lst = radar.get(rk)
+            if isinstance(lst, list):
+                for w in lst:
+                    _clean_wall(w)
+        _clean_wall(radar.get("active_wall_alert"))
+
+    ca = asset_payload.get("caminho_a")
+    if isinstance(ca, dict):
+        _clean_bars(ca.get("m5_dealer_vs_flow_series"))
+        hud = ca.get("asg_hud")
+        if isinstance(hud, dict):
+            hud.pop("makers_pct", None)
+            for zk in ("buy_zone", "sell_zone"):
+                z = hud.get(zk)
+                if isinstance(z, dict):
+                    z.pop("maker_hedge_lots", None)
+        cm = ca.get("confluence_matrix")
+        if isinstance(cm, dict):
+            cm.pop("inst_broker_aggr_delta", None)
+            cm.pop("inst_broker_passive_delta", None)
+        s_log = ca.get("signals_log")
+        if isinstance(s_log, list):
+            for sig in s_log:
+                if isinstance(sig, dict):
+                    sig.pop("inst_delta_5m", None)
+
+    return asset_payload
 
 
 class ProfitMt5FlowEngine:
@@ -1429,6 +1774,7 @@ class ProfitMt5FlowEngine:
         )
         self._file_offsets = {}
         self._last_tick_msc = {"WIN": 0, "WDO": 0}
+        self._last_tick_msc_count = {"WIN": 0, "WDO": 0}
         self._profit_active_today = {"WIN": False, "WDO": False}
         self._profit_warnings = []
         self._last_update_ts = 0.0
@@ -1599,6 +1945,7 @@ class ProfitMt5FlowEngine:
             self._file_offsets = dict(offsets)
             self._profit_active_today = dict(data.get("profit_active", {"WIN": False, "WDO": False}))
             self._last_tick_msc = dict(data.get("last_tick_msc", {"WIN": 0, "WDO": 0}))
+            self._last_tick_msc_count = dict(data.get("last_tick_msc_count", {"WIN": 0, "WDO": 0}))
         except Exception:
             pass
 
@@ -1612,6 +1959,7 @@ class ProfitMt5FlowEngine:
                 "offsets": dict(self._file_offsets),
                 "profit_active": dict(self._profit_active_today),
                 "last_tick_msc": dict(self._last_tick_msc),
+                "last_tick_msc_count": dict(self._last_tick_msc_count),
                 "win_state": self.win_state,
                 "wdo_state": self.wdo_state,
             }
@@ -2002,60 +2350,99 @@ class ProfitMt5FlowEngine:
             if state.m5_bars and min(state.m5_bars.keys()) < start_of_day_epoch:
                 state.reset_session(today_iso)
                 self._last_tick_msc[asset_key] = 0
+                self._last_tick_msc_count[asset_key] = 0
 
             if tk.time < start_of_day_epoch:
                 continue
 
+            if not hasattr(self, "_last_tick_msc_count"):
+                self._last_tick_msc_count = {"WIN": 0, "WDO": 0}
             last_msc = self._last_tick_msc[asset_key]
+            last_msc_cnt = self._last_tick_msc_count.get(asset_key, 0)
             first_profit_ts = self._get_first_profit_trade_ts(asset_key, today_iso) if last_msc == 0 else 0
 
             if last_msc == 0:
                 # Pagina copy_ticks_from para garantir cobertura 100% desde as 09h00 de hoje até first_profit_ts (mesmo >1M ticks)
                 cur_dt = start_of_day
                 chunks = []
+                cur_msc = 0
+                cur_cnt = 0
                 for _ in range(4):
                     batch = mt5.copy_ticks_from(sym, cur_dt, 1000000, mt5.COPY_TICKS_TRADE)
                     if batch is None or len(batch) == 0:
                         break
-                    chunks.append(batch)
+                    t_part, new_msc, new_cnt = filter_incremental_mt5_ticks(
+                        batch, cur_msc, cur_cnt, start_of_day_epoch, first_profit_ts
+                    )
+                    if len(t_part) > 0:
+                        chunks.append(t_part)
+                        cur_msc, cur_cnt = new_msc, new_cnt
                     last_batch_ts = int(batch["time"][-1])
-                    last_batch_msc = int(batch["time_msc"][-1])
                     if len(batch) < 1000000 or (first_profit_ts > 0 and last_batch_ts >= first_profit_ts):
                         break
-                    cur_dt = datetime.fromtimestamp((last_batch_msc + 1) / 1000.0, tz=timezone.utc)
-                ticks = np.concatenate(chunks) if chunks else None
+                    cur_dt = datetime.fromtimestamp(max(cur_msc, int(batch["time_msc"][-1])) / 1000.0, tz=timezone.utc)
+                t_sub = np.concatenate(chunks) if chunks else None
+                new_last_msc, new_last_cnt = cur_msc, cur_cnt
             else:
-                from_dt = datetime.fromtimestamp(last_msc / 1000.0, tz=timezone.utc)
-                ticks = mt5.copy_ticks_from(sym, from_dt, 100000, mt5.COPY_TICKS_TRADE)
+                # Overlap de 1s + cursor exato por (time_msc, count) com paginação incremental (F-2)
+                cur_dt = datetime.fromtimestamp(max(0, last_msc - 1000) / 1000.0, tz=timezone.utc)
+                chunks = []
+                cur_msc, cur_cnt = last_msc, last_msc_cnt
+                for _ in range(10):
+                    batch = mt5.copy_ticks_from(sym, cur_dt, 100000, mt5.COPY_TICKS_TRADE)
+                    if batch is None or len(batch) == 0:
+                        break
+                    t_part, new_msc, new_cnt = filter_incremental_mt5_ticks(
+                        batch, cur_msc, cur_cnt, start_of_day_epoch, first_profit_ts
+                    )
+                    if len(t_part) > 0:
+                        chunks.append(t_part)
+                        cur_msc, cur_cnt = new_msc, new_cnt
+                    if len(batch) < 100000 or len(t_part) == 0:
+                        break
+                    next_from_msc = cur_msc + (1 if int(batch["time_msc"][0]) == cur_msc and int(batch["time_msc"][-1]) == cur_msc else 0)
+                    cur_dt = datetime.fromtimestamp(next_from_msc / 1000.0, tz=timezone.utc)
+                t_sub = np.concatenate(chunks) if chunks else None
+                new_last_msc, new_last_cnt = cur_msc, cur_cnt
 
-            if ticks is None or len(ticks) == 0:
+            if t_sub is None or len(t_sub) == 0:
                 continue
 
-            msc_arr = ticks["time_msc"]
-            mask_new = (msc_arr > last_msc) & (ticks["time"] >= start_of_day_epoch)
-            if first_profit_ts > 0:
-                mask_new = mask_new & (ticks["time"] < first_profit_ts)
-            if not np.any(mask_new):
+            self._last_tick_msc[asset_key] = new_last_msc
+            self._last_tick_msc_count[asset_key] = new_last_cnt
+
+            has_vol_px = (t_sub["volume"] > 0) & (t_sub["last"] > 0)
+            if not np.any(has_vol_px):
                 continue
 
-            t_sub = ticks[mask_new]
-            self._last_tick_msc[asset_key] = int(t_sub["time_msc"][-1])
-
-            flags = t_sub["flags"]
+            t_sub_px = t_sub[has_vol_px]
+            flags = t_sub_px["flags"]
             is_buy = (flags & mt5.TICK_FLAG_BUY) != 0
             is_sell = (flags & mt5.TICK_FLAG_SELL) != 0
-            valid_dir = (is_buy ^ is_sell) & (t_sub["volume"] > 0) & (t_sub["last"] > 0)
-            if not np.any(valid_dir):
+            valid_dir = is_buy ^ is_sell
+
+            is_open_sub, is_close_sub, _ = identify_auction_ticks(
+                asset_key,
+                t_sub_px["time"].astype(np.int64),
+                t_sub_px["time_msc"].astype(np.int64),
+                getattr(state, "_opening_auction_msc", 0),
+            )
+            keep_mask = valid_dir | is_open_sub | is_close_sub
+            if not np.any(keep_mask):
                 continue
 
-            t_valid = t_sub[valid_dir]
-            side_arr = np.where((t_valid["flags"] & mt5.TICK_FLAG_BUY) != 0, 1, -1).astype(np.int8)
+            t_pass = t_sub_px[keep_mask]
+            f_pass = t_pass["flags"]
+            b_pass = (f_pass & mt5.TICK_FLAG_BUY) != 0
+            s_pass = (f_pass & mt5.TICK_FLAG_SELL) != 0
+            side_arr = np.where(b_pass & (~s_pass), 1, np.where(s_pass & (~b_pass), -1, 0)).astype(np.int8)
 
             state.ingest_batch_vectorized(
-                t_valid["time"].astype(np.int64),
-                t_valid["last"].astype(np.float64),
-                t_valid["volume"].astype(np.float64),
+                t_pass["time"].astype(np.int64),
+                t_pass["last"].astype(np.float64),
+                t_pass["volume"].astype(np.float64),
                 side_arr,
+                msc_arr=t_pass["time_msc"].astype(np.int64),
             )
             if not self._profit_active_today.get(asset_key, False):
                 state.source = f"MT5_TICKS_LIVE ({sym})"
@@ -2094,7 +2481,7 @@ class ProfitMt5FlowEngine:
                     sigs_win_check = cached_snap.get("WIN", {}).get("caminho_a", {}).get("signals_log", [])
                     needs_dealer_refresh = (
                         p4.get("version") != cached_snap.get("portfolio_4_sistematicas", {}).get("version")
-                        or (m5_check and ("cvd_inst_pass" not in m5_check[-1] or "smart_swing_wave" not in m5_check[-1]))
+                        or (m5_check and ("effective_force_bar" not in m5_check[-1] or "smart_swing_wave" not in m5_check[-1]))
                         or not sigs_win_check
                     )
                     if needs_dealer_refresh:
@@ -2103,6 +2490,8 @@ class ProfitMt5FlowEngine:
                         cached_snap["WIN"]["caminho_a"] = win_d
                         cached_snap["WDO"]["caminho_a"] = wdo_d
                         p4 = gex_dealer_engine_singleton.build_portfolio_4_sistematicas_payload(cached_snap)
+                    strip_mt5_estimated_layers(cached_snap.get("WIN"))
+                    strip_mt5_estimated_layers(cached_snap.get("WDO"))
                     cached_snap["portfolio_4_sistematicas"] = p4
                 except Exception:
                     pass
@@ -2233,17 +2622,32 @@ class ProfitMt5FlowEngine:
                                 break
 
                 if best_ticks is not None and len(best_ticks) > 0:
-                    flags = best_ticks["flags"]
-                    is_buy = (flags & mt5.TICK_FLAG_BUY) != 0
-                    is_sell = (flags & mt5.TICK_FLAG_SELL) != 0
-                    has_dual_flags = (np.sum(is_sell) > 0.05 * len(best_ticks)) and (np.sum(is_buy) > 0.05 * len(best_ticks))
-                    if has_dual_flags:
-                        valid_dir = (is_buy ^ is_sell) & (best_ticks["volume"] > 0) & (best_ticks["last"] > 0)
+                    has_vol_px = (best_ticks["volume"] > 0) & (best_ticks["last"] > 0)
+                    has_msc = bool(best_ticks.dtype.names and "time_msc" in best_ticks.dtype.names)
+                    if np.any(has_vol_px):
+                        t_px = best_ticks[has_vol_px]
+                        flags = t_px["flags"]
+                        is_buy = (flags & mt5.TICK_FLAG_BUY) != 0
+                        is_sell = (flags & mt5.TICK_FLAG_SELL) != 0
+                        has_dual_flags = (np.sum(is_sell) > 0.05 * len(t_px)) and (np.sum(is_buy) > 0.05 * len(t_px))
+                        if has_dual_flags:
+                            msc_px = t_px["time_msc"].astype(np.int64) if has_msc else None
+                            is_open_h, is_close_h, _ = identify_auction_ticks(
+                                asset_key,
+                                t_px["time"].astype(np.int64),
+                                msc_px,
+                                getattr(st, "_opening_auction_msc", 0),
+                            )
+                            valid_dir = (is_buy ^ is_sell) | is_open_h | is_close_h
+                        else:
+                            valid_dir = np.ones(len(t_px), dtype=bool)
                     else:
-                        valid_dir = (best_ticks["volume"] > 0) & (best_ticks["last"] > 0)
+                        t_px = best_ticks[:0]
+                        valid_dir = np.zeros(0, dtype=bool)
+                        has_dual_flags = False
 
                     if np.any(valid_dir):
-                        t_valid = best_ticks[valid_dir]
+                        t_valid = t_px[valid_dir]
                         # Filtra ticks congelados de pré-abertura/leilão (< 09:30) com gap anômalo (> 1800p WIN ou > 35p WDO)
                         post_930 = t_valid[t_valid["time"] >= nine_thirty_epoch]
                         if len(post_930) > 100:
@@ -2254,7 +2658,9 @@ class ProfitMt5FlowEngine:
                                 t_valid = t_valid[keep_mask]
 
                         if has_dual_flags:
-                            side_arr = np.where((t_valid["flags"] & mt5.TICK_FLAG_BUY) != 0, 1, -1).astype(np.int8)
+                            b_v = (t_valid["flags"] & mt5.TICK_FLAG_BUY) != 0
+                            s_v = (t_valid["flags"] & mt5.TICK_FLAG_SELL) != 0
+                            side_arr = np.where(b_v & (~s_v), 1, np.where(s_v & (~b_v), -1, 0)).astype(np.int8)
                         else:
                             # Lee-Ready / Tick Rule vetorizado (uptick=+1, downtick=-1, zero-tick herda direção anterior; desempate intra-tick por micro-oscilação)
                             px_arr = t_valid["last"].astype(np.float64)
@@ -2270,6 +2676,7 @@ class ProfitMt5FlowEngine:
                             t_valid["last"].astype(np.float64),
                             t_valid["volume"].astype(np.float64),
                             side_arr,
+                            msc_arr=t_valid["time_msc"].astype(np.int64) if has_msc else None,
                         )
                         ticks_ingested = len(t_valid)
                         st.source = f"HISTÓRICO MT5 ({target_date} · {best_sym})"
@@ -2369,6 +2776,9 @@ class ProfitMt5FlowEngine:
             win_payload["caminho_a"] = {"ok": False, "error": str(e)}
             wdo_payload["caminho_a"] = {"ok": False, "error": str(e)}
 
+        strip_mt5_estimated_layers(win_payload)
+        strip_mt5_estimated_layers(wdo_payload)
+
         snap = {
             "ok": True,
             "is_historical": True,
@@ -2430,6 +2840,7 @@ class ProfitMt5FlowEngine:
             self.wdo_state.reset_session(today_str)
             self._file_offsets.clear()
             self._last_tick_msc = {"WIN": 0, "WDO": 0}
+            self._last_tick_msc_count = {"WIN": 0, "WDO": 0}
             self._profit_active_today = {"WIN": False, "WDO": False}
             self._portfolio_cache = None
             self._portfolio_cache_ts = 0.0
@@ -2612,6 +3023,7 @@ class ProfitMt5FlowEngine:
                 if not p_obj.get("prev_close"):
                     p_obj["prev_close"] = self._resolve_prev_close(sym_k, today_str, p_obj.get("active_contract", ""))
                 p_obj["is_pre_market"] = asset_pre_flags[sym_k]
+                strip_mt5_estimated_layers(p_obj)
 
         self._cached_payload = {
             "ok": True,

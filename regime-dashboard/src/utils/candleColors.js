@@ -1,11 +1,11 @@
 // Cor dos candles (issue #8 do Miqueias, 22/12/2026): seletor único "Candles coloridos" / "Candles branco/cinza",
-// disponível em todas as visões. A escolha fica na URL (?candles=color|mono); sem o parâmetro, cada visão mantém o
-// padrão de antes: assinante (fluxo de Walls) em branco/cinza, terminal completo colorido.
+// disponível em todas as visões. A escolha fica na URL (?candles=color|mono); sem o parâmetro, branco/cinza em todas
+// as visões (Breno, 22/12: o gráfico branco e preto do Miqueias é mais limpo).
 const PALETTES = ["color", "mono"];
 
-export function candlePaletteFromParam(param, { isWallsHost }) {
+export function candlePaletteFromParam(param, _view = {}) {
     if (PALETTES.includes(param)) return param;
-    return isWallsHost ? "mono" : "color";
+    return "mono";
 }
 
 /** Valor do parâmetro depois do clique; "" quando a escolha volta a ser o padrão da visão. */

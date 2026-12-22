@@ -6,7 +6,9 @@ from scripts.painel_publico import _M5_UNUSED_FIELDS, _sanitize_etapa1, _sanitiz
 def _payload():
     bar = {"time": "10:00", "close": 1, "smart_swing_wave": 2.5, "cvd_inst": 3}
     bar.update({k: 1 for k in _M5_UNUSED_FIELDS})
-    return json.dumps({"WIN": {"caminho_a": {"m5_dealer_vs_flow_series": [bar]}}}).encode()
+    # brokers_available=True: com feed de corretoras as camadas por player são reais; sem ele o servidor do Miqueias
+    # (cd8bb20, Bloco P) tira as camadas estimadas do MT5, regra que não é a deste teste.
+    return json.dumps({"WIN": {"brokers_available": True, "caminho_a": {"m5_dealer_vs_flow_series": [bar]}}}).encode()
 
 
 def test_core_corta_campos_sem_uso_e_mantem_os_usados():

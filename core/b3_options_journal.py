@@ -36,8 +36,8 @@ AUTO_RADAR_MAX_OPEN_PER_SYMBOL = 2
 
 
 def is_auto_radar_enabled() -> bool:
-    """Retorna True apenas quando novas entradas automáticas (AUTO_RADAR) estão habilitadas via env."""
-    return os.getenv("AUTO_RADAR_ENABLED", "false").strip().lower() in ("1", "true", "yes", "on")
+    """Retorna True quando novas entradas automáticas (AUTO_RADAR, Cap-6) estão habilitadas (padrão: true)."""
+    return os.getenv("AUTO_RADAR_ENABLED", "true").strip().lower() in ("1", "true", "yes", "on")
 
 
 def _safe_round(val: Optional[float], ndigits: int = 2) -> Optional[float]:
@@ -299,18 +299,18 @@ class B3OptionsJournal:
             data = self._load_unlocked()
             entries = data["entries"]
             existing_keys = {e.get("dedup_key") for e in entries if e.get("mode") == "AUTO_RADAR"}
-            open_auto = [e for e in entries if e.get("mode") == "AUTO_RADAR" and e.get("status") == "OPEN"]
+            # O-10: teto Cap-6 / 2 por ativo conta AUTO_RADAR + PAPER e deduplica por (ativo, setup) entre vencimentos
+            open_tracked = [e for e in entries if e.get("mode") in ("AUTO_RADAR", "PAPER") and e.get("status") == "OPEN"]
             open_struct_keys = {
                 (
                     str(e.get("symbol") or "").upper(),
                     str(e.get("setup_id") or "").upper(),
-                    str(e.get("expiry") or ""),
                 )
-                for e in open_auto
+                for e in open_tracked
             }
-            open_auto_total = len(open_auto)
+            open_auto_total = len(open_tracked)
             open_auto_by_sym: dict[str, int] = {}
-            for e in open_auto:
+            for e in open_tracked:
                 esym = str(e.get("symbol") or "").upper()
                 if esym:
                     open_auto_by_sym[esym] = open_auto_by_sym.get(esym, 0) + 1
@@ -331,7 +331,7 @@ class B3OptionsJournal:
                 dedup_key = self._build_dedup_key(today_iso, sym, setup_id, expiry)
                 if dedup_key in existing_keys:
                     continue
-                struct_key = (sym, setup_id.upper(), expiry)
+                struct_key = (sym, setup_id.upper())
                 if struct_key in open_struct_keys:
                     skipped_already_open += 1
                     continue
@@ -656,10 +656,21 @@ class B3OptionsJournal:
                         and deadline
                         and (today_iso > str(deadline) or (today_iso == str(deadline) and hm >= 16 * 60 + 40))
                     ):
-                        ex_px = mtm["mtm_liq_unit"] if mtm["mtm_liq_unit"] is not None else mtm["mtm_mid_unit"]
-                        if ex_px is not None and float(ex_px) > 0:
+                        # O-9: saída por prazo exige book executável real; nunca fecha pelo último negócio/mid velho
+                        if (
+                            mtm["mtm_book_status"] == "BOOK_OK"
+                            and mtm["mtm_liq_unit"] is not None
+                            and float(mtm["mtm_liq_unit"]) > 0
+                        ):
+                            pos.pop("exit_pending_reason", None)
                             self._apply_close_unlocked(
-                                pos, float(ex_px), "Prazo D-1 / Venc. (Auto)", dt_now, mtm["mtm_legs"]
+                                pos, float(mtm["mtm_liq_unit"]), "Prazo D-1 / Venc. (Auto Book)", dt_now, mtm["mtm_legs"]
+                            )
+                        else:
+                            pos["exit_alert"] = "PENDENTE_BOOK"
+                            pos["exit_pending_reason"] = (
+                                f"Prazo ({deadline}) atingido sem book executável ({mtm['mtm_book_status']}); "
+                                "aguardando liquidez real."
                             )
 
             if changed:

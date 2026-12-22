@@ -191,6 +191,19 @@ def _b3_holiday_iso_list(start_year: int, end_year: int) -> list[str]:
     return sorted(out)
 
 
+def is_b3_business_day(d: date) -> bool:
+    """Retorna True se `d` for dia útil de pregão B3 (seg-sex, excluindo feriados nacionais/24-12/31-12)."""
+    return d.weekday() < 5 and d not in b3_national_holidays(d.year)
+
+
+def is_iv_history_recording_window(dt_now: datetime) -> bool:
+    """Janela válida para gravar histórico diário de IV/skew (dia útil B3, 11:00–16:00 BRT)."""
+    if not is_b3_business_day(dt_now.date()):
+        return False
+    hm = dt_now.hour * 60 + dt_now.minute
+    return (11 * 60) <= hm <= (16 * 60)
+
+
 def business_days_between(start_dt: date, end_dt: date) -> int:
     if end_dt <= start_dt:
         return 0
@@ -1687,13 +1700,21 @@ class B3OptionsStrategyRadar:
         if len(closes) >= 2:
             prev_close = closes[-2]
             e20 = ema(closes, 20)
+            e20_5d = ema(closes[:-5], 20) if len(closes) >= 25 else None
             e50 = ema(closes, 50)
             r14 = rsi(closes, 14)
+            slope5 = (
+                ((e20 / e20_5d) - 1.0) * 100.0
+                if (e20 is not None and e20_5d is not None and e20_5d > 0)
+                else None
+            )
             trend = {
                 "available": True,
                 "close": round(s, 2),
                 "ema20": round(e20, 2) if e20 is not None else None,
+                "ema20_5d": round(e20_5d, 2) if e20_5d is not None else None,
                 "ema50": round(e50, 2) if e50 is not None else None,
+                "slope5": round(slope5, 4) if slope5 is not None else None,
                 "rsi14": round(r14, 1) if r14 is not None else None,
                 "chg1d": round(((s / prev_close) - 1.0) * 100.0, 2) if prev_close > 0 else 0.0,
             }
@@ -2388,7 +2409,19 @@ class B3OptionsStrategyRadar:
 
         rv20 = realized_vol_pct(closes, 20)
         vrp = round(atm_iv - rv20, 2)
-        iv_rank60 = self._iv_rank_and_update(symbol, atm_iv, bdays)
+        atm_node = grid.get(atm) or {}
+        atm_book_ok = (
+            str(data_source) == "MT5_LIVE"
+            and (atm_node.get("ce") or {}).get("quote_status") == "LIVE_BOOK"
+            and (atm_node.get("pe") or {}).get("quote_status") == "LIVE_BOOK"
+        )
+        iv_rank60 = self._iv_rank_and_update(
+            symbol,
+            atm_iv,
+            bdays,
+            data_source=data_source,
+            book_ok=atm_book_ok,
+        )
         asset_tier = "HIGH_PX" if s >= 25.0 else "LOW_PX"
 
         validated_setups = self._evaluate_validated_setups_4y(
@@ -2525,24 +2558,71 @@ class B3OptionsStrategyRadar:
             "all_prices": [[round(k, 2), _mid(grid[k]["ce"]), _mid(grid[k]["pe"])] for k in strikes],
         }
 
-    def _iv_rank_and_update(self, symbol: str, atm_iv: float, bdays: int) -> float:
-        today_iso = datetime.now(BRT).date().isoformat()
+    def _iv_rank_and_update(
+        self,
+        symbol: str,
+        atm_iv: float,
+        bdays: int,
+        *,
+        data_source: str = "MT5_EOD",
+        book_ok: bool = False,
+        now_brt: datetime | None = None,
+    ) -> float:
+        dt_now = now_brt or datetime.now(BRT)
+        today_iso = dt_now.date().isoformat()
         with self._disk_lock:
             cache = _read_json(IV_HISTORY_PATH)
             entries = cache.get(symbol)
             if not isinstance(entries, list):
                 entries = []
-            prior = [
-                float(x["iv"])
-                for x in entries
-                if isinstance(x, dict) and x.get("date") and x["date"] < today_iso and float(x.get("iv") or 0) > 0
-            ][-60:]
+
+            clean_entries: list[dict] = []
+            prior: list[float] = []
+            for x in entries:
+                if not isinstance(x, dict) or not x.get("date"):
+                    continue
+                d_str = str(x["date"])[:10]
+                try:
+                    d_obj = date.fromisoformat(d_str)
+                except ValueError:
+                    continue
+                if not is_b3_business_day(d_obj):
+                    continue
+                iv_val = float(x.get("iv") or 0.0)
+                if iv_val <= 0.0:
+                    continue
+                clean_entries.append(x)
+                if d_str < today_iso:
+                    prior.append(iv_val)
+
+            prior = prior[-60:]
             iv_rank = round((sum(1 for v in prior if v <= atm_iv) / len(prior)) * 100.0, 1) if len(prior) >= 10 else 50.0
 
-            if 10 <= bdays <= 25 and atm_iv > 0:
-                if not entries or entries[-1].get("date") != today_iso:
-                    entries.append({"date": today_iso, "iv": round(float(atm_iv), 2)})
-                    cache[symbol] = entries[-60:]
+            can_record = (
+                is_iv_history_recording_window(dt_now)
+                and str(data_source) == "MT5_LIVE"
+                and bool(book_ok)
+                and 15 <= int(bdays) <= 28
+                and float(atm_iv or 0.0) > 0.0
+            )
+            if can_record:
+                rec = {"date": today_iso, "iv": round(float(atm_iv), 2), "bdays": int(bdays)}
+                existing_idx = next(
+                    (i for i, item in enumerate(clean_entries) if str(item.get("date"))[:10] == today_iso),
+                    None,
+                )
+                changed = False
+                if existing_idx is None:
+                    clean_entries.append(rec)
+                    changed = True
+                else:
+                    old_bdays = int(clean_entries[existing_idx].get("bdays") or 99)
+                    if abs(int(bdays) - 21) < abs(old_bdays - 21):
+                        clean_entries[existing_idx] = rec
+                        changed = True
+                if changed:
+                    clean_entries.sort(key=lambda item: str(item.get("date"))[:10])
+                    cache[symbol] = clean_entries[-60:]
                     _write_json(IV_HISTORY_PATH, cache)
             return iv_rank
 
@@ -2573,11 +2653,17 @@ class B3OptionsStrategyRadar:
         min_w = max(0.40, round(spot * 0.02, 2))
         step_target = max(min_w, round(spot * 0.04, 2))
 
-        def _find_exp(lo: int, hi: int, target: int) -> dict | None:
-            cands = [em for em in expiries_meta if lo <= em["bdays"] <= hi]
+        def _in_dte_ranges(val: int, ranges: list[tuple[int, int]]) -> bool:
+            return any(lo <= val <= hi for lo, hi in ranges)
+
+        def _find_exp(ranges: list[tuple[int, int]], targets: list[int]) -> dict | None:
+            cands = [em for em in expiries_meta if _in_dte_ranges(em["bdays"], ranges)]
             if not cands:
                 return None
-            return min(cands, key=lambda em: abs(em["bdays"] - target))
+            return min(cands, key=lambda em: min(abs(em["bdays"] - t) for t in targets))
+
+        def _fmt_dte_window(ranges: list[tuple[int, int]]) -> str:
+            return " / ".join(f"{lo}-{hi}" for lo, hi in ranges) + " du"
 
         def _build_vertical_legs(typ: str, k1_target: float, k2_target: float, is_bull: bool) -> list[dict]:
             priced = [k for k in strikes if has_price_fn(k, typ)] or strikes
@@ -2616,17 +2702,16 @@ class B3OptionsStrategyRadar:
             name: str,
             short_label: str,
             category: str,
-            dte_lo: int,
-            dte_hi: int,
-            dte_target: int,
+            dte_ranges: list[tuple[int, int]],
+            dte_targets: list[int],
             legs: list[dict],
             is_straddle: bool,
             criteria: list[dict],
             exit_rule: str,
             bt_stats: dict,
         ) -> dict:
-            dte_ok = dte_lo <= bdays <= dte_hi
-            sugg = None if dte_ok else _find_exp(dte_lo, dte_hi, dte_target)
+            dte_ok = _in_dte_ranges(bdays, dte_ranges)
+            sugg = None if dte_ok else _find_exp(dte_ranges, dte_targets)
 
             debit = 0.0
             width = 0.0
@@ -2735,7 +2820,7 @@ class B3OptionsStrategyRadar:
                 "status": status,
                 "expiry": exp_ref,
                 "bdays": bdays,
-                "dte_window": f"{dte_lo}-{dte_hi} du",
+                "dte_window": _fmt_dte_window(dte_ranges),
                 "suggested_expiry": sugg["date"] if sugg else None,
                 "suggested_bdays": sugg["bdays"] if sugg else None,
                 "priority_rank": priority_rank,
@@ -2772,11 +2857,12 @@ class B3OptionsStrategyRadar:
 
         results: list[dict] = []
 
-        # 1. BT_BULL_CALL_ITM_15DU
+        # 1. BT_BULL_CALL_ITM_15DU (BT: DTE_15 = 13–17 du)
+        dte_r1 = [(13, 17)]
         legs_1 = _build_vertical_legs("CE", spot * 0.97, spot * 1.01, is_bull=True)
         w1 = round(abs(legs_1[1]["strike"] - legs_1[0]["strike"]), 2) if len(legs_1) == 2 else 0.0
         crit_1 = [
-            {"label": "Prazo 12–18 du", "ok": 12 <= bdays <= 18, "actual": f"{bdays} du"},
+            {"label": "Prazo 13–17 du", "ok": _in_dte_ranges(bdays, dte_r1), "actual": f"{bdays} du"},
             {"label": "VRP (IV - RV20) >= +3,0", "ok": vrp >= 3.0, "actual": f"{vrp:+.1f} pts"},
             {"label": "IV Rank 60d >= 50%", "ok": iv_rank60 >= 50.0, "actual": f"{iv_rank60:.0f}%"},
             {"label": f"Largura >= R$ {min_w * 0.85:.2f}", "ok": w1 >= min_w * 0.85, "actual": f"R$ {w1:.2f}"},
@@ -2787,9 +2873,8 @@ class B3OptionsStrategyRadar:
                 "Trava de Alta ITM · 15 du (Prêmio VRP)",
                 "Trava Alta ITM 15du",
                 "Trava Direcional",
-                12,
-                18,
-                15,
+                dte_r1,
+                [15],
                 legs_1,
                 False,
                 crit_1,
@@ -2798,13 +2883,14 @@ class B3OptionsStrategyRadar:
             )
         )
 
-        # 2. BT_BULL_CALL_ATM_5DU
+        # 2. BT_BULL_CALL_ATM_5DU (BT: DTE_5 = 4–6 du)
+        dte_r2 = [(4, 6)]
         legs_2 = _build_vertical_legs("CE", spot, spot + step_target, is_bull=True)
         w2 = round(abs(legs_2[1]["strike"] - legs_2[0]["strike"]), 2) if len(legs_2) == 2 else 0.0
         crit_2 = [
             {"label": "Ticket >= R$ 25,00", "ok": spot >= 25.0, "actual": f"R$ {spot:.2f}"},
             {"label": "Ativo != BOVA11 (ETF vol curta)", "ok": symbol != "BOVA11", "actual": symbol},
-            {"label": "Prazo 3–7 du", "ok": 3 <= bdays <= 7, "actual": f"{bdays} du"},
+            {"label": "Prazo 4–6 du", "ok": _in_dte_ranges(bdays, dte_r2), "actual": f"{bdays} du"},
             {"label": "IV Rank 60d <= 35%", "ok": iv_rank60 <= 35.0, "actual": f"{iv_rank60:.0f}%"},
             {"label": "VRP <= 0,0 (vol barata)", "ok": vrp <= 0.0, "actual": f"{vrp:+.1f} pts"},
             {"label": f"Largura >= R$ {min_w * 0.85:.2f}", "ok": w2 >= min_w * 0.85, "actual": f"R$ {w2:.2f}"},
@@ -2815,9 +2901,8 @@ class B3OptionsStrategyRadar:
                 "Trava de Alta ATM · 5 du (Vol Comprimida)",
                 "Trava Alta ATM 5du",
                 "Trava Direcional",
-                3,
-                7,
-                5,
+                dte_r2,
+                [5],
                 legs_2,
                 False,
                 crit_2,
@@ -2826,14 +2911,15 @@ class B3OptionsStrategyRadar:
             )
         )
 
-        # 3. BT_BEAR_PUT_ITM_5DU
+        # 3. BT_BEAR_PUT_ITM_5DU (BT: DTE_5 = 4–6 du)
+        dte_r3 = [(4, 6)]
         legs_3 = _build_vertical_legs("PE", spot * 1.03, spot * 0.99, is_bull=False)
         w3 = round(abs(legs_3[1]["strike"] - legs_3[0]["strike"]), 2) if len(legs_3) == 2 else 0.0
         deb3 = (legs_3[0]["price"] - legs_3[1]["price"]) if len(legs_3) == 2 else 0.0
         rr3 = round((w3 - deb3) / max(deb3, 0.01), 2) if (len(legs_3) == 2 and deb3 > 0.03 and w3 > deb3) else 0.0
         crit_3 = [
             {"label": "Ticket >= R$ 25,00", "ok": spot >= 25.0, "actual": f"R$ {spot:.2f}"},
-            {"label": "Prazo 3–7 du", "ok": 3 <= bdays <= 7, "actual": f"{bdays} du"},
+            {"label": "Prazo 4–6 du", "ok": _in_dte_ranges(bdays, dte_r3), "actual": f"{bdays} du"},
             {"label": "R/R >= 0,85 (débito <= 54% larg.)", "ok": rr3 >= 0.85, "actual": f"{rr3:.2f}x"},
             {"label": f"Largura >= R$ {min_w * 0.85:.2f}", "ok": w3 >= min_w * 0.85, "actual": f"R$ {w3:.2f}"},
         ]
@@ -2843,9 +2929,8 @@ class B3OptionsStrategyRadar:
                 "Trava de Baixa ITM · 5 du (R/R Assimétrico)",
                 "Trava Baixa ITM 5du",
                 "Trava Direcional",
-                3,
-                7,
-                5,
+                dte_r3,
+                [5],
                 legs_3,
                 False,
                 crit_3,
@@ -2854,17 +2939,41 @@ class B3OptionsStrategyRadar:
             )
         )
 
-        # 4. BT_LONG_STRADDLE_35DU
+        # 4. BT_LONG_STRADDLE_35DU (BT: DTE_21 = 19–24 du e DTE_35 = 30–45 du + slope5)
+        dte_r4 = [(19, 24), (30, 45)]
         e20 = trend.get("ema20")
         e50 = trend.get("ema50")
-        has_trend = bool(
-            trend.get("available") and e20 and e50 and ((spot > e20 > e50) or (spot < e20 < e50))
+        slope5 = trend.get("slope5")
+        trend_bull = bool(
+            trend.get("available")
+            and e20 is not None
+            and e50 is not None
+            and slope5 is not None
+            and spot > e20 > e50
+            and slope5 > 0
         )
+        trend_bear = bool(
+            trend.get("available")
+            and e20 is not None
+            and e50 is not None
+            and slope5 is not None
+            and spot < e20 < e50
+            and slope5 < 0
+        )
+        has_trend = trend_bull or trend_bear
+        if trend_bull:
+            trend_actual = f"Alta (slope5 {slope5:+.2f}%)"
+        elif trend_bear:
+            trend_actual = f"Baixa (slope5 {slope5:+.2f}%)"
+        elif slope5 is None:
+            trend_actual = "Não (sem slope5)"
+        else:
+            trend_actual = f"Não (slope5 {slope5:+.2f}%)"
         legs_4 = [make_leg_fn(atm, "CE", "BUY"), make_leg_fn(atm, "PE", "BUY")]
         crit_4 = [
             {"label": "Ticket >= R$ 25,00", "ok": spot >= 25.0, "actual": f"R$ {spot:.2f}"},
-            {"label": "Prazo 19–46 du", "ok": 19 <= bdays <= 46, "actual": f"{bdays} du"},
-            {"label": "Tendência EMA 20/50 alinhada", "ok": has_trend, "actual": "Sim" if has_trend else "Não"},
+            {"label": "Prazo 19–24 ou 30–45 du", "ok": _in_dte_ranges(bdays, dte_r4), "actual": f"{bdays} du"},
+            {"label": "Tendência EMA 20/50 + slope5", "ok": has_trend, "actual": trend_actual},
             {"label": "IV Rank >= 50% ou VRP >= +2", "ok": (iv_rank60 >= 50.0 or vrp >= 2.0), "actual": f"IVR {iv_rank60:.0f}% / VRP {vrp:+.1f}"},
         ]
         results.append(
@@ -2873,9 +2982,8 @@ class B3OptionsStrategyRadar:
                 "Long Straddle · 21–35 du (Tendência + Vol)",
                 "Straddle 21-35du",
                 "Volatilidade",
-                19,
-                46,
-                25,
+                dte_r4,
+                [21, 35],
                 legs_4,
                 True,
                 crit_4,
@@ -2884,12 +2992,13 @@ class B3OptionsStrategyRadar:
             )
         )
 
-        # 5. BT_BULL_CALL_OTM_15_35DU
+        # 5. BT_BULL_CALL_OTM_15_35DU (BT: DTE_15 = 13–17, DTE_21 = 19–24, DTE_35 = 30–45 du)
+        dte_r5 = [(13, 17), (19, 24), (30, 45)]
         legs_5 = _build_bull_otm_legs()
         w5 = round(abs(legs_5[1]["strike"] - legs_5[0]["strike"]), 2) if len(legs_5) == 2 else 0.0
         crit_5 = [
             {"label": "Ticket >= R$ 25,00", "ok": spot >= 25.0, "actual": f"R$ {spot:.2f}"},
-            {"label": "Prazo 13–45 du", "ok": 13 <= bdays <= 45, "actual": f"{bdays} du"},
+            {"label": "Prazo 13–17, 19–24 ou 30–45 du", "ok": _in_dte_ranges(bdays, dte_r5), "actual": f"{bdays} du"},
             {"label": "VRP (IV - RV20) >= +3,0", "ok": vrp >= 3.0, "actual": f"{vrp:+.1f} pts"},
             {"label": "IV Rank 60d >= 50%", "ok": iv_rank60 >= 50.0, "actual": f"{iv_rank60:.0f}%"},
             {"label": f"Largura >= R$ {min_w * 0.85:.2f}", "ok": w5 >= min_w * 0.85, "actual": f"R$ {w5:.2f}"},
@@ -2900,9 +3009,8 @@ class B3OptionsStrategyRadar:
                 "Trava de Alta OTM · 15–35 du (Assimetria + VRP)",
                 "Trava Alta OTM 15-35du",
                 "Trava OTM",
-                13,
-                45,
-                21,
+                dte_r5,
+                [15, 21, 35],
                 legs_5,
                 False,
                 crit_5,
@@ -3117,9 +3225,9 @@ class B3OptionsStrategyRadar:
                     mt5_lock=mt5_lock,
                 )
                 exp_meta = d.get("expiries_meta") or []
-                windows = [(12, 18, 15)]
+                windows = [(13, 17, 15)]
                 if float(d["spot"]) >= 25.0:
-                    windows.extend([(3, 7, 5), (19, 24, 21), (28, 46, 35)])
+                    windows.extend([(4, 6, 5), (19, 24, 21), (30, 45, 35)])
 
                 extra_exps: list[str] = []
                 for lo, hi, tgt in windows:
@@ -3271,26 +3379,54 @@ class B3OptionsStrategyRadar:
         return out
 
     # ── Contexto de Opções BOVA11 para o Painel WIN (Termômetro Visual) ───────
-    def _bova_skew_rank_and_update(self, skew_val: float | None) -> float | None:
-        today_iso = datetime.now(BRT).date().isoformat()
+    def _bova_skew_rank_and_update(
+        self,
+        skew_val: float | None,
+        *,
+        data_source: str = "MT5_EOD",
+        book_ok: bool = False,
+        now_brt: datetime | None = None,
+    ) -> float | None:
+        dt_now = now_brt or datetime.now(BRT)
+        today_iso = dt_now.date().isoformat()
         with self._disk_lock:
             cache = _read_json(BOVA_SKEW_HISTORY_PATH)
             entries = cache.get("BOVA11")
             if not isinstance(entries, list):
                 entries = []
-            prior = [
-                float(x["skew"])
-                for x in entries
-                if isinstance(x, dict) and x.get("date") and x["date"] < today_iso and x.get("skew") is not None
-            ][-60:]
+
+            clean_entries: list[dict] = []
+            prior: list[float] = []
+            for x in entries:
+                if not isinstance(x, dict) or not x.get("date") or x.get("skew") is None:
+                    continue
+                d_str = str(x["date"])[:10]
+                try:
+                    d_obj = date.fromisoformat(d_str)
+                except ValueError:
+                    continue
+                if not is_b3_business_day(d_obj):
+                    continue
+                clean_entries.append(x)
+                if d_str < today_iso:
+                    prior.append(float(x["skew"]))
+
+            prior = prior[-60:]
             pct = (
                 round((sum(1 for v in prior if v <= skew_val) / len(prior)) * 100.0, 1)
                 if (skew_val is not None and len(prior) >= 10)
                 else None
             )
-            if skew_val is not None and (not entries or entries[-1].get("date") != today_iso):
-                entries.append({"date": today_iso, "skew": round(float(skew_val), 2)})
-                cache["BOVA11"] = entries[-60:]
+            can_record = (
+                skew_val is not None
+                and is_iv_history_recording_window(dt_now)
+                and str(data_source) == "MT5_LIVE"
+                and bool(book_ok)
+            )
+            if can_record and not any(str(item.get("date"))[:10] == today_iso for item in clean_entries):
+                clean_entries.append({"date": today_iso, "skew": round(float(skew_val), 2)})
+                clean_entries.sort(key=lambda item: str(item.get("date"))[:10])
+                cache["BOVA11"] = clean_entries[-60:]
                 _write_json(BOVA_SKEW_HISTORY_PATH, cache)
             return pct
 
@@ -3341,6 +3477,7 @@ class B3OptionsStrategyRadar:
         puts = [(float(k), float(pe)) for k, _, pe in all_px if pe and pe > 0 and k <= spot * 1.005]
         calls = [(float(k), float(ce)) for k, ce, _ in all_px if ce and ce > 0 and k >= spot * 0.995]
         skew_5pct: float | None = None
+        skew_book_ok = False
         if puts and calls and spot > 0:
             pk, p_px = min(puts, key=lambda x: abs(x[0] - spot * 0.95))
             ck, c_px = min(calls, key=lambda x: abs(x[0] - spot * 1.05))
@@ -3348,8 +3485,20 @@ class B3OptionsStrategyRadar:
             iv_c = implied_vol_bs(c_px, spot, ck, t_yr, True)
             if 3.0 <= iv_p <= 150.0 and 3.0 <= iv_c <= 150.0:
                 skew_5pct = round(iv_p - iv_c, 2)
+                chain_by_k = {round(float(row.get("strike") or 0.0), 2): row for row in (d.get("option_chain") or []) if isinstance(row, dict)}
+                pe_row = (chain_by_k.get(round(pk, 2)) or {}).get("pe") or {}
+                ce_row = (chain_by_k.get(round(ck, 2)) or {}).get("ce") or {}
+                skew_book_ok = (
+                    str(d.get("data_source")) == "MT5_LIVE"
+                    and pe_row.get("quote_status") == "LIVE_BOOK"
+                    and ce_row.get("quote_status") == "LIVE_BOOK"
+                )
 
-        skew_pct60 = self._bova_skew_rank_and_update(skew_5pct)
+        skew_pct60 = self._bova_skew_rank_and_update(
+            skew_5pct,
+            data_source=str(d.get("data_source") or "MT5_EOD"),
+            book_ok=skew_book_ok,
+        )
         iv_atm = float(d["atm_iv"])
         rv20 = float(d["rv20"])
         vrp = float(d["vrp"])

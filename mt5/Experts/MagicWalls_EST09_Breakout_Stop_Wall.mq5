@@ -18,6 +18,7 @@ input bool                InpShowHud       = false;  // Mostrar Painel HUD
 input string              InpWdoSymbol     = "WDO$N"; // Símbolo do Dólar (se usado)
 input bool                InpUseFlowFilter = false;   // Filtro de Fluxo Institucional Nativo (CopyTicks)
 input string              InpMaxEntryTime  = "16:00"; // Horario Limite Novas Entradas (HH:MM, vazio=off)
+input bool                InpBlockOnStaleWalls = true; // Bloquear Novas Entradas se Walls Desatualizadas (>09:00)
 
 CMagicWallsGexNweEngine g_engine;
 
@@ -32,6 +33,7 @@ int OnInit()
    );
    g_engine.SetUseFlowFilter(InpUseFlowFilter);
    g_engine.SetMaxEntryTime(InpMaxEntryTime);
+   g_engine.SetBlockOnStaleWalls(InpBlockOnStaleWalls);
    return(INIT_SUCCEEDED);
   }
 

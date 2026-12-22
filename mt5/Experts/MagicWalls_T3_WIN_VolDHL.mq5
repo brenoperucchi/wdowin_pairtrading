@@ -77,7 +77,8 @@ void OnDeinit(const int reason)
 void ResetSessionState(string dstr)
   {
    g_cur_sess_date     = dstr;
-   g_day_trades        = 0;
+   int saved_tr        = MW_LoadDailyIntGV("MW_LAB_TRADES", InpMagic, dstr);
+   g_day_trades        = (saved_tr >= 0) ? saved_tr : 0;
    g_next_eligible_idx = 0;
    g_in_pos            = false;
    g_walls.LoadDate(dstr);
@@ -127,6 +128,8 @@ void OnTick()
    // Atualiza engine causal em TODA barra fechada (preserva histórico multi-dia do NWE)
    if(bar_date != g_cur_sess_date)
       ResetSessionState(bar_date);
+   else if(!MQLInfoInteger(MQL_TESTER) && g_walls.m_n == 0)
+      g_walls.LoadDate(bar_date);
 
    g_eng.OnClosedBar(_Symbol, r1[0], g_flow);
 
@@ -220,6 +223,7 @@ void OnTick()
      {
       g_in_pos = true;
       g_day_trades++;
+      MW_SaveDailyIntGV("MW_LAB_TRADES", InpMagic, g_cur_sess_date, g_day_trades);
      }
   }
 //+------------------------------------------------------------------+

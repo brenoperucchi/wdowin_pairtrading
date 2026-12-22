@@ -5,17 +5,26 @@ All computation logic lives in core/ modules.
 """
 import time
 import sqlite3
+import hashlib
+import json
+import threading
 import numpy as np
 import MetaTrader5 as mt5
 from datetime import datetime
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import JSONResponse, Response
 import math
+try:
+    import orjson
+except ImportError:  # pragma: no cover
+    orjson = None
 from statsmodels.tsa.stattools import coint
 from statsmodels.tsa.vector_ar.vecm import coint_johansen
 
 import os
+import hmac
 import asyncio
 import firebase_admin
 from firebase_admin import credentials, db as fdb
@@ -268,9 +277,101 @@ async def _compass_bg_refresh_loop() -> None:
         return
 
 
+def _run_options_radar_journal_cycle_sync(last_sync_ts: float, sync_interval_sec: float) -> float:
+    """Rotina periódica de MTM/TP/SL/prazo e sync AUTO_RADAR em background (O-7)."""
+    from core.b3_options_strategy_radar import is_b3_live_hours, b3_options_strategy_radar_singleton
+    from core.b3_options_journal import b3_options_journal_singleton, is_auto_radar_enabled
+
+    if not is_b3_live_hours():
+        return last_sync_ts
+
+    state = b3_options_journal_singleton.get_state()
+    if state.get("open"):
+        b3_options_journal_singleton.refresh_open_positions(
+            b3_options_strategy_radar_singleton,
+            mt5_lock=_mt5_lock,
+        )
+
+    now_ts = time.time()
+    if is_auto_radar_enabled() and (now_ts - last_sync_ts) >= sync_interval_sec:
+        res = b3_options_strategy_radar_singleton.run_screener(
+            force=False,
+            mt5_lock=_mt5_lock,
+        )
+        b3_options_journal_singleton.sync_auto_recommendations(res)
+        return now_ts
+
+    return last_sync_ts
+
+
+async def _options_radar_journal_bg_loop() -> None:
+    """Executa MTM e sync agendado do Radar de Opções fora dos GETs públicos."""
+    if os.environ.get("MW_ENABLE_RADAR_JOURNAL_BG_LOOP", "1").strip().lower() in ("0", "false", "no", "off"):
+        return
+    try:
+        await asyncio.sleep(20.0)
+        last_sync_ts = 0.0
+        while True:
+            try:
+                sync_interval = max(60.0, float(os.environ.get("MW_RADAR_AUTO_SYNC_SEC", "300")))
+                last_sync_ts = await asyncio.to_thread(
+                    _run_options_radar_journal_cycle_sync,
+                    last_sync_ts,
+                    sync_interval,
+                )
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:
+                print(f"[AVISO] Erro no background loop do Radar/Diário B3: {e}")
+
+            if _is_b3_session_now():
+                sleep_sec = max(30.0, float(os.environ.get("MW_RADAR_JOURNAL_REFRESH_SEC", "180")))
+            else:
+                sleep_sec = 600.0
+            await asyncio.sleep(sleep_sec)
+    except asyncio.CancelledError:
+        return
+
+
+_HEARTBEAT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "logs", "server_8080.heartbeat")
+_server_start_ts = time.time()
+_heartbeat_ts = _server_start_ts
+_heartbeat_started = False
+
+
+def _write_heartbeat_file() -> None:
+    global _heartbeat_ts
+    now_t = time.time()
+    _heartbeat_ts = now_t
+    try:
+        os.makedirs(os.path.dirname(_HEARTBEAT_PATH), exist_ok=True)
+        with open(_HEARTBEAT_PATH, "w", encoding="utf-8") as hf:
+            hf.write(f"{now_t:.3f} {os.getpid()}")
+    except Exception:
+        pass
+
+
+def _start_heartbeat_thread() -> None:
+    global _heartbeat_started
+    if _heartbeat_started:
+        return
+    _heartbeat_started = True
+    _write_heartbeat_file()
+
+    def _hb_loop():
+        while True:
+            time.sleep(2.0)
+            _write_heartbeat_file()
+
+    t = threading.Thread(target=_hb_loop, name="server_heartbeat", daemon=True)
+    t.start()
+
+
 @contextlib.asynccontextmanager
 async def lifespan(app: FastAPI):
     # Keep default asyncio/anyio threadpool open for non-MT5 endpoints; MT5 IPC runs serialized on _mt5_lock / _single_mt5_executor
+    print(f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] [INFO] Lifespan startup (PID {os.getpid()}).", flush=True)
+    _start_heartbeat_thread()
     try:
         import anyio.to_thread
         anyio.to_thread.current_default_thread_limiter().total_tokens = 16
@@ -285,13 +386,15 @@ async def lifespan(app: FastAPI):
     asyncio.create_task(flow_snapshot_loop())
     health_task = asyncio.create_task(_health_mt5_refresh_loop())
     compass_task = asyncio.create_task(_compass_bg_refresh_loop())
+    radar_journal_task = asyncio.create_task(_options_radar_journal_bg_loop())
     
     # Run backfill on the single MT5 worker thread
     asyncio.create_task(asyncio.to_thread(do_backfill_if_empty))
     
     yield
     # Shutdown
-    for task in (health_task, compass_task):
+    print(f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] [INFO] Lifespan shutdown.", flush=True)
+    for task in (health_task, compass_task, radar_journal_task):
         task.cancel()
         try:
             await task
@@ -299,6 +402,7 @@ async def lifespan(app: FastAPI):
             pass
 
 app = FastAPI(title="WIN×WDO Regime Monitor", lifespan=lifespan)
+app.add_middleware(GZipMiddleware, minimum_size=1024)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -340,7 +444,7 @@ async def firebase_push_loop():
                 
                 # Push para RTDB (dashboard live) a cada 15 segundos ou imediatamente se houver trade
                 if push_immediate or current_time - last_dash_update >= 15:
-                    compass_snap = await asyncio.to_thread(get_compass_etapa1, None, True)
+                    compass_snap = await asyncio.to_thread(_build_compass_etapa1_dict, None, True, False)
                     loop = asyncio.get_running_loop()
                     await loop.run_in_executor(_firebase_executor, _sync_firebase_dash, r_v2, r_di, perf, compass_snap)
                     last_dash_update = current_time
@@ -1746,6 +1850,7 @@ async def _health_mt5_refresh_loop() -> None:
 
 @app.get("/health")
 async def health():
+    now_t = time.time()
     return {
         **_last_health_mt5,
         "profit_connected": True,
@@ -1753,6 +1858,10 @@ async def health():
         "symbol_a": "WINFUT",
         "symbol_b": "WDOFUT",
         "di_symbol": "DIFUT",
+        "pid": os.getpid(),
+        "uptime_sec": round(max(0.0, now_t - _server_start_ts), 1),
+        "heartbeat_ts": round(_heartbeat_ts, 3),
+        "heartbeat_age_sec": round(max(0.0, now_t - _heartbeat_ts), 2),
     }
 
 
@@ -2675,55 +2784,234 @@ def _compass_lock_for(date_str: str = None):
     return _compass_hist_lock if is_hist else _compass_live_lock
 
 
-@app.get("/api/compass/etapa1")
-@app.get("/api/compass/all")
-@app.get("/api/flow/microstructure")
-def get_compass_etapa1(date_str: str = None, lite: bool = False):
-    """Retorna o snapshot completo unificado das Etapas 1, 2 (Caminho A) e 3 (Caminho B) e sincroniza _broker_flow."""
+_snapshot_bytes_lock = threading.Lock()
+_etapa1_bytes_cache = {}
+_portfolio_bytes_cache = {}
+
+
+def _json_default(obj):
+    if isinstance(obj, np.ndarray):
+        return obj.tolist()
+    if isinstance(obj, (np.integer,)):
+        return int(obj)
+    if isinstance(obj, (np.floating,)):
+        v = float(obj)
+        return v if math.isfinite(v) else None
+    if isinstance(obj, (np.bool_,)):
+        return bool(obj)
+    if hasattr(obj, "isoformat"):
+        return obj.isoformat()
+    raise TypeError(f"Object of type {type(obj).__name__} is not JSON serializable")
+
+
+def _clean_nonfinite(obj):
+    if isinstance(obj, float):
+        return obj if math.isfinite(obj) else None
+    if isinstance(obj, (np.floating,)):
+        v = float(obj)
+        return v if math.isfinite(v) else None
+    if isinstance(obj, (np.integer,)):
+        return int(obj)
+    if isinstance(obj, (np.bool_,)):
+        return bool(obj)
+    if isinstance(obj, np.ndarray):
+        return [_clean_nonfinite(x) for x in obj.tolist()]
+    if isinstance(obj, dict):
+        return {k: _clean_nonfinite(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_clean_nonfinite(x) for x in obj]
+    if isinstance(obj, tuple):
+        return [_clean_nonfinite(x) for x in obj]
+    return obj
+
+
+def _serialize_snapshot_bytes(obj) -> tuple[bytes, str]:
+    if orjson is not None:
+        try:
+            raw = orjson.dumps(obj, option=orjson.OPT_SERIALIZE_NUMPY, default=_json_default)
+        except Exception:
+            raw = json.dumps(_clean_nonfinite(obj), ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8")
+    else:
+        try:
+            raw = json.dumps(obj, ensure_ascii=False, separators=(",", ":"), allow_nan=False, default=_json_default).encode("utf-8")
+        except ValueError:
+            raw = json.dumps(_clean_nonfinite(obj), ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8")
+    etag = f'W/"{hashlib.sha256(raw).hexdigest()[:16]}"'
+    return raw, etag
+
+
+def _get_compass_snapshot(date_str: str = None) -> dict:
+    from core.profit_mt5_flow_engine import flow_engine_singleton
+    today_str = datetime.now().strftime("%Y-%m-%d")
+    is_live_req = not (isinstance(date_str, str) and bool(date_str.strip()) and date_str.strip() != today_str)
+    snap = None
+    if is_live_req:
+        cached_snap = getattr(flow_engine_singleton, "_cached_payload", None)
+        cache_age = time.time() - float(getattr(flow_engine_singleton, "_last_update_ts", 0.0) or 0.0)
+        if isinstance(cached_snap, dict) and cached_snap.get("ok") and cache_age < 45.0:
+            snap = cached_snap
+    if snap is None:
+        with _compass_lock_for(date_str):
+            snap = flow_engine_singleton.update(date_str=date_str)
+    return snap
+
+
+def _sync_win_broker_flow_from_snap(snap: dict) -> None:
+    win_b = snap.get("WIN", {}).get("brokers", {}) if isinstance(snap, dict) else {}
+    if win_b and not snap.get("is_historical"):
+        any_vol = False
+        for brk, bdata in win_b.items():
+            if bdata.get("vol", 0) > 0 or bdata.get("net", 0) != 0:
+                any_vol = True
+            if brk not in _broker_flow["WIN"]:
+                _broker_flow["WIN"][brk] = {"id": str(len(_broker_flow["WIN"])), "net": 0, "avg": 0.0, "vol": 0, "buy": 0, "sell": 0}
+                if brk not in _broker_list:
+                    _broker_list.append(brk)
+            _broker_flow["WIN"][brk]["net"] = bdata.get("net", 0)
+            _broker_flow["WIN"][brk]["buy"] = bdata.get("aggr_buy", bdata.get("buy", 0))
+            _broker_flow["WIN"][brk]["sell"] = bdata.get("aggr_sell", bdata.get("sell", 0))
+            _broker_flow["WIN"][brk]["vol"] = bdata.get("vol", 0)
+        if any_vol:
+            _last_flow_update["WIN"] = time.time()
+
+
+def _build_compass_etapa1_dict(date_str: str = None, lite: bool = False, include_portfolio: bool = False) -> dict:
+    snap = _get_compass_snapshot(date_str=date_str)
+    _sync_win_broker_flow_from_snap(snap)
+    if not isinstance(snap, dict):
+        return {"ok": False, "error": "Snapshot inválido"}
+
+    out_snap = dict(snap)
+    p4_full = out_snap.get("portfolio_4_sistematicas")
+    if not include_portfolio:
+        out_snap.pop("portfolio_4_sistematicas", None)
+        if isinstance(p4_full, dict):
+            out_snap["portfolio_4_sistematicas_meta"] = {
+                "endpoint": "/api/compass/portfolio-backtest",
+                "version": p4_full.get("version"),
+                "days_count": len(p4_full.get("days") or []),
+                "live_days_count": len(p4_full.get("live_days") or []),
+            }
+        # Remove cópia redundante `m5_cvd_series` apenas no payload enxuto HTTP quando `caminho_a` já entrega as barras enriquecidas
+        from core.profit_mt5_flow_engine import strip_mt5_estimated_layers
+        for sym_k in ("WIN", "WDO"):
+            asset_obj = out_snap.get(sym_k)
+            if isinstance(asset_obj, dict):
+                asset_copy = dict(asset_obj)
+                if (
+                    isinstance(asset_copy.get("caminho_a"), dict)
+                    and asset_copy["caminho_a"].get("m5_dealer_vs_flow_series")
+                    and "m5_cvd_series" in asset_copy
+                ):
+                    asset_copy.pop("m5_cvd_series", None)
+                if not asset_copy.get("brokers_available", False):
+                    strip_mt5_estimated_layers(asset_copy)
+                out_snap[sym_k] = asset_copy
+    elif lite and isinstance(p4_full, dict):
+        live_days = p4_full.get("live_days", [])
+        lite_p4 = dict(p4_full)
+        lite_p4["is_lite"] = True
+        lite_p4["days"] = live_days
+        lite_p4["all_11_comparison"] = []
+        out_snap["portfolio_4_sistematicas"] = lite_p4
+    return out_snap
+
+
+@app.get("/api/compass/portfolio-backtest")
+def get_compass_portfolio_backtest(request: Request, date_str: str = None):
+    """Endpoint dedicado do backtest/portfólio de 4 sistemáticas com ETag e cache de bytes (S-1/S-2)."""
     try:
-        from core.profit_mt5_flow_engine import flow_engine_singleton
-        today_str = datetime.now().strftime("%Y-%m-%d")
-        is_live_req = not (isinstance(date_str, str) and bool(date_str.strip()) and date_str.strip() != today_str)
-        snap = None
-        if is_live_req:
-            cached_snap = getattr(flow_engine_singleton, "_cached_payload", None)
-            cache_age = time.time() - float(getattr(flow_engine_singleton, "_last_update_ts", 0.0) or 0.0)
-            if isinstance(cached_snap, dict) and cached_snap.get("ok") and cache_age < 45.0:
-                snap = cached_snap
-        if snap is None:
-            with _compass_lock_for(date_str):
-                snap = flow_engine_singleton.update(date_str=date_str)
-        win_b = snap.get("WIN", {}).get("brokers", {})
-        if win_b and not snap.get("is_historical"):
-            any_vol = False
-            for brk, bdata in win_b.items():
-                if bdata.get("vol", 0) > 0 or bdata.get("net", 0) != 0:
-                    any_vol = True
-                if brk not in _broker_flow["WIN"]:
-                    _broker_flow["WIN"][brk] = {"id": str(len(_broker_flow["WIN"])), "net": 0, "avg": 0.0, "vol": 0, "buy": 0, "sell": 0}
-                    if brk not in _broker_list:
-                        _broker_list.append(brk)
-                _broker_flow["WIN"][brk]["net"] = bdata.get("net", 0)
-                _broker_flow["WIN"][brk]["buy"] = bdata.get("aggr_buy", bdata.get("buy", 0))
-                _broker_flow["WIN"][brk]["sell"] = bdata.get("aggr_sell", bdata.get("sell", 0))
-                _broker_flow["WIN"][brk]["vol"] = bdata.get("vol", 0)
-            if any_vol:
-                _last_flow_update["WIN"] = time.time()
-        if lite and isinstance(snap, dict) and isinstance(snap.get("portfolio_4_sistematicas"), dict):
-            p4_full = snap["portfolio_4_sistematicas"]
-            live_days = p4_full.get("live_days", [])
-            lite_snap = dict(snap)
-            lite_p4 = dict(p4_full)
-            lite_p4["is_lite"] = True
-            lite_p4["days"] = live_days
-            lite_p4["all_11_comparison"] = []
-            lite_snap["portfolio_4_sistematicas"] = lite_p4
-            return lite_snap
-        return snap
+        snap = _get_compass_snapshot(date_str=date_str)
+        p4_full = snap.get("portfolio_4_sistematicas") if isinstance(snap, dict) else None
+        if not isinstance(p4_full, dict):
+            payload = {"ok": True, "available": False, "portfolio_4_sistematicas": None}
+            cache_key = ("empty", str(date_str or ""))
+        else:
+            payload = {
+                "ok": True,
+                "available": True,
+                "selected_date": snap.get("selected_date"),
+                "portfolio_4_sistematicas": p4_full,
+            }
+            cache_key = (
+                id(p4_full),
+                str(p4_full.get("version") or ""),
+                len(p4_full.get("days") or []),
+                len(p4_full.get("live_days") or []),
+            )
+
+        with _snapshot_bytes_lock:
+            cached = _portfolio_bytes_cache.get(cache_key)
+        if cached is None:
+            raw_bytes, etag = _serialize_snapshot_bytes(payload)
+            with _snapshot_bytes_lock:
+                if len(_portfolio_bytes_cache) >= 8:
+                    _portfolio_bytes_cache.clear()
+                _portfolio_bytes_cache[cache_key] = (raw_bytes, etag)
+        else:
+            raw_bytes, etag = cached
+
+        if request is not None and request.headers.get("if-none-match") == etag:
+            return Response(status_code=304, headers={"ETag": etag, "Cache-Control": "private, max-age=15"})
+        return Response(
+            content=raw_bytes,
+            media_type="application/json",
+            headers={"ETag": etag, "Cache-Control": "private, max-age=15"},
+        )
     except Exception as e:
         import traceback
         traceback.print_exc()
-        return {"ok": False, "error": str(e)}
+        return JSONResponse(status_code=500, content={"ok": False, "error": str(e)})
+
+
+@app.get("/api/compass/etapa1")
+@app.get("/api/compass/all")
+@app.get("/api/flow/microstructure")
+def get_compass_etapa1(
+    date_str: str = None,
+    lite: bool = False,
+    include_portfolio: bool = False,
+    request: Request = None,
+):
+    """Retorna snapshot das Etapas 1, 2 (Caminho A) e 3 (Caminho B) pré-serializado com ETag (S-1/S-2)."""
+    try:
+        snap = _get_compass_snapshot(date_str=date_str)
+        _sync_win_broker_flow_from_snap(snap)
+        if request is None:
+            return _build_compass_etapa1_dict(date_str=date_str, lite=lite, include_portfolio=include_portfolio)
+
+        cache_key = (
+            id(snap),
+            snap.get("timestamp") if isinstance(snap, dict) else None,
+            snap.get("selected_date") if isinstance(snap, dict) else date_str,
+            bool(lite),
+            bool(include_portfolio),
+        )
+        with _snapshot_bytes_lock:
+            cached = _etapa1_bytes_cache.get(cache_key)
+        if cached is None:
+            view_obj = _build_compass_etapa1_dict(date_str=date_str, lite=lite, include_portfolio=include_portfolio)
+            raw_bytes, etag = _serialize_snapshot_bytes(view_obj)
+            with _snapshot_bytes_lock:
+                if len(_etapa1_bytes_cache) >= 16:
+                    _etapa1_bytes_cache.clear()
+                _etapa1_bytes_cache[cache_key] = (raw_bytes, etag)
+        else:
+            raw_bytes, etag = cached
+
+        if request.headers.get("if-none-match") == etag:
+            return Response(status_code=304, headers={"ETag": etag, "Cache-Control": "no-cache"})
+        return Response(
+            content=raw_bytes,
+            media_type="application/json",
+            headers={"ETag": etag, "Cache-Control": "no-cache"},
+        )
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        if request is None:
+            return {"ok": False, "error": str(e)}
+        return JSONResponse(status_code=500, content={"ok": False, "error": str(e)})
 
 
 @app.get("/api/compass/m1_series")
@@ -2808,23 +3096,51 @@ def get_options_strategy_radar_analyze(
         return {"ok": False, "symbol": (symbol or "PETR4").upper().strip(), "error": str(e)}
 
 
+def _extract_radar_admin_token(request: Request) -> str:
+    for hdr in ("x-radar-token", "x-admin-token"):
+        val = (request.headers.get(hdr) or "").strip()
+        if val:
+            return val
+    auth = (request.headers.get("authorization") or "").strip()
+    if auth.lower().startswith("bearer "):
+        return auth[7:].strip()
+    return ""
+
+
+def _check_radar_admin_access(request: Request):
+    admin_token = os.environ.get("MW_RADAR_ADMIN_TOKEN", "").strip()
+    provided = _extract_radar_admin_token(request)
+    if admin_token:
+        if not provided or not hmac.compare_digest(provided, admin_token):
+            return JSONResponse(
+                status_code=403,
+                content={"ok": False, "error": "Token administrativo inválido ou ausente."},
+            )
+        return None
+
+    if request.headers.get("x-forwarded-for") or request.headers.get("cf-connecting-ip"):
+        return JSONResponse(
+            status_code=403,
+            content={"ok": False, "error": "Acesso administrativo bloqueado via proxy."},
+        )
+    client_host = request.client.host if request.client else ""
+    if client_host not in ("127.0.0.1", "::1", "localhost", "testclient"):
+        return JSONResponse(
+            status_code=403,
+            content={"ok": False, "error": "Acesso administrativo permitido apenas via localhost."},
+        )
+    return None
+
+
 @app.get("/api/options-strategy-radar/screener")
 def get_options_strategy_radar_screener(force: int = 0):
-    """Executa screener dos 10 ativos mais líquidos de opções na B3."""
+    """Executa screener somente leitura dos 10 ativos mais líquidos de opções na B3."""
     try:
         from core.b3_options_strategy_radar import b3_options_strategy_radar_singleton
-        res = b3_options_strategy_radar_singleton.run_screener(
+        return b3_options_strategy_radar_singleton.run_screener(
             force=bool(force),
             mt5_lock=_mt5_lock,
         )
-        try:
-            from core.b3_options_journal import b3_options_journal_singleton
-            sync_info = b3_options_journal_singleton.sync_auto_recommendations(res)
-            if isinstance(res, dict):
-                res["journal_synced"] = sync_info
-        except Exception:
-            pass
-        return res
     except Exception as e:
         import traceback
         traceback.print_exc()
@@ -2872,21 +3188,61 @@ def get_options_strategy_radar_equity_curves():
 
 
 @app.get("/api/options-strategy-radar/journal")
-def get_options_strategy_radar_journal(refresh: int = 1):
-    """Retorna diário persistente zero-repintura (AUTO_RADAR, REAL, PAPER) com MTM real de liquidação."""
+def get_options_strategy_radar_journal(refresh: int = 0):
+    """Retorna diário persistente zero-repintura (somente leitura; sync e MTM rodam em POST/background)."""
     try:
         from core.b3_options_journal import b3_options_journal_singleton
-        if refresh:
-            from core.b3_options_strategy_radar import b3_options_strategy_radar_singleton
-            return b3_options_journal_singleton.refresh_open_positions(
-                b3_options_strategy_radar_singleton,
-                mt5_lock=_mt5_lock,
-            )
         return b3_options_journal_singleton.get_state()
     except Exception as e:
         import traceback
         traceback.print_exc()
         return {"ok": False, "open": [], "closed": [], "summary": {}, "error": str(e)}
+
+
+@app.post("/api/options-strategy-radar/journal/refresh")
+def post_options_strategy_radar_journal_refresh(request: Request):
+    """Atualiza MTM e dispara encerramentos por TP/SL/prazo (rota administrativa protegida)."""
+    denied = _check_radar_admin_access(request)
+    if denied is not None:
+        return denied
+    try:
+        from core.b3_options_journal import b3_options_journal_singleton
+        from core.b3_options_strategy_radar import b3_options_strategy_radar_singleton
+        return b3_options_journal_singleton.refresh_open_positions(
+            b3_options_strategy_radar_singleton,
+            mt5_lock=_mt5_lock,
+        )
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return JSONResponse(status_code=500, content={"ok": False, "error": str(e)})
+
+
+@app.post("/api/options-strategy-radar/journal/sync")
+def post_options_strategy_radar_journal_sync(request: Request, force: int = 0):
+    """Roda screener e sincroniza novas recomendações AUTO_RADAR se habilitado (rota protegida)."""
+    denied = _check_radar_admin_access(request)
+    if denied is not None:
+        return denied
+    try:
+        from core.b3_options_strategy_radar import b3_options_strategy_radar_singleton
+        from core.b3_options_journal import b3_options_journal_singleton
+        res = b3_options_strategy_radar_singleton.run_screener(
+            force=bool(force),
+            mt5_lock=_mt5_lock,
+        )
+        sync_info = b3_options_journal_singleton.sync_auto_recommendations(res)
+        state = b3_options_journal_singleton.get_state()
+        return {
+            "ok": True,
+            "screener_ok": bool(isinstance(res, dict) and res.get("ok")),
+            "journal_synced": sync_info,
+            **state,
+        }
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return JSONResponse(status_code=500, content={"ok": False, "error": str(e)})
 
 
 @app.post("/api/options-strategy-radar/journal/register")

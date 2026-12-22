@@ -90,6 +90,49 @@ inline bool MW_IsDailyStopBlocked(bool is_win)
    return false;
   }
 
+inline double MW_DateStrKey(const string dstr)
+  {
+   if(StringLen(dstr) < 10) return 0.0;
+   long y = StringToInteger(StringSubstr(dstr, 0, 4));
+   long m = StringToInteger(StringSubstr(dstr, 5, 2));
+   long d = StringToInteger(StringSubstr(dstr, 8, 2));
+   if(y <= 0 || m <= 0 || d <= 0) return 0.0;
+   return (double)(y * 10000 + m * 100 + d);
+  }
+
+inline int MW_LoadDailyIntGV(const string prefix, ulong magic, const string dstr)
+  {
+   if(MQLInfoInteger(MQL_TESTER)) return -1;
+   double dk = MW_DateStrKey(dstr);
+   if(dk <= 0.0) return -1;
+   string ms = IntegerToString((long)magic);
+   string k_dt  = prefix + "_DT_" + ms;
+   string k_val = prefix + "_" + ms;
+   if(!GlobalVariableCheck(k_dt) || !GlobalVariableCheck(k_val)) return -1;
+   if(MathAbs(GlobalVariableGet(k_dt) - dk) >= 0.5) return -1;
+   return (int)MathRound(GlobalVariableGet(k_val));
+  }
+
+inline void MW_SaveDailyIntGV(const string prefix, ulong magic, const string dstr, int val)
+  {
+   if(MQLInfoInteger(MQL_TESTER)) return;
+   double dk = MW_DateStrKey(dstr);
+   if(dk <= 0.0) return;
+   string ms = IntegerToString((long)magic);
+   GlobalVariableSet(prefix + "_DT_" + ms, dk);
+   GlobalVariableSet(prefix + "_" + ms, (double)val);
+  }
+
+inline void MW_ClearDailyIntGV(const string prefix, ulong magic)
+  {
+   if(MQLInfoInteger(MQL_TESTER)) return;
+   string ms = IntegerToString((long)magic);
+   string k_dt  = prefix + "_DT_" + ms;
+   string k_val = prefix + "_" + ms;
+   if(GlobalVariableCheck(k_dt))  GlobalVariableDel(k_dt);
+   if(GlobalVariableCheck(k_val)) GlobalVariableDel(k_val);
+  }
+
 inline long MW_ParseKey(string dstr, string tstr)
   {
    // dstr = YYYY-MM-DD, tstr = HH:MM
@@ -109,12 +152,17 @@ private:
    SMWFlowRec m_recs[];
    int        m_count;
    bool       m_loaded;
+   bool       m_is_win;
+   bool       m_exclude_auction;
 
 public:
-   CMWFlowHistory() : m_count(0), m_loaded(false) {}
+   CMWFlowHistory() : m_count(0), m_loaded(false), m_is_win(true), m_exclude_auction(true) {}
+
+   void SetExcludeAuction(bool v) { m_exclude_auction = v; }
 
    bool Load(bool is_win)
      {
+      m_is_win = is_win;
       if(!MQLInfoInteger(MQL_TESTER))
         {
          m_loaded = true;
@@ -176,22 +224,41 @@ public:
          return false;
         }
 
-      // Live / Demo: 100% MT5 Puro via CopyTicksRange
+      // Live / Demo: 100% MT5 Puro via CopyTicksRange (sem leilao por padrao, alinhado ao BT 11b)
+      int tmin = MW_TimeMin(bar_time);
+      if(m_exclude_auction && m_is_win && tmin >= 1105)
+        {
+         bv = 0.0; sv = 0.0;
+         return true;
+        }
+
       MqlTick ticks[];
       ulong from_ms = (ulong)bar_time * 1000;
       ulong to_ms   = from_ms + 300000 - 1;
       int n = CopyTicksRange(sym, ticks, COPY_TICKS_TRADE, from_ms, to_ms);
       if(n > 0)
         {
+         long skip_open_ms = -1;
+         if(m_exclude_auction && tmin == 540)
+           {
+            for(int i = 0; i < n; i++)
+              {
+               long ms = (long)ticks[i].time_msc;
+               if(skip_open_ms < 0 || ms < skip_open_ms)
+                  skip_open_ms = ms;
+              }
+           }
          for(int i = 0; i < n; i++)
            {
-            double v = (ticks[i].volume > 0) ? (double)ticks[i].volume : 1.0;
+            if(skip_open_ms >= 0 && (long)ticks[i].time_msc == skip_open_ms)
+               continue;
+            double v = (ticks[i].volume_real > 0.0) ? ticks[i].volume_real : ((ticks[i].volume > 0) ? (double)ticks[i].volume : 1.0);
             bool is_b = (ticks[i].flags & TICK_FLAG_BUY) != 0;
             bool is_s = (ticks[i].flags & TICK_FLAG_SELL) != 0;
             if(is_b && !is_s) bv += v;
             else if(is_s && !is_b) sv += v;
            }
-         if(bv + sv > 0.0) return true;
+         if(bv + sv > 0.0 || skip_open_ms >= 0) return true;
         }
       bv = fallback_vol * 0.5;
       sv = fallback_vol * 0.5;
@@ -210,6 +277,7 @@ private:
    string  m_cur_date;
    long    m_last_daily_mtime;
    string  m_last_warn_date;
+   ulong   m_last_open_attempt_ms;
 
    bool IsDateToken(const string s) const
      {
@@ -223,7 +291,7 @@ public:
    double       m_max_gamma;
    double       m_min_gamma;
 
-   CMWWallsHistory() : m_all_n(0), m_is_win(true), m_cur_date(""), m_last_daily_mtime(0), m_last_warn_date(""), m_n(0), m_gamma_flip(0.0), m_max_gamma(0.0), m_min_gamma(0.0) {}
+   CMWWallsHistory() : m_all_n(0), m_is_win(true), m_cur_date(""), m_last_daily_mtime(0), m_last_warn_date(""), m_last_open_attempt_ms(0), m_n(0), m_gamma_flip(0.0), m_max_gamma(0.0), m_min_gamma(0.0) {}
 
    bool Init(bool is_win)
      {
@@ -267,6 +335,11 @@ public:
       string daily_fn = m_is_win ? "magicwalls_gex_win_daily.csv" : "magicwalls_gex_wdo_daily.csv";
       long cur_mtime = MQLInfoInteger(MQL_TESTER) ? 0 : FileGetInteger(daily_fn, FILE_MODIFY_DATE, true);
       if(dstr == m_cur_date && (MQLInfoInteger(MQL_TESTER) || (cur_mtime == m_last_daily_mtime && m_n > 0))) return;
+      if(!MQLInfoInteger(MQL_TESTER) && dstr == m_cur_date && m_n == 0 && cur_mtime == m_last_daily_mtime &&
+         m_last_open_attempt_ms > 0 && (GetTickCount64() - m_last_open_attempt_ms) < 60000)
+         return;
+      if(!MQLInfoInteger(MQL_TESTER))
+         m_last_open_attempt_ms = GetTickCount64();
       m_cur_date = dstr;
       m_last_daily_mtime = cur_mtime;
       m_n = 0; m_gamma_flip = 0.0; m_max_gamma = 0.0; m_min_gamma = 0.0;
@@ -709,7 +782,7 @@ public:
         }
 
       // VWAP incremental intraday
-      double tv = MathMax(1.0, bv + sv);
+      double tv = MathMax(1.0, (bv + sv > 0.0) ? (bv + sv) : fb_vol);
       double tp = (b.high + b.low + b.close) / 3.0;
       m_vwap_num += tp * tv;
       m_vwap_den += tv;

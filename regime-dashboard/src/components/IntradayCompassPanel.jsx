@@ -333,7 +333,7 @@ function FluxoRealAsgChart({
         });
     };
     const [showDivLines, setShowDivLines] = useState(() => {
-        try { return window.localStorage.getItem("div_lines_5176") === "1"; } catch (e) { return false; }
+        try { return window.localStorage.getItem("div_lines_5176") !== "0"; } catch (e) { return true; } // ligada por padrão (Breno, 22/12)
     });
     const toggleDivLines = () => {
         setShowDivLines(v => {
@@ -357,7 +357,11 @@ function FluxoRealAsgChart({
         }
     });
     const [candleColorMode, setCandleColorMode] = useState("TRADICIONAL"); // "TRADICIONAL" (padrão) | "JANELA" (fluxo Smart Money)
-    const [flowSubMode, setFlowSubMode] = useState(() => (isDivSignalsHost() ? "SWING_DIVERGENCIA" : "JANELA_ASG"));
+    const [rawFlowSubMode, setFlowSubMode] = useState(() => (isDivSignalsHost() ? "SWING_DIVERGENCIA" : "JANELA_ASG"));
+    const hasBrokerFeed = Boolean(compassData?.[symKey]?.brokers_available);
+    const flowSubMode = (!hasBrokerFeed && (rawFlowSubMode === "CABO_GUERRA" || rawFlowSubMode === "OSC_DIVERGENCIA" || rawFlowSubMode === "CVD_4PLAYERS"))
+        ? "SWING_DIVERGENCIA"
+        : rawFlowSubMode;
     const [smWinVisualMode, setSmWinVisualMode] = useState("HIST_LINE"); // "HIST_LINE" (Histograma + Linha) | "LINE" (Só Linha) | "HIST" (Só Histograma)
     const [oscTf, setOscTf] = useState("5M");
     const [gexViewMode, setGexViewMode] = useState("OPCAO_1"); // Legado / reservado
@@ -5457,12 +5461,18 @@ function FluxoRealAsgChart({
    ══════════════════════════════════════════════════════════════════════════════ */
 function AsgCockpitHud({ symKey, payload, asgHud = {}, scorecard = {}, onToggleHistory, showHistory, onCollapseDrawer }) {
     const winDir = Number(asgHud.window_dir || 0);
+    const hasBrokerFeed = Boolean(payload?.brokers_available);
     const makersPct = Number(asgHud.makers_pct || 0);
     const winCol = winDir >= 0 ? "var(--mw-pos)" : "var(--mw-neg)";
     const isWallsHost = isWallsFlowLocalhost();
     const tot = payload?.session_totals || {};
     const series = payload?.caminho_a?.m5_dealer_vs_flow_series || [];
     const lastBar = series.length > 0 ? series[series.length - 1] : {};
+    const sessBuyVol = Number(tot.buy_vol || 0);
+    const sessSellVol = Number(tot.sell_vol || 0);
+    const sessTotalDelta = Number(tot.total_delta ?? tot.delta ?? (sessBuyVol - sessSellVol));
+    const sessAuctionVol = Number(tot.auction_volume || 0);
+    const sessTotalVol = Number(tot.total_volume ?? (sessBuyVol + sessSellVol + sessAuctionVol));
     const sessInstAggr = Number(tot.inst_aggr_delta ?? lastBar.cvd_inst_aggr ?? tot.inst_delta ?? 0);
     const sessInstPass = Number(tot.inst_pass_delta ?? lastBar.cvd_inst_pass ?? 0);
     const sessRetDelta = Number(tot.retail_delta ?? lastBar.cvd_retail ?? 0);
@@ -5499,13 +5509,15 @@ function AsgCockpitHud({ symKey, payload, asgHud = {}, scorecard = {}, onToggleH
                         <span style={{ width: 6, height: 6, borderRadius: 999, background: winCol, display: "inline-block" }} />
                         {winDir >= 0 ? "Janela comprada" : "Janela vendida"} · {asgHud.window_start_time || "09:00"}
                     </span>
-                    <span className="mw-mono" style={{
-                        fontSize: 11.5,
-                        fontWeight: 500,
-                        color: makersPct >= 0 ? "var(--mw-pos)" : "var(--mw-neg)",
-                    }}>
-                        Makers {makersPct >= 0 ? "+" : ""}{fmtNum(makersPct, 1)}%
-                    </span>
+                    {hasBrokerFeed && (
+                        <span className="mw-mono" style={{
+                            fontSize: 11.5,
+                            fontWeight: 500,
+                            color: makersPct >= 0 ? "var(--mw-pos)" : "var(--mw-neg)",
+                        }}>
+                            Makers {makersPct >= 0 ? "+" : ""}{fmtNum(makersPct, 1)}%
+                        </span>
+                    )}
                 </div>
                 {onCollapseDrawer && (
                     <button
@@ -5530,32 +5542,61 @@ function AsgCockpitHud({ symKey, payload, asgHud = {}, scorecard = {}, onToggleH
                     borderRadius: 8,
                     padding: "8px 10px",
                 }}>
-                    <div className="mw-mono" style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 6, fontSize: 11 }}>
-                        <div style={{ background: "var(--mw-card)", padding: "6px 8px", borderRadius: 6, border: "1px solid var(--mw-hairline)" }}>
-                            <div style={{ color: "var(--mw-text-3)", fontSize: 10 }}>Inst (Agr / Pas)</div>
-                            <div style={{ fontWeight: 500, color: sessInstAggr >= 0 ? "var(--mw-pos)" : "var(--mw-neg)", whiteSpace: "nowrap" }}>
-                                {fmtNum(sessInstAggr, 0, true)}L <span style={{ color: "var(--mw-text-3)" }}>/</span> <span style={{ color: sessInstPass >= 0 ? "var(--mw-pos)" : "var(--mw-neg)" }}>{fmtNum(sessInstPass, 0, true)}L</span>
+                    {hasBrokerFeed ? (
+                        <div className="mw-mono" style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 6, fontSize: 11 }}>
+                            <div style={{ background: "var(--mw-card)", padding: "6px 8px", borderRadius: 6, border: "1px solid var(--mw-hairline)" }}>
+                                <div style={{ color: "var(--mw-text-3)", fontSize: 10 }}>Inst (Agr / Pas)</div>
+                                <div style={{ fontWeight: 500, color: sessInstAggr >= 0 ? "var(--mw-pos)" : "var(--mw-neg)", whiteSpace: "nowrap" }}>
+                                    {fmtNum(sessInstAggr, 0, true)}L <span style={{ color: "var(--mw-text-3)" }}>/</span> <span style={{ color: sessInstPass >= 0 ? "var(--mw-pos)" : "var(--mw-neg)" }}>{fmtNum(sessInstPass, 0, true)}L</span>
+                                </div>
+                            </div>
+                            <div style={{ background: "var(--mw-card)", padding: "6px 8px", borderRadius: 6, border: "1px solid var(--mw-hairline)" }}>
+                                <div style={{ color: "var(--mw-text-3)", fontSize: 10 }}>Varejo puro</div>
+                                <div style={{ fontWeight: 500, color: "var(--mw-text-1)", whiteSpace: "nowrap" }}>
+                                    {fmtNum(sessRetDelta, 0, true)}L
+                                </div>
+                            </div>
+                            <div style={{ background: "var(--mw-card)", padding: "6px 8px", borderRadius: 6, border: "1px solid var(--mw-hairline)" }} title={`Giro bruto HFT: ${fmtNum(sessHftChurn, 1)}% do volume`}>
+                                <div style={{ color: "var(--mw-text-3)", fontSize: 10 }}>HFT (saldo)</div>
+                                <div style={{ fontWeight: 500, color: "var(--mw-text-2)", whiteSpace: "nowrap" }}>
+                                    {fmtNum(sessHftDelta, 0, true)}L <span style={{ color: "var(--mw-text-3)", fontSize: 10 }}>({fmtNum(sessHftChurn, 0)}%)</span>
+                                </div>
+                            </div>
+                            <div style={{ background: "var(--mw-card)", padding: "6px 8px", borderRadius: 6, border: "1px solid var(--mw-hairline)" }} title={`Participação RLP: ${fmtNum(sessRlpPct, 1)}% do volume`}>
+                                <div style={{ color: "var(--mw-text-3)", fontSize: 10 }}>RLP (saldo)</div>
+                                <div style={{ fontWeight: 500, color: "var(--mw-text-2)", whiteSpace: "nowrap" }}>
+                                    {fmtNum(sessRlpDelta, 0, true)}L <span style={{ color: "var(--mw-text-3)", fontSize: 10 }}>({fmtNum(sessRlpPct, 0)}%)</span>
+                                </div>
                             </div>
                         </div>
-                        <div style={{ background: "var(--mw-card)", padding: "6px 8px", borderRadius: 6, border: "1px solid var(--mw-hairline)" }}>
-                            <div style={{ color: "var(--mw-text-3)", fontSize: 10 }}>Varejo puro</div>
-                            <div style={{ fontWeight: 500, color: "var(--mw-text-1)", whiteSpace: "nowrap" }}>
-                                {fmtNum(sessRetDelta, 0, true)}L
+                    ) : (
+                        <div className="mw-mono" style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 6, fontSize: 11 }}>
+                            <div style={{ background: "var(--mw-card)", padding: "6px 8px", borderRadius: 6, border: "1px solid var(--mw-hairline)" }}>
+                                <div style={{ color: "var(--mw-text-3)", fontSize: 10 }}>Compra Agressora</div>
+                                <div style={{ fontWeight: 500, color: "var(--mw-pos)", whiteSpace: "nowrap" }}>
+                                    {fmtNum(sessBuyVol, 0)}L
+                                </div>
+                            </div>
+                            <div style={{ background: "var(--mw-card)", padding: "6px 8px", borderRadius: 6, border: "1px solid var(--mw-hairline)" }}>
+                                <div style={{ color: "var(--mw-text-3)", fontSize: 10 }}>Venda Agressora</div>
+                                <div style={{ fontWeight: 500, color: "var(--mw-neg)", whiteSpace: "nowrap" }}>
+                                    {fmtNum(sessSellVol, 0)}L
+                                </div>
+                            </div>
+                            <div style={{ background: "var(--mw-card)", padding: "6px 8px", borderRadius: 6, border: "1px solid var(--mw-hairline)" }}>
+                                <div style={{ color: "var(--mw-text-3)", fontSize: 10 }}>Delta Sessão (MT5)</div>
+                                <div style={{ fontWeight: 500, color: sessTotalDelta >= 0 ? "var(--mw-pos)" : "var(--mw-neg)", whiteSpace: "nowrap" }}>
+                                    {fmtNum(sessTotalDelta, 0, true)}L
+                                </div>
+                            </div>
+                            <div style={{ background: "var(--mw-card)", padding: "6px 8px", borderRadius: 6, border: "1px solid var(--mw-hairline)" }} title={`Leilão: ${fmtNum(sessAuctionVol, 0)}L | Vol. Total: ${fmtNum(sessTotalVol, 0)}L`}>
+                                <div style={{ color: "var(--mw-text-3)", fontSize: 10 }}>Leilão / Vol. Total</div>
+                                <div style={{ fontWeight: 500, color: "var(--mw-text-2)", whiteSpace: "nowrap" }}>
+                                    {fmtNum(sessAuctionVol, 0)}L <span style={{ color: "var(--mw-text-3)", fontSize: 10 }}>/ {fmtNum(sessTotalVol, 0)}L</span>
+                                </div>
                             </div>
                         </div>
-                        <div style={{ background: "var(--mw-card)", padding: "6px 8px", borderRadius: 6, border: "1px solid var(--mw-hairline)" }} title={`Giro bruto HFT: ${fmtNum(sessHftChurn, 1)}% do volume`}>
-                            <div style={{ color: "var(--mw-text-3)", fontSize: 10 }}>HFT (saldo)</div>
-                            <div style={{ fontWeight: 500, color: "var(--mw-text-2)", whiteSpace: "nowrap" }}>
-                                {fmtNum(sessHftDelta, 0, true)}L <span style={{ color: "var(--mw-text-3)", fontSize: 10 }}>({fmtNum(sessHftChurn, 0)}%)</span>
-                            </div>
-                        </div>
-                        <div style={{ background: "var(--mw-card)", padding: "6px 8px", borderRadius: 6, border: "1px solid var(--mw-hairline)" }} title={`Participação RLP: ${fmtNum(sessRlpPct, 1)}% do volume`}>
-                            <div style={{ color: "var(--mw-text-3)", fontSize: 10 }}>RLP (saldo)</div>
-                            <div style={{ fontWeight: 500, color: "var(--mw-text-2)", whiteSpace: "nowrap" }}>
-                                {fmtNum(sessRlpDelta, 0, true)}L <span style={{ color: "var(--mw-text-3)", fontSize: 10 }}>({fmtNum(sessRlpPct, 0)}%)</span>
-                            </div>
-                        </div>
-                    </div>
+                    )}
 
                     <div className="mw-mono" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, flexWrap: "wrap", fontSize: 10.5, borderTop: "1px solid var(--mw-hairline)", paddingTop: 6, color: "var(--mw-text-3)" }}>
                         {symKey === "WIN" ? (
@@ -7665,7 +7706,13 @@ function SingleAssetCockpitView({ symKey, payload, manualMode = false, sessionDa
     const lastBar = series.length > 0 ? series[series.length - 1] : {};
     const winDir = Number(asgHud.window_dir || 0);
     const winCol = winDir >= 0 ? "var(--mw-pos)" : "var(--mw-neg)";
+    const hasBrokerFeed = Boolean(payload?.brokers_available);
     const makersPct = Number(asgHud.makers_pct || 0);
+    const sessBuyVol = Number(tot.buy_vol || 0);
+    const sessSellVol = Number(tot.sell_vol || 0);
+    const sessTotalDelta = Number(tot.total_delta ?? tot.delta ?? (sessBuyVol - sessSellVol));
+    const sessAuctionVol = Number(tot.auction_volume || 0);
+    const sessWave8020 = Number(lastBar.smart_swing_wave || 0);
     const sessInstAggr = Number(tot.inst_aggr_delta ?? lastBar.cvd_inst_aggr ?? tot.inst_delta ?? 0);
     const sessInstPass = Number(tot.inst_pass_delta ?? lastBar.cvd_inst_pass ?? 0);
     const sessRetDelta = Number(tot.retail_delta ?? lastBar.cvd_retail ?? 0);
@@ -7825,7 +7872,7 @@ function SingleAssetCockpitView({ symKey, payload, manualMode = false, sessionDa
                         <div className="mw-mono" style={{ fontSize: 11, lineHeight: "16px", color: "var(--mw-text-3)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                             Pré-mercado · Níveis GEX e Zonas de hoje ancorados no fechamento D-1
                         </div>
-                    ) : (
+                    ) : hasBrokerFeed ? (
                         <div
                             className="mw-mono"
                             style={{
@@ -7854,6 +7901,39 @@ function SingleAssetCockpitView({ symKey, payload, manualMode = false, sessionDa
                             </span>
                             <span>
                                 RLP <strong style={{ fontWeight: 500, color: "var(--mw-text-2)" }}>{fmtNum(sessRlpDelta, 0, true)}L ({fmtNum(sessRlpPct, 0)}%)</strong>
+                            </span>
+                        </div>
+                    ) : (
+                        <div
+                            className="mw-mono"
+                            style={{
+                                display: "flex",
+                                alignItems: "center",
+                                gap: 10,
+                                fontSize: 11,
+                                lineHeight: "16px",
+                                color: "var(--mw-text-3)",
+                                whiteSpace: "nowrap",
+                                overflow: "hidden",
+                                textOverflow: "ellipsis",
+                            }}
+                        >
+                            <span>
+                                Compra <strong style={{ fontWeight: 500, color: "var(--mw-pos)" }}>{fmtNum(sessBuyVol, 0)}L</strong>
+                            </span>
+                            <span>
+                                Venda <strong style={{ fontWeight: 500, color: "var(--mw-neg)" }}>{fmtNum(sessSellVol, 0)}L</strong>
+                            </span>
+                            <span>
+                                Delta <strong style={{ fontWeight: 500, color: sessTotalDelta >= 0 ? "var(--mw-pos)" : "var(--mw-neg)" }}>{fmtNum(sessTotalDelta, 0, true)}L</strong>
+                            </span>
+                            {sessAuctionVol > 0 && (
+                                <span>
+                                    Leilão <strong style={{ fontWeight: 500, color: "var(--mw-text-2)" }}>{fmtNum(sessAuctionVol, 0)}L</strong>
+                                </span>
+                            )}
+                            <span>
+                                Onda 80/20 <strong style={{ fontWeight: 500, color: sessWave8020 >= 0 ? "var(--mw-pos)" : "var(--mw-neg)" }}>{fmtNum(sessWave8020, 0, true)}</strong>
                             </span>
                         </div>
                     )
@@ -7970,7 +8050,7 @@ function SingleAssetCockpitView({ symKey, payload, manualMode = false, sessionDa
                             <div style={{ color: "var(--mw-text-3)", fontSize: 11.5 }}>
                                 Pré-mercado · Níveis GEX e Zonas de hoje ancorados no fechamento D-1
                             </div>
-                        ) : (
+                        ) : hasBrokerFeed ? (
                             <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12, color: "var(--mw-text-3)" }}>
                                 <span>
                                     Makers GEX <strong style={{ fontWeight: 500, color: makersPct >= 0 ? "var(--mw-pos)" : "var(--mw-neg)" }}>{makersPct >= 0 ? "+" : ""}{fmtNum(makersPct, 1)}%</strong>
@@ -7986,6 +8066,26 @@ function SingleAssetCockpitView({ symKey, payload, manualMode = false, sessionDa
                                 </span>
                                 <span>
                                     RLP <strong style={{ fontWeight: 500, color: "var(--mw-text-2)" }}>{fmtNum(sessRlpDelta, 0, true)}L ({fmtNum(sessRlpPct, 0)}%)</strong>
+                                </span>
+                            </div>
+                        ) : (
+                            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12, color: "var(--mw-text-3)" }}>
+                                <span>
+                                    Compra <strong style={{ fontWeight: 500, color: "var(--mw-pos)" }}>{fmtNum(sessBuyVol, 0)}L</strong>
+                                </span>
+                                <span>
+                                    Venda <strong style={{ fontWeight: 500, color: "var(--mw-neg)" }}>{fmtNum(sessSellVol, 0)}L</strong>
+                                </span>
+                                <span>
+                                    Delta <strong style={{ fontWeight: 500, color: sessTotalDelta >= 0 ? "var(--mw-pos)" : "var(--mw-neg)" }}>{fmtNum(sessTotalDelta, 0, true)}L</strong>
+                                </span>
+                                {sessAuctionVol > 0 && (
+                                    <span>
+                                        Leilão <strong style={{ fontWeight: 500, color: "var(--mw-text-2)" }}>{fmtNum(sessAuctionVol, 0)}L</strong>
+                                    </span>
+                                )}
+                                <span>
+                                    Onda 80/20 <strong style={{ fontWeight: 500, color: sessWave8020 >= 0 ? "var(--mw-pos)" : "var(--mw-neg)" }}>{fmtNum(sessWave8020, 0, true)}</strong>
                                 </span>
                             </div>
                         )
@@ -8330,6 +8430,7 @@ function RaioXAssetCard({ symKey, payload }) {
     const topBuyers = (payload.top_buyers || []).slice(0, 5);
     const topSellers = (payload.top_sellers || []).slice(0, 5);
     const isWf = isWallsFlowLocalhost();
+    const hasBrokerFeed = Boolean(payload?.brokers_available);
 
     return (
         <div className="mw-card" style={{
@@ -8370,9 +8471,19 @@ function RaioXAssetCard({ symKey, payload }) {
                     <thead>
                         <tr style={{ color: "var(--mw-text-3)", borderBottom: "1px solid var(--mw-hairline)", textAlign: "right" }}>
                             <th style={{ textAlign: "left", padding: "5px 4px", fontWeight: 500 }}>Janela</th>
-                            <th style={{ padding: "5px 4px", fontWeight: 500 }}>Delta total</th>
-                            <th style={{ padding: "5px 4px", fontWeight: 500 }}>Lote grande ({symKey === "WIN" ? "≥50L" : "≥20L"})</th>
-                            <th style={{ padding: "5px 4px", fontWeight: 500 }}>Varejo</th>
+                            {hasBrokerFeed ? (
+                                <>
+                                    <th style={{ padding: "5px 4px", fontWeight: 500 }}>Delta total</th>
+                                    <th style={{ padding: "5px 4px", fontWeight: 500 }}>Lote grande ({symKey === "WIN" ? "≥50L" : "≥20L"})</th>
+                                    <th style={{ padding: "5px 4px", fontWeight: 500 }}>Varejo</th>
+                                </>
+                            ) : (
+                                <>
+                                    <th style={{ padding: "5px 4px", fontWeight: 500 }}>Compra</th>
+                                    <th style={{ padding: "5px 4px", fontWeight: 500 }}>Venda</th>
+                                    <th style={{ padding: "5px 4px", fontWeight: 500 }}>Delta total</th>
+                                </>
+                            )}
                             <th style={{ padding: "5px 4px", fontWeight: 500 }}>Desequilíbrio</th>
                             <th style={{ textAlign: "right", padding: "5px 4px", fontWeight: 500 }}>Absorção</th>
                         </tr>
@@ -8384,9 +8495,19 @@ function RaioXAssetCard({ symKey, payload }) {
                             return (
                                 <tr key={wk} style={{ borderBottom: "1px solid rgba(255,255,255,0.04)", textAlign: "right" }}>
                                     <td style={{ textAlign: "left", padding: "5px 4px", fontWeight: 500, color: "var(--mw-text-2)" }}>{wk}</td>
-                                    <td style={{ padding: "5px 4px", color: Number(w.delta || 0) >= 0 ? "#4cc38a" : "#e5484d", fontWeight: 600, whiteSpace: "nowrap" }}>{fmtNum(w.delta, 0, true)}</td>
-                                    <td style={{ padding: "5px 4px", color: Number(w.inst_delta || 0) >= 0 ? "#4cc38a" : "#e5484d", fontWeight: 600, whiteSpace: "nowrap" }}>{fmtNum(w.inst_delta, 0, true)}</td>
-                                    <td style={{ padding: "5px 4px", color: Number(w.ret_delta || 0) >= 0 ? "#38bdf8" : "#d4a259", whiteSpace: "nowrap" }}>{fmtNum(w.ret_delta, 0, true)}</td>
+                                    {hasBrokerFeed ? (
+                                        <>
+                                            <td style={{ padding: "5px 4px", color: Number(w.delta || 0) >= 0 ? "#4cc38a" : "#e5484d", fontWeight: 600, whiteSpace: "nowrap" }}>{fmtNum(w.delta, 0, true)}</td>
+                                            <td style={{ padding: "5px 4px", color: Number(w.inst_delta || 0) >= 0 ? "#4cc38a" : "#e5484d", fontWeight: 600, whiteSpace: "nowrap" }}>{fmtNum(w.inst_delta, 0, true)}</td>
+                                            <td style={{ padding: "5px 4px", color: Number(w.ret_delta || 0) >= 0 ? "#38bdf8" : "#d4a259", whiteSpace: "nowrap" }}>{fmtNum(w.ret_delta, 0, true)}</td>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <td style={{ padding: "5px 4px", color: "#4cc38a", whiteSpace: "nowrap" }}>{fmtNum(w.buy_vol, 0)}</td>
+                                            <td style={{ padding: "5px 4px", color: "#e5484d", whiteSpace: "nowrap" }}>{fmtNum(w.sell_vol, 0)}</td>
+                                            <td style={{ padding: "5px 4px", color: Number(w.delta || 0) >= 0 ? "#4cc38a" : "#e5484d", fontWeight: 600, whiteSpace: "nowrap" }}>{fmtNum(w.delta, 0, true)}</td>
+                                        </>
+                                    )}
                                     <td style={{ padding: "5px 4px", color: "var(--mw-text-2)", whiteSpace: "nowrap" }}>{fmtNum(w.imbalance_pct, 1, true)}%</td>
                                     <td style={{ padding: "5px 4px", fontSize: 10.5, color: hasAbs ? "#d4a259" : "var(--mw-text-3)", whiteSpace: "nowrap" }}>
                                         {fmtAbsorptionState(w.absorption_state)}
@@ -8396,53 +8517,66 @@ function RaioXAssetCard({ symKey, payload }) {
                         })}
                         <tr style={{ textAlign: "right", background: "var(--mw-chrome)", fontWeight: 600 }}>
                             <td style={{ textAlign: "left", padding: "6px 4px", color: "#d4a259" }}>Sessão</td>
-                            <td style={{ padding: "6px 4px", color: Number(tot.total_delta || 0) >= 0 ? "#4cc38a" : "#e5484d", whiteSpace: "nowrap" }}>{fmtNum(tot.total_delta, 0, true)}</td>
-                            <td style={{ padding: "6px 4px", color: Number(tot.inst_delta || 0) >= 0 ? "#4cc38a" : "#e5484d", whiteSpace: "nowrap" }}>{fmtNum(tot.inst_delta, 0, true)}</td>
-                            <td style={{ padding: "6px 4px", color: Number(tot.retail_delta || 0) >= 0 ? "#38bdf8" : "#d4a259", whiteSpace: "nowrap" }}>{fmtNum(tot.retail_delta, 0, true)}</td>
-                            <td style={{ padding: "6px 4px", color: "var(--mw-text-2)", fontWeight: 500, whiteSpace: "nowrap" }}>RLP {fmtNum(tot.rlp_vol, 0)}L</td>
+                            {hasBrokerFeed ? (
+                                <>
+                                    <td style={{ padding: "6px 4px", color: Number(tot.total_delta || 0) >= 0 ? "#4cc38a" : "#e5484d", whiteSpace: "nowrap" }}>{fmtNum(tot.total_delta, 0, true)}</td>
+                                    <td style={{ padding: "6px 4px", color: Number(tot.inst_delta || 0) >= 0 ? "#4cc38a" : "#e5484d", whiteSpace: "nowrap" }}>{fmtNum(tot.inst_delta, 0, true)}</td>
+                                    <td style={{ padding: "6px 4px", color: Number(tot.retail_delta || 0) >= 0 ? "#38bdf8" : "#d4a259", whiteSpace: "nowrap" }}>{fmtNum(tot.retail_delta, 0, true)}</td>
+                                    <td style={{ padding: "6px 4px", color: "var(--mw-text-2)", fontWeight: 500, whiteSpace: "nowrap" }}>RLP {fmtNum(tot.rlp_vol, 0)}L</td>
+                                </>
+                            ) : (
+                                <>
+                                    <td style={{ padding: "6px 4px", color: "#4cc38a", whiteSpace: "nowrap" }}>{fmtNum(tot.buy_vol, 0)}</td>
+                                    <td style={{ padding: "6px 4px", color: "#e5484d", whiteSpace: "nowrap" }}>{fmtNum(tot.sell_vol, 0)}</td>
+                                    <td style={{ padding: "6px 4px", color: Number(tot.total_delta || 0) >= 0 ? "#4cc38a" : "#e5484d", whiteSpace: "nowrap" }}>{fmtNum(tot.total_delta, 0, true)}</td>
+                                    <td style={{ padding: "6px 4px", color: "var(--mw-text-2)", fontWeight: 500, whiteSpace: "nowrap" }}>Leilão {fmtNum(tot.auction_volume, 0)}L</td>
+                                </>
+                            )}
                             <td style={{ padding: "6px 4px", fontSize: 10.5, color: "var(--mw-text-3)", fontWeight: 500, whiteSpace: "nowrap" }}>{fmtNum(tot.total_deals, 0)} negócios</td>
                         </tr>
                     </tbody>
                 </table>
             </div>
 
-            {/* Top Compradores vs Top Vendedores no Profit */}
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-                <div style={{ background: "var(--mw-chrome)", padding: "8px 10px", borderRadius: 8, border: "1px solid var(--mw-hairline)" }}>
-                    <div style={{ fontSize: 11, color: "#4cc38a", fontWeight: 600, marginBottom: 6 }}>Top compradores líquidos</div>
-                    {topBuyers.length === 0 ? (
-                        <div style={{ fontSize: 11, color: "var(--mw-text-3)", padding: "6px 0" }}>
-                            Sem ranking de corretoras no replay histórico.
-                        </div>
-                    ) : topBuyers.map(b => (
-                        <div key={b.broker} className="mw-mono" style={{ display: "flex", justifyContent: "space-between", fontSize: 10.5, padding: "3px 0", borderBottom: "1px solid rgba(255,255,255,0.04)", gap: 6 }}>
-                            <span style={{ color: b.is_institutional ? "var(--mw-text-1)" : "var(--mw-text-2)", fontWeight: b.is_institutional ? 600 : 400 }}>
-                                {b.broker}{b.is_institutional ? " · Inst" : ""}
-                            </span>
-                            <span style={{ color: "#4cc38a", whiteSpace: "nowrap" }}>
-                                +{fmtNum(b.net, 0)} <span style={{ color: "var(--mw-text-3)", fontSize: 9.5 }}>(Agr {fmtNum((b.aggr_buy || 0) - (b.aggr_sell || 0), 0, true)} · Pas {fmtNum((b.passive_buy || 0) - (b.passive_sell || 0), 0, true)})</span>
-                            </span>
-                        </div>
-                    ))}
+            {/* Top Compradores vs Top Vendedores no Profit (somente quando há feed de corretoras) */}
+            {hasBrokerFeed && (
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                    <div style={{ background: "var(--mw-chrome)", padding: "8px 10px", borderRadius: 8, border: "1px solid var(--mw-hairline)" }}>
+                        <div style={{ fontSize: 11, color: "#4cc38a", fontWeight: 600, marginBottom: 6 }}>Top compradores líquidos</div>
+                        {topBuyers.length === 0 ? (
+                            <div style={{ fontSize: 11, color: "var(--mw-text-3)", padding: "6px 0" }}>
+                                Sem ranking de corretoras no replay histórico.
+                            </div>
+                        ) : topBuyers.map(b => (
+                            <div key={b.broker} className="mw-mono" style={{ display: "flex", justifyContent: "space-between", fontSize: 10.5, padding: "3px 0", borderBottom: "1px solid rgba(255,255,255,0.04)", gap: 6 }}>
+                                <span style={{ color: b.is_institutional ? "var(--mw-text-1)" : "var(--mw-text-2)", fontWeight: b.is_institutional ? 600 : 400 }}>
+                                    {b.broker}{b.is_institutional ? " · Inst" : ""}
+                                </span>
+                                <span style={{ color: "#4cc38a", whiteSpace: "nowrap" }}>
+                                    +{fmtNum(b.net, 0)} <span style={{ color: "var(--mw-text-3)", fontSize: 9.5 }}>(Agr {fmtNum((b.aggr_buy || 0) - (b.aggr_sell || 0), 0, true)} · Pas {fmtNum((b.passive_buy || 0) - (b.passive_sell || 0), 0, true)})</span>
+                                </span>
+                            </div>
+                        ))}
+                    </div>
+                    <div style={{ background: "var(--mw-chrome)", padding: "8px 10px", borderRadius: 8, border: "1px solid var(--mw-hairline)" }}>
+                        <div style={{ fontSize: 11, color: "#e5484d", fontWeight: 600, marginBottom: 6 }}>Top vendedores líquidos</div>
+                        {topSellers.length === 0 ? (
+                            <div style={{ fontSize: 11, color: "var(--mw-text-3)", padding: "6px 0" }}>
+                                Sem ranking de corretoras no replay histórico.
+                            </div>
+                        ) : topSellers.map(b => (
+                            <div key={b.broker} className="mw-mono" style={{ display: "flex", justifyContent: "space-between", fontSize: 10.5, padding: "3px 0", borderBottom: "1px solid rgba(255,255,255,0.04)", gap: 6 }}>
+                                <span style={{ color: b.is_institutional ? "var(--mw-text-1)" : "var(--mw-text-2)", fontWeight: b.is_institutional ? 600 : 400 }}>
+                                    {b.broker}{b.is_institutional ? " · Inst" : ""}
+                                </span>
+                                <span style={{ color: "#e5484d", whiteSpace: "nowrap" }}>
+                                    {fmtNum(b.net, 0)} <span style={{ color: "var(--mw-text-3)", fontSize: 9.5 }}>(Agr {fmtNum((b.aggr_buy || 0) - (b.aggr_sell || 0), 0, true)} · Pas {fmtNum((b.passive_buy || 0) - (b.passive_sell || 0), 0, true)})</span>
+                                </span>
+                            </div>
+                        ))}
+                    </div>
                 </div>
-                <div style={{ background: "var(--mw-chrome)", padding: "8px 10px", borderRadius: 8, border: "1px solid var(--mw-hairline)" }}>
-                    <div style={{ fontSize: 11, color: "#e5484d", fontWeight: 600, marginBottom: 6 }}>Top vendedores líquidos</div>
-                    {topSellers.length === 0 ? (
-                        <div style={{ fontSize: 11, color: "var(--mw-text-3)", padding: "6px 0" }}>
-                            Sem ranking de corretoras no replay histórico.
-                        </div>
-                    ) : topSellers.map(b => (
-                        <div key={b.broker} className="mw-mono" style={{ display: "flex", justifyContent: "space-between", fontSize: 10.5, padding: "3px 0", borderBottom: "1px solid rgba(255,255,255,0.04)", gap: 6 }}>
-                            <span style={{ color: b.is_institutional ? "var(--mw-text-1)" : "var(--mw-text-2)", fontWeight: b.is_institutional ? 600 : 400 }}>
-                                {b.broker}{b.is_institutional ? " · Inst" : ""}
-                            </span>
-                            <span style={{ color: "#e5484d", whiteSpace: "nowrap" }}>
-                                {fmtNum(b.net, 0)} <span style={{ color: "var(--mw-text-3)", fontSize: 9.5 }}>(Agr {fmtNum((b.aggr_buy || 0) - (b.aggr_sell || 0), 0, true)} · Pas {fmtNum((b.passive_buy || 0) - (b.passive_sell || 0), 0, true)})</span>
-                            </span>
-                        </div>
-                    ))}
-                </div>
-            </div>
+            )}
 
             {/* Escada Completa de MagicWalls Próximas */}
             <div style={{ overflowX: "auto" }}>
@@ -8452,7 +8586,7 @@ function RaioXAssetCard({ symKey, payload }) {
                             <th style={{ textAlign: "left", padding: "4px", fontWeight: 500 }}>Parede</th>
                             <th style={{ padding: "4px", fontWeight: 500 }}>Preço</th>
                             <th style={{ padding: "4px", fontWeight: 500 }}>Dist.</th>
-                            {isWf ? (
+                            {hasBrokerFeed && isWf ? (
                                 <>
                                     <th style={{ padding: "4px", fontWeight: 500 }}>Inst (Agr / Pas)</th>
                                     <th style={{ padding: "4px", fontWeight: 500 }}>Var</th>
@@ -8462,7 +8596,7 @@ function RaioXAssetCard({ symKey, payload }) {
                             ) : (
                                 <>
                                     <th style={{ padding: "4px", fontWeight: 500 }}>GEX</th>
-                                    <th style={{ padding: "4px", fontWeight: 500 }}>Delta Inst</th>
+                                    <th style={{ padding: "4px", fontWeight: 500 }}>Vol / Delta</th>
                                     <th style={{ padding: "4px", fontWeight: 500 }}>Status</th>
                                 </>
                             )}
@@ -8470,15 +8604,19 @@ function RaioXAssetCard({ symKey, payload }) {
                     </thead>
                     <tbody>
                         {resWalls.map((w, i) => {
-                            const topB = Array.isArray(w.top_wall_brokers) && w.top_wall_brokers.length > 0
+                            const topB = (hasBrokerFeed && Array.isArray(w.top_wall_brokers) && w.top_wall_brokers.length > 0)
                                 ? w.top_wall_brokers.slice(0, 2).map(b => `${b.broker}(${b.net >= 0 ? "+" : ""}${Math.round(b.net)})`).join(" ")
                                 : "";
+                            const wBuy = Number(w.session_buy_vol ?? w.buy_vol ?? 0);
+                            const wSell = Number(w.session_sell_vol ?? w.sell_vol ?? 0);
+                            const wDelta = Number(w.session_delta ?? (wBuy - wSell));
+                            const wVol = wBuy + wSell;
                             return (
                                 <tr key={`r-${i}`} style={{ borderBottom: "1px solid rgba(255,255,255,0.04)", textAlign: "right" }}>
                                     <td style={{ textAlign: "left", padding: "4px", color: "#e5484d", fontWeight: 600, whiteSpace: "nowrap" }}>Res · {w.type}</td>
                                     <td style={{ padding: "4px", color: "var(--mw-text-1)", fontWeight: 600, whiteSpace: "nowrap" }}>{fmtNum(w.price, dec)}</td>
                                     <td style={{ padding: "4px", color: "var(--mw-text-2)", whiteSpace: "nowrap" }}>{fmtNum(w.dist_pts, dec, true)}p</td>
-                                    {isWf ? (
+                                    {hasBrokerFeed && isWf ? (
                                         <>
                                             <td style={{ padding: "4px", color: (w.inst_aggr_delta ?? w.inst_delta ?? 0) >= 0 ? "#4cc38a" : "#e5484d", fontWeight: 500, whiteSpace: "nowrap" }}>
                                                 {fmtNum(w.inst_aggr_delta ?? w.inst_delta ?? 0, 0, true)} / <span style={{ color: (w.inst_pass_delta ?? 0) >= 0 ? "#38bdf8" : "#e5484d" }}>{fmtNum(w.inst_pass_delta ?? 0, 0, true)}</span>
@@ -8494,7 +8632,7 @@ function RaioXAssetCard({ symKey, payload }) {
                                     ) : (
                                         <>
                                             <td style={{ padding: "4px", color: "#38bdf8" }}>{w.gex_formatted || "—"}</td>
-                                            <td style={{ padding: "4px", color: (w.inst_delta || 0) >= 0 ? "#4cc38a" : "#e5484d" }}>{fmtNum(w.inst_delta, 0, true)}</td>
+                                            <td style={{ padding: "4px", color: wDelta >= 0 ? "#4cc38a" : "#e5484d", whiteSpace: "nowrap" }}>{fmtNum(wVol, 0)}L / {fmtNum(wDelta, 0, true)}</td>
                                             <td style={{ padding: "4px", color: "var(--mw-text-2)" }}>{w.status}</td>
                                         </>
                                     )}
@@ -8502,20 +8640,24 @@ function RaioXAssetCard({ symKey, payload }) {
                             );
                         })}
                         <tr style={{ background: "var(--mw-accent-soft)", textAlign: "center", fontWeight: 600 }}>
-                            <td colSpan={isWf ? 7 : 6} style={{ padding: "5px 6px", color: "var(--mw-accent-ink)" }}>
+                            <td colSpan={hasBrokerFeed && isWf ? 7 : 6} style={{ padding: "5px 6px", color: "var(--mw-accent-ink)" }}>
                                 Preço spot: {fmtNum(payload.last_price, dec)} · VWAP {fmtNum(payload.vwap, dec)}
                             </td>
                         </tr>
                         {supWalls.map((w, i) => {
-                            const topB = Array.isArray(w.top_wall_brokers) && w.top_wall_brokers.length > 0
+                            const topB = (hasBrokerFeed && Array.isArray(w.top_wall_brokers) && w.top_wall_brokers.length > 0)
                                 ? w.top_wall_brokers.slice(0, 2).map(b => `${b.broker}(${b.net >= 0 ? "+" : ""}${Math.round(b.net)})`).join(" ")
                                 : "";
+                            const wBuy = Number(w.session_buy_vol ?? w.buy_vol ?? 0);
+                            const wSell = Number(w.session_sell_vol ?? w.sell_vol ?? 0);
+                            const wDelta = Number(w.session_delta ?? (wBuy - wSell));
+                            const wVol = wBuy + wSell;
                             return (
                                 <tr key={`s-${i}`} style={{ borderBottom: "1px solid rgba(255,255,255,0.04)", textAlign: "right" }}>
                                     <td style={{ textAlign: "left", padding: "4px", color: "#4cc38a", fontWeight: 600, whiteSpace: "nowrap" }}>Sup · {w.type}</td>
                                     <td style={{ padding: "4px", color: "var(--mw-text-1)", fontWeight: 600, whiteSpace: "nowrap" }}>{fmtNum(w.price, dec)}</td>
                                     <td style={{ padding: "4px", color: "var(--mw-text-2)", whiteSpace: "nowrap" }}>{fmtNum(w.dist_pts, dec, true)}p</td>
-                                    {isWf ? (
+                                    {hasBrokerFeed && isWf ? (
                                         <>
                                             <td style={{ padding: "4px", color: (w.inst_aggr_delta ?? w.inst_delta ?? 0) >= 0 ? "#4cc38a" : "#e5484d", fontWeight: 500, whiteSpace: "nowrap" }}>
                                                 {fmtNum(w.inst_aggr_delta ?? w.inst_delta ?? 0, 0, true)} / <span style={{ color: (w.inst_pass_delta ?? 0) >= 0 ? "#38bdf8" : "#e5484d" }}>{fmtNum(w.inst_pass_delta ?? 0, 0, true)}</span>
@@ -8531,7 +8673,7 @@ function RaioXAssetCard({ symKey, payload }) {
                                     ) : (
                                         <>
                                             <td style={{ padding: "4px", color: "#38bdf8" }}>{w.gex_formatted || "—"}</td>
-                                            <td style={{ padding: "4px", color: (w.inst_delta || 0) >= 0 ? "#4cc38a" : "#e5484d" }}>{fmtNum(w.inst_delta, 0, true)}</td>
+                                            <td style={{ padding: "4px", color: wDelta >= 0 ? "#4cc38a" : "#e5484d", whiteSpace: "nowrap" }}>{fmtNum(wVol, 0)}L / {fmtNum(wDelta, 0, true)}</td>
                                             <td style={{ padding: "4px", color: "var(--mw-text-2)" }}>{w.status}</td>
                                         </>
                                     )}
@@ -8542,18 +8684,18 @@ function RaioXAssetCard({ symKey, payload }) {
                 </table>
             </div>
 
-            {/* Gráfico CVD 4-Players */}
+            {/* Gráfico de Fluxo Acumulado / Onda 80/20 */}
             <MiniSvgChart
                 series={ca.m5_dealer_vs_flow_series || []}
-                keys={isWf
-                    ? ["cvd_inst_aggr", "cvd_inst_pass", "cvd_retail", "cvd_hft", "cvd_rlp_delta"]
-                    : ["cvd_inst", "cum_dealer_hedge", "cvd_retail"]}
-                colors={isWf
-                    ? ["#4cc38a", "#38bdf8", "#e09153", "#a78bfa", "#d4a259"]
-                    : ["#4cc38a", "#d4a259", "#38bdf8"]}
-                labels={isWf
-                    ? ["Inst Agressor (L)", "Inst Passivo (L)", "Varejo (L)", "HFT (L)", "RLP (L)"]
-                    : ["CVD Institucional", "Hedge Dealers (GEX)", "CVD Varejo"]}
+                keys={hasBrokerFeed
+                    ? (isWf ? ["cvd_inst_aggr", "cvd_inst_pass", "cvd_retail", "cvd_hft", "cvd_rlp_delta"] : ["cvd_inst", "cum_dealer_hedge", "cvd_retail"])
+                    : ["cvd_total", "effective_force_bar", "smart_swing_wave"]}
+                colors={hasBrokerFeed
+                    ? (isWf ? ["#4cc38a", "#38bdf8", "#e09153", "#a78bfa", "#d4a259"] : ["#4cc38a", "#d4a259", "#38bdf8"])
+                    : ["#4cc38a", "#38bdf8", "#d4a259"]}
+                labels={hasBrokerFeed
+                    ? (isWf ? ["Inst Agressor (L)", "Inst Passivo (L)", "Varejo (L)", "HFT (L)", "RLP (L)"] : ["CVD Institucional", "Hedge Dealers (GEX)", "CVD Varejo"])
+                    : ["CVD Total (MT5)", "Força 80/20", "Onda 80/20"]}
                 height={110}
             />
         </div>

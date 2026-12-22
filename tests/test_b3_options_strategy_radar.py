@@ -20,7 +20,10 @@ from core.b3_options_strategy_radar import (
     b3_national_holidays,
     bs_greeks,
     business_days_between,
+    ema,
     implied_vol_bs,
+    is_b3_business_day,
+    is_iv_history_recording_window,
     subtract_business_days,
 )
 
@@ -474,7 +477,7 @@ class TestB3OptionsStrategyRadar(unittest.TestCase):
             petr_count = sum(1 for e in st["open"] if e["symbol"] == "PETR4")
             self.assertEqual(petr_count, 2)
 
-    def test_auto_radar_paused_by_default(self):
+    def test_auto_radar_enabled_by_default_and_can_be_paused_via_env(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             jpath = os.path.join(tmpdir, "journal.json")
             journal = B3OptionsJournal(journal_path=jpath)
@@ -501,12 +504,17 @@ class TestB3OptionsStrategyRadar(unittest.TestCase):
                     }
                 ]
             }
-            with patch.dict(os.environ, {}, clear=False):
-                os.environ.pop("AUTO_RADAR_ENABLED", None)
+            with patch.dict(os.environ, {"AUTO_RADAR_ENABLED": "false"}, clear=False):
                 res_paused = journal.sync_auto_recommendations(sample, now_brt=day1)
             self.assertEqual(res_paused["added"], 0)
             self.assertTrue(res_paused.get("paused"))
             self.assertEqual(len(journal.get_state(now_brt=day1)["open"]), 0)
+
+            with patch.dict(os.environ, {}, clear=False):
+                os.environ.pop("AUTO_RADAR_ENABLED", None)
+                res_on = journal.sync_auto_recommendations(sample, now_brt=day1)
+            self.assertEqual(res_on["added"], 1)
+            self.assertEqual(len(journal.get_state(now_brt=day1)["open"]), 1)
 
     def test_fetch_ticker_quotes_preserves_tick_on_dom_timeout(self):
         radar = B3OptionsStrategyRadar()
@@ -546,6 +554,466 @@ class TestB3OptionsStrategyRadar(unittest.TestCase):
         self.assertEqual(q["PETRM424"]["quote_status"], "LAST_ONLY")
         self.assertAlmostEqual(q["PETRM424"]["bid"], 1.27, places=2)
         self.assertAlmostEqual(q["PETRM424"]["ask"], 0.0, places=2)
+
+    @staticmethod
+    def _eval_setups_for_dte(
+        bdays: int,
+        spot: float = 40.0,
+        vrp: float = 5.0,
+        iv_rank60: float = 60.0,
+        trend: dict | None = None,
+    ) -> dict[str, dict]:
+        radar = B3OptionsStrategyRadar()
+        strikes = [36.0, 38.0, 40.0, 41.0, 42.0, 44.0]
+        # Preços sintéticos consistentes garantindo débito/largura e R/R >= 0.85 válidos para todos os setups
+        ce_px = {36.0: 4.50, 38.0: 2.80, 40.0: 1.50, 41.0: 0.90, 42.0: 0.50, 44.0: 0.15}
+        pe_px = {36.0: 0.25, 38.0: 0.65, 40.0: 1.45, 41.0: 1.90, 42.0: 2.50, 44.0: 4.10}
+        expiries_meta = [
+            {"date": "2027-01-08", "bdays": 5, "kind": "Semanal"},
+            {"date": "2027-01-15", "bdays": 15, "kind": "Mensal"},
+            {"date": "2027-01-22", "bdays": 21, "kind": "Semanal"},
+            {"date": "2027-02-19", "bdays": 35, "kind": "Mensal"},
+        ]
+
+        def _has_price(k: float, typ: str) -> bool:
+            return k in (ce_px if typ == "CE" else pe_px)
+
+        def _pick_strike(cands: list[float], target: float, typ: str | None = None, exclude=()) -> float:
+            pool = [k for k in cands if k not in exclude] or list(cands)
+            return min(pool, key=lambda k: abs(k - target))
+
+        def _make_leg(k: float, typ: str, action: str) -> dict:
+            px = (ce_px if typ == "CE" else pe_px)[k]
+            return {
+                "ticker": f"PETR{'A' if typ == 'CE' else 'M'}{int(k)}",
+                "strike": k,
+                "type": typ,
+                "action": action,
+                "price": px,
+                "bid": round(max(px - 0.02, 0.01), 2),
+                "ask": round(px + 0.02, 2),
+                "mid": px,
+                "spread_pct": 2.0,
+                "quote_status": "LIVE_BOOK",
+                "iv": 28.0,
+            }
+
+        tr = trend or {
+            "available": True,
+            "close": spot,
+            "ema20": spot - 1.0,
+            "ema50": spot - 2.0,
+            "slope5": 0.45,
+            "rsi14": 60.0,
+            "chg1d": 0.5,
+        }
+        with patch("core.b3_options_strategy_radar.is_b3_live_hours", return_value=False):
+            out = radar._evaluate_validated_setups_4y(
+                symbol="PETR4",
+                spot=spot,
+                expiry_iso="2027-01-15",
+                bdays=bdays,
+                atm=40.0,
+                atm_iv=28.0,
+                rv20=28.0 - vrp,
+                vrp=vrp,
+                iv_rank60=iv_rank60,
+                asset_tier="HIGH_PX",
+                trend=tr,
+                strikes=strikes,
+                expiries_meta=expiries_meta,
+                t_years=max(bdays, 1) / 252.0,
+                em_frac=0.07,
+                has_price_fn=_has_price,
+                pick_strike_fn=_pick_strike,
+                make_leg_fn=_make_leg,
+                z_prob_fn=lambda *args, **kwargs: 55.0,
+                data_source="MT5_EOD",
+            )
+        return {item["id"]: item for item in out}
+
+    def test_o3_exact_bt_dte_windows(self):
+        def _dte_ok(bdays: int, setup_id: str, **kw) -> tuple[bool, dict]:
+            setups = self._eval_setups_for_dte(bdays, **kw)
+            item = setups[setup_id]
+            dte_crit = next(c for c in item["criteria"] if c["label"].startswith("Prazo "))
+            return bool(dte_crit["ok"]), item
+
+        # 1) ITM 15du: exato 13-17 (12 e 18 rejeitados)
+        for bd, expected in ((12, False), (13, True), (15, True), (17, True), (18, False)):
+            ok, item = _dte_ok(bd, "BT_BULL_CALL_ITM_15DU", vrp=5.0, iv_rank60=60.0)
+            self.assertEqual(ok, expected, f"ITM bdays={bd}")
+            self.assertEqual(item["dte_window"], "13-17 du")
+            self.assertEqual(item["status"], "ACTIVE" if expected else "OTHER_DTE")
+
+        # 2) ATM 5du & Bear Put 5du: exato 4-6 (3 e 7 rejeitados)
+        for bd, expected in ((3, False), (4, True), (5, True), (6, True), (7, False)):
+            ok_atm, item_atm = _dte_ok(bd, "BT_BULL_CALL_ATM_5DU", vrp=-2.0, iv_rank60=20.0)
+            self.assertEqual(ok_atm, expected, f"ATM5 bdays={bd}")
+            self.assertEqual(item_atm["dte_window"], "4-6 du")
+            self.assertEqual(item_atm["status"], "ACTIVE" if expected else "OTHER_DTE")
+
+            ok_bp, item_bp = _dte_ok(bd, "BT_BEAR_PUT_ITM_5DU", vrp=0.0, iv_rank60=50.0)
+            self.assertEqual(ok_bp, expected, f"BearPut bdays={bd}")
+            self.assertEqual(item_bp["dte_window"], "4-6 du")
+            self.assertEqual(item_bp["status"], "ACTIVE" if expected else "OTHER_DTE")
+
+        # 3) Long Straddle: exato 19-24 OU 30-45 (18, 25-29, 46 rejeitados)
+        for bd, expected in (
+            (18, False), (19, True), (24, True), (25, False),
+            (28, False), (29, False), (30, True), (45, True), (46, False),
+        ):
+            ok_st, item_st = _dte_ok(bd, "BT_LONG_STRADDLE_35DU", vrp=4.0, iv_rank60=60.0)
+            self.assertEqual(ok_st, expected, f"Straddle bdays={bd}")
+            self.assertEqual(item_st["dte_window"], "19-24 / 30-45 du")
+            self.assertEqual(item_st["status"], "ACTIVE" if expected else "OTHER_DTE")
+        # Para 28 du fora da janela, deve sugerir vencimento dentro dos baldes testados (21 ou 35)
+        _, st_28 = _dte_ok(28, "BT_LONG_STRADDLE_35DU", vrp=4.0, iv_rank60=60.0)
+        self.assertIn(st_28["suggested_bdays"], (21, 35))
+
+        # 4) Bull Call OTM: exato 13-17, 19-24, 30-45 (12, 18, 25, 29, 46 rejeitados)
+        for bd, expected in (
+            (12, False), (13, True), (17, True), (18, False), (19, True),
+            (24, True), (25, False), (29, False), (30, True), (45, True), (46, False),
+        ):
+            ok_otm, item_otm = _dte_ok(bd, "BT_BULL_CALL_OTM_15_35DU", vrp=5.0, iv_rank60=60.0)
+            self.assertEqual(ok_otm, expected, f"OTM bdays={bd}")
+            self.assertEqual(item_otm["dte_window"], "13-17 / 19-24 / 30-45 du")
+            self.assertEqual(item_otm["status"], "ACTIVE" if expected else "OTHER_DTE")
+
+    def test_o4_straddle_requires_slope5(self):
+        # Bull aligned + slope5 > 0 -> ACTIVE
+        st_bull_ok = self._eval_setups_for_dte(
+            21, spot=40.0, vrp=4.0, iv_rank60=60.0,
+            trend={"available": True, "close": 40.0, "ema20": 39.0, "ema50": 38.0, "slope5": 0.35},
+        )["BT_LONG_STRADDLE_35DU"]
+        self.assertEqual(st_bull_ok["status"], "ACTIVE")
+
+        # Bull aligned mas slope5 <= 0 -> bloqueado (WATCH)
+        for bad_s5 in (0.0, -0.25, None):
+            st_bull_bad = self._eval_setups_for_dte(
+                21, spot=40.0, vrp=4.0, iv_rank60=60.0,
+                trend={"available": True, "close": 40.0, "ema20": 39.0, "ema50": 38.0, "slope5": bad_s5},
+            )["BT_LONG_STRADDLE_35DU"]
+            self.assertEqual(st_bull_bad["status"], "WATCH", f"expected WATCH for slope5={bad_s5}")
+
+        # Bear aligned + slope5 < 0 -> ACTIVE; slope5 >= 0 -> WATCH
+        st_bear_ok = self._eval_setups_for_dte(
+            35, spot=40.0, vrp=4.0, iv_rank60=60.0,
+            trend={"available": True, "close": 40.0, "ema20": 41.0, "ema50": 42.0, "slope5": -0.40},
+        )["BT_LONG_STRADDLE_35DU"]
+        self.assertEqual(st_bear_ok["status"], "ACTIVE")
+
+        st_bear_bad = self._eval_setups_for_dte(
+            35, spot=40.0, vrp=4.0, iv_rank60=60.0,
+            trend={"available": True, "close": 40.0, "ema20": 41.0, "ema50": 42.0, "slope5": 0.10},
+        )["BT_LONG_STRADDLE_35DU"]
+        self.assertEqual(st_bear_bad["status"], "WATCH")
+
+        # Confere cálculo de trend["slope5"] dentro de _build_analysis_payload
+        radar = B3OptionsStrategyRadar()
+        closes = [30.0 + i * 0.2 for i in range(60)]
+        expected_e20 = ema(closes, 20)
+        expected_e20_5d = ema(closes[:-5], 20)
+        expected_slope5 = round(((expected_e20 / expected_e20_5d) - 1.0) * 100.0, 4)
+
+        def _opt(px, k, typ, tk):
+            return {
+                "ticker": tk, "strike": k, "type": typ, "american": False,
+                "buyPrice1": round(px - 0.02, 2), "sellPrice1": round(px + 0.02, 2),
+                "lastPrice": px, "midPrice": px, "spread_pct": 2.0, "quote_status": "LIVE_BOOK",
+                "tick_time": None, "tick_age_sec": None, "bid_qty": 100, "ask_qty": 100,
+                "impliedVolatility": 28.0, "openInterest": 5000.0, "changeinOpenInterest": 0.0,
+                "oiCovered": 0.0, "oiUncovered": 0.0, "PChange": 0.0, "volume": 100,
+                "is_live": False, "is_synthetic": False,
+            }
+
+        raw = {
+            "symbol": "PETR4",
+            "spot": closes[-1],
+            "closes": closes,
+            "exp_dates": ["2027-01-22"],
+            "near": "2027-01-22",
+            "dte_cal": 30,
+            "bdays": 21,
+            "t_years": 21.0 / 252.0,
+            "grid": {
+                40.0: {"ce": _opt(2.6, 40.0, "CE", "PETRA40"), "pe": _opt(0.5, 40.0, "PE", "PETRM40")},
+                42.0: {"ce": _opt(1.5, 42.0, "CE", "PETRA42"), "pe": _opt(1.4, 42.0, "PE", "PETRM42")},
+                44.0: {"ce": _opt(0.6, 44.0, "CE", "PETRA44"), "pe": _opt(2.8, 44.0, "PE", "PETRM44")},
+            },
+            "term_iv": 28.0,
+            "data_source": "B3_EOD_FALLBACK",
+            "timestamp": "21/12/2026 10:00:00 BRT",
+        }
+        with (
+            patch.object(radar, "_iv_rank_and_update", return_value=60.0),
+            patch.object(radar, "_bova_skew_rank_and_update", return_value=50.0),
+        ):
+            payload = radar._build_analysis_payload(raw, {"by_prefix": {}}, [])
+        self.assertAlmostEqual(payload["trend"]["slope5"], expected_slope5, places=4)
+        self.assertGreater(payload["trend"]["slope5"], 0.0)
+
+    def test_o7_get_readonly_and_post_protected(self):
+        from server import app, _run_options_radar_journal_cycle_sync
+        from core.b3_options_strategy_radar import b3_options_strategy_radar_singleton
+        from core.b3_options_journal import b3_options_journal_singleton
+
+        client = TestClient(app)
+        fake_screener = {"ok": True, "rows": [], "validated_opportunities": [], "near_opportunities": [], "errors": []}
+        fake_state = {"ok": True, "open": [{"id": "p1"}], "closed": [], "summary": {}}
+
+        with (
+            patch.object(b3_options_strategy_radar_singleton, "run_screener", return_value=fake_screener) as m_sc,
+            patch.object(b3_options_journal_singleton, "sync_auto_recommendations", return_value={"added": 0, "paused": True}) as m_sync,
+            patch.object(b3_options_journal_singleton, "refresh_open_positions", return_value={**fake_state, "refreshed": True}) as m_ref,
+            patch.object(b3_options_journal_singleton, "get_state", return_value=fake_state) as m_get,
+        ):
+            # 1) GETs públicos NÃO podem disparar sync nem refresh (nem com ?refresh=1)
+            r_sc = client.get("/api/options-strategy-radar/screener")
+            self.assertEqual(r_sc.status_code, 200)
+            self.assertEqual(m_sc.call_count, 1)
+            self.assertEqual(m_sync.call_count, 0)
+
+            r_jn0 = client.get("/api/options-strategy-radar/journal")
+            r_jn1 = client.get("/api/options-strategy-radar/journal", params={"refresh": 1})
+            self.assertEqual(r_jn0.status_code, 200)
+            self.assertEqual(r_jn1.status_code, 200)
+            self.assertEqual(m_ref.call_count, 0)
+            self.assertEqual(m_get.call_count, 2)
+
+            # 2) POST via proxy (X-Forwarded-For) sem token configurado -> 403
+            with patch.dict(os.environ, {}, clear=False):
+                os.environ.pop("MW_RADAR_ADMIN_TOKEN", None)
+                r_px1 = client.post("/api/options-strategy-radar/journal/refresh", headers={"X-Forwarded-For": "203.0.113.9"})
+                r_px2 = client.post("/api/options-strategy-radar/journal/sync", headers={"CF-Connecting-IP": "203.0.113.9"})
+                self.assertEqual(r_px1.status_code, 403)
+                self.assertEqual(r_px2.status_code, 403)
+                self.assertEqual(m_ref.call_count, 0)
+                self.assertEqual(m_sync.call_count, 0)
+
+                # Localhost sem proxy e sem token -> 200 OK
+                r_loc1 = client.post("/api/options-strategy-radar/journal/refresh")
+                r_loc2 = client.post("/api/options-strategy-radar/journal/sync")
+                self.assertEqual(r_loc1.status_code, 200)
+                self.assertEqual(r_loc2.status_code, 200)
+                self.assertEqual(m_ref.call_count, 1)
+                self.assertEqual(m_sync.call_count, 1)
+
+            # 3) Com MW_RADAR_ADMIN_TOKEN: sem token ou errado -> 403; válido -> 200
+            with patch.dict(os.environ, {"MW_RADAR_ADMIN_TOKEN": "radar-secret-42"}, clear=False):
+                r_no_tok = client.post("/api/options-strategy-radar/journal/refresh")
+                r_bad_tok = client.post("/api/options-strategy-radar/journal/sync", headers={"X-Radar-Token": "wrong"})
+                self.assertEqual(r_no_tok.status_code, 403)
+                self.assertEqual(r_bad_tok.status_code, 403)
+
+                r_ok1 = client.post("/api/options-strategy-radar/journal/refresh", headers={"X-Radar-Token": "radar-secret-42"})
+                r_ok2 = client.post("/api/options-strategy-radar/journal/sync", headers={"Authorization": "Bearer radar-secret-42"})
+                self.assertEqual(r_ok1.status_code, 200)
+                self.assertEqual(r_ok2.status_code, 200)
+                self.assertEqual(m_ref.call_count, 2)
+                self.assertEqual(m_sync.call_count, 2)
+
+            # 4) Rotina agendada em background: em pregão atualiza MTM; sync só roda se AUTO_RADAR_ENABLED=true
+            with (
+                patch("core.b3_options_strategy_radar.is_b3_live_hours", return_value=True),
+                patch("core.b3_options_journal.is_auto_radar_enabled", return_value=False),
+            ):
+                _run_options_radar_journal_cycle_sync(0.0, 300.0)
+                self.assertEqual(m_ref.call_count, 3)
+                self.assertEqual(m_sync.call_count, 2)
+
+            with (
+                patch("core.b3_options_strategy_radar.is_b3_live_hours", return_value=True),
+                patch("core.b3_options_journal.is_auto_radar_enabled", return_value=True),
+            ):
+                new_ts = _run_options_radar_journal_cycle_sync(0.0, 300.0)
+                self.assertGreater(new_ts, 0.0)
+                self.assertEqual(m_ref.call_count, 4)
+                self.assertEqual(m_sync.call_count, 3)
+
+    def test_o5_iv_and_skew_history_require_business_day_window_and_live_book(self):
+        import json as _json
+
+        self.assertFalse(is_b3_business_day(date(2026, 12, 20)))  # domingo
+        self.assertFalse(is_b3_business_day(date(2026, 12, 24)))  # véspera Natal
+        self.assertTrue(is_b3_business_day(date(2026, 12, 22)))
+        self.assertFalse(is_iv_history_recording_window(datetime(2026, 12, 20, 12, 0, tzinfo=BRT)))
+        self.assertFalse(is_iv_history_recording_window(datetime(2026, 12, 22, 10, 30, tzinfo=BRT)))
+        self.assertFalse(is_iv_history_recording_window(datetime(2026, 12, 22, 16, 30, tzinfo=BRT)))
+        self.assertTrue(is_iv_history_recording_window(datetime(2026, 12, 22, 12, 0, tzinfo=BRT)))
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            iv_path = os.path.join(tmpdir, "iv.json")
+            skew_path = os.path.join(tmpdir, "skew.json")
+            seed_iv = {
+                "ITUB4": [
+                    {"date": f"2026-11-{d:02d}", "iv": 25.0}
+                    for d in (2, 3, 4, 5, 6, 9, 10, 11, 12, 13, 16, 17)
+                ] + [{"date": "2026-12-13", "iv": 99.0}]  # domingo deve ser ignorado no IVR
+            }
+            seed_skew = {"BOVA11": [{"date": "2026-12-13", "skew": 99.0}]}
+            with open(iv_path, "w", encoding="utf-8") as f:
+                _json.dump(seed_iv, f)
+            with open(skew_path, "w", encoding="utf-8") as f:
+                _json.dump(seed_skew, f)
+
+            radar = B3OptionsStrategyRadar()
+            with (
+                patch("core.b3_options_strategy_radar.IV_HISTORY_PATH", iv_path),
+                patch("core.b3_options_strategy_radar.BOVA_SKEW_HISTORY_PATH", skew_path),
+            ):
+                # Rejeita fim de semana, fora de 11-16h, EOD/sem book e bdays fora de 15-28
+                radar._iv_rank_and_update("ITUB4", 30.0, 21, data_source="MT5_LIVE", book_ok=True, now_brt=datetime(2026, 12, 20, 13, 0, tzinfo=BRT))
+                radar._iv_rank_and_update("ITUB4", 30.0, 21, data_source="MT5_LIVE", book_ok=True, now_brt=datetime(2026, 12, 22, 9, 30, tzinfo=BRT))
+                radar._iv_rank_and_update("ITUB4", 30.0, 21, data_source="MT5_EOD", book_ok=True, now_brt=datetime(2026, 12, 22, 12, 0, tzinfo=BRT))
+                radar._iv_rank_and_update("ITUB4", 30.0, 21, data_source="MT5_LIVE", book_ok=False, now_brt=datetime(2026, 12, 22, 12, 0, tzinfo=BRT))
+                radar._iv_rank_and_update("ITUB4", 30.0, 10, data_source="MT5_LIVE", book_ok=True, now_brt=datetime(2026, 12, 22, 12, 0, tzinfo=BRT))
+                with open(iv_path, encoding="utf-8") as f:
+                    self.assertFalse(any(x["date"] in ("2026-12-20", "2026-12-22") for x in _json.load(f)["ITUB4"]))
+
+                # Aceita 11-16h em dia útil com MT5_LIVE + book_ok e prefere prazo mais próximo de 21 du
+                ivr = radar._iv_rank_and_update("ITUB4", 26.0, 26, data_source="MT5_LIVE", book_ok=True, now_brt=datetime(2026, 12, 22, 12, 0, tzinfo=BRT))
+                # Domingo 99.0 foi ignorado: 26.0 > todos os 12 dias de 25.0 -> 100.0
+                self.assertEqual(ivr, 100.0)
+                radar._iv_rank_and_update("ITUB4", 27.5, 20, data_source="MT5_LIVE", book_ok=True, now_brt=datetime(2026, 12, 22, 12, 5, tzinfo=BRT))
+                radar._iv_rank_and_update("ITUB4", 29.0, 25, data_source="MT5_LIVE", book_ok=True, now_brt=datetime(2026, 12, 22, 12, 10, tzinfo=BRT))
+                with open(iv_path, encoding="utf-8") as f:
+                    saved_iv = _json.load(f)["ITUB4"]
+                self.assertFalse(any(x["date"] == "2026-12-13" for x in saved_iv))
+                rec22 = [x for x in saved_iv if x["date"] == "2026-12-22"][0]
+                self.assertEqual(rec22["bdays"], 20)
+                self.assertEqual(rec22["iv"], 27.5)
+
+                # Skew: bloqueia EOD/sem book/fora da janela; grava MT5_LIVE + book_ok na janela
+                radar._bova_skew_rank_and_update(3.5, data_source="MT5_LIVE", book_ok=False, now_brt=datetime(2026, 12, 22, 12, 0, tzinfo=BRT))
+                radar._bova_skew_rank_and_update(3.5, data_source="MT5_LIVE", book_ok=True, now_brt=datetime(2026, 12, 22, 16, 10, tzinfo=BRT))
+                radar._bova_skew_rank_and_update(2.8, data_source="MT5_LIVE", book_ok=True, now_brt=datetime(2026, 12, 22, 13, 0, tzinfo=BRT))
+                with open(skew_path, encoding="utf-8") as f:
+                    saved_sk = _json.load(f)["BOVA11"]
+                self.assertEqual(saved_sk, [{"date": "2026-12-22", "skew": 2.8}])
+
+    def test_o9_deadline_exit_requires_live_book_never_stale_mid(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            jpath = os.path.join(tmpdir, "journal.json")
+            journal = B3OptionsJournal(journal_path=jpath)
+            t_open = datetime(2026, 12, 15, 12, 0, tzinfo=BRT)
+            t_dead = datetime(2026, 12, 22, 16, 45, tzinfo=BRT)
+            opp = {
+                "id": "BT_BULL_CALL_ATM_5DU",
+                "name": "Trava ATM 5du",
+                "status": "ACTIVE",
+                "symbol": "PETR4",
+                "expiry": "2026-12-23",
+                "bdays": 5,
+                "spot": 38.0,
+                "atm_iv": 25.0,
+                "data_source": "MT5_LIVE",
+                "book_status": "BOOK_OK",
+                "book_executable": True,
+                "debit": 1.00,
+                "tp_target_debit": 1.50,
+                "sl_target_debit": 0.50,
+                "exit_deadline_date": "2026-12-22",
+                "legs": [
+                    {"action": "BUY", "type": "CE", "strike": 38.0, "ticker": "PETRL38", "price": 1.50, "bid": 1.48, "ask": 1.50, "quote_status": "LIVE_BOOK"},
+                    {"action": "SELL", "type": "CE", "strike": 40.0, "ticker": "PETRL40", "price": 0.50, "bid": 0.50, "ask": 0.52, "quote_status": "LIVE_BOOK"},
+                ],
+            }
+            journal.sync_auto_recommendations({"validated_opportunities": [opp]}, now_brt=t_open, auto_enabled=True)
+
+            # Sem book (apenas last velho): NÃO deve fechar no mid; deve ficar OPEN com PENDENTE_BOOK
+            stale_radar = SimpleNamespace(
+                fetch_ticker_quotes=lambda tks, **kw: {
+                    "quotes": {
+                        "PETRL38": {"bid": 0.0, "ask": 0.0, "last": 1.80, "mid": 1.80, "quote_status": "LAST_ONLY"},
+                        "PETRL40": {"bid": 0.0, "ask": 0.0, "last": 0.60, "mid": 0.60, "quote_status": "LAST_ONLY"},
+                    }
+                }
+            )
+            st1 = journal.refresh_open_positions(stale_radar, now_brt=t_dead)
+            self.assertEqual(len(st1["open"]), 1)
+            self.assertEqual(len(st1["closed"]), 0)
+            self.assertEqual(st1["open"][0]["exit_alert"], "PENDENTE_BOOK")
+
+            # Com book real nas 2 pontas: fecha no preço de liquidação (1.30 - 0.40 = 0.90)
+            live_radar = SimpleNamespace(
+                fetch_ticker_quotes=lambda tks, **kw: {
+                    "quotes": {
+                        "PETRL38": {"bid": 1.30, "ask": 1.34, "mid": 1.32, "spread_pct": 3.0, "quote_status": "LIVE_BOOK"},
+                        "PETRL40": {"bid": 0.38, "ask": 0.40, "mid": 0.39, "spread_pct": 5.1, "quote_status": "LIVE_BOOK"},
+                    }
+                }
+            )
+            st2 = journal.refresh_open_positions(live_radar, now_brt=t_dead)
+            self.assertEqual(len(st2["open"]), 0)
+            self.assertEqual(len(st2["closed"]), 1)
+            self.assertAlmostEqual(st2["closed"][0]["exit_unit"], 0.90, places=2)
+            self.assertEqual(st2["closed"][0]["exit_reason"], "Prazo D-1 / Venc. (Auto Book)")
+
+    def test_o10_cap6_counts_paper_plus_auto_and_dedups_across_expiries(self):
+        def _opp(sym, setup_id="BT_LONG_STRADDLE_35DU", expiry="2027-01-15"):
+            return {
+                "id": setup_id,
+                "name": setup_id,
+                "status": "ACTIVE",
+                "symbol": sym,
+                "expiry": expiry,
+                "bdays": 20,
+                "spot": 40.0,
+                "atm_iv": 28.0,
+                "data_source": "MT5_LIVE",
+                "book_status": "BOOK_OK",
+                "book_executable": True,
+                "debit": 2.50,
+                "legs": [
+                    {"action": "BUY", "type": "CE", "strike": 40.0, "ticker": f"{sym[:4]}A40", "price": 1.40, "bid": 1.38, "ask": 1.40, "quote_status": "LIVE_BOOK"},
+                    {"action": "BUY", "type": "PE", "strike": 40.0, "ticker": f"{sym[:4]}M40", "price": 1.10, "bid": 1.08, "ask": 1.10, "quote_status": "LIVE_BOOK"},
+                ],
+            }
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            jpath = os.path.join(tmpdir, "journal.json")
+            journal = B3OptionsJournal(journal_path=jpath)
+            now = datetime(2026, 12, 22, 12, 0, tzinfo=BRT)
+
+            # 1) Posição PAPER em ITUB4 (Straddle) ocupa 1 vaga do ativo e do Cap-6, e bloqueia outro vencimento do mesmo setup
+            journal.register_position({"mode": "PAPER", "symbol": "ITUB4", "setup_id": "BT_LONG_STRADDLE_35DU", "expiry": "2027-01-15", "unit": "DEBIT", "entry_net_exec": 2.5, "legs": _opp("ITUB4")["legs"]}, now_brt=now)
+            r_dup = journal.sync_auto_recommendations({"validated_opportunities": [_opp("ITUB4", expiry="2027-01-22")]}, now_brt=now, auto_enabled=True)
+            self.assertEqual(r_dup["added"], 0)
+            self.assertEqual(r_dup["skipped_already_open"], 1)
+
+            # 2) Outro setup no mesmo ITUB4 ocupa a 2ª vaga; um 3º setup no ITUB4 deve ser barrado pelo limite 2/ativo
+            r_itub = journal.sync_auto_recommendations(
+                {
+                    "validated_opportunities": [
+                        _opp("ITUB4", setup_id="BT_BULL_CALL_ITM_15DU", expiry="2027-01-08"),
+                        _opp("ITUB4", setup_id="BT_BULL_CALL_ATM_5DU", expiry="2026-12-29"),
+                    ]
+                },
+                now_brt=now,
+                auto_enabled=True,
+            )
+            self.assertEqual(r_itub["added"], 1)
+            self.assertEqual(r_itub["skipped_cap_limit"], 1)
+
+            # 3) Cap-6 global somando PAPER (1) + AUTO (1) = 2 -> só cabem mais 4
+            r_cap = journal.sync_auto_recommendations(
+                {
+                    "validated_opportunities": [
+                        _opp("PETR4"),
+                        _opp("VALE3"),
+                        _opp("BOVA11"),
+                        _opp("BBAS3"),
+                        _opp("BBDC4"),
+                    ]
+                },
+                now_brt=now,
+                auto_enabled=True,
+            )
+            self.assertEqual(r_cap["added"], 4)
+            self.assertEqual(r_cap["skipped_cap_limit"], 1)
+            self.assertEqual(len(journal.get_state(now_brt=now)["open"]), 6)
 
 
 if __name__ == "__main__":

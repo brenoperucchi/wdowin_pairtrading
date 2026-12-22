@@ -1015,7 +1015,7 @@ class GexLiveDealerEngine:
             l = float(b.get("low", o))
             c = float(b.get("close", o))
             inst_5m = float(b.get("inst_delta_bar", 0.0))
-            cvd = round(float(b["cvd_inst"]), 0)
+            cvd = round(float(b.get("cvd_inst", b.get("cvd_total", 0.0))), 0)
 
             # Re-ancora o estado na 1ª barra do dia atual (09:00) para que a remoção do warm-up às 11:20
             # jamais altere retroativamente EMAs, Janelas ou sinais da manhã
@@ -1139,7 +1139,7 @@ class GexLiveDealerEngine:
             is_neg_g = loc_g["local_regime"] == "NEGATIVE_GAMMA"
 
             # ── 1º PASSO: ATUALIZA JANELA DE FLUXO SMART MONEY UNIFICADA (V5b) DESTA BARRA ─────────────
-            prev_cvd = m5_enriched[idx - 1]["cvd_inst"] if rel_idx > 0 else (cvd - round(inst_5m, 0))
+            prev_cvd = m5_enriched[idx - 1].get("cvd_inst", 0.0) if rel_idx > 0 else (cvd - round(inst_5m, 0))
 
             rng_bar = max(round(h, 2) - round(l, 2), 15.0 if is_win else 0.5)
             ema_atr = alpha_band * rng_bar + (1.0 - alpha_band) * ema_atr
@@ -1700,7 +1700,7 @@ class GexLiveDealerEngine:
                 "cvd_inst_aggr": round(float(raw_cvd_iagg) if raw_cvd_iagg is not None else cum_iagg, 0),
                 "cvd_inst_pass": round(float(raw_cvd_ipas) if (raw_cvd_ipas is not None and float(raw_cvd_ipas) != 0.0) else cum_ipas, 0),
                 "cvd_hft": round(float(raw_cvd_hft) if (raw_cvd_hft is not None and float(raw_cvd_hft) != 0.0) else cum_hft, 0),
-                "cvd_retail": round(float(b["cvd_retail"]), 0),
+                "cvd_retail": round(float(b.get("cvd_retail", 0.0)), 0),
                 "cvd_rlp": round(float(raw_cvd_rlp) if (raw_cvd_rlp is not None and float(raw_cvd_rlp) != 0.0) else cum_rlp, 0),
                 "cvd_rlp_delta": round(float(raw_cvd_rlp_d) if (raw_cvd_rlp_d is not None and float(raw_cvd_rlp_d) != 0.0) else cum_rlp_d, 0),
                 "dealer_hedge_bar": hf["dealer_hedge_contracts"],
@@ -2080,7 +2080,7 @@ class GexLiveDealerEngine:
                         "be_stop_price": round(float(tr.get("be_stop_price") or epx), 2),
                         "wall_price": eb.get("sup_w", {}).get("price") if (s_dir > 0 and eb.get("sup_w")) else (eb.get("res_w", {}).get("price") if eb.get("res_w") else None),
                         "wall_type": short_nm,
-                        "inst_delta_5m": eb["inst_delta_bar"],
+                        "inst_delta_5m": eb.get("inst_delta_bar", 0.0),
                         "dealer_hedge_5m": eb["dealer_hedge_bar"],
                         "reason": f"{short_nm} ({sid}) c/ Fluxo · {lbl}",
                         "pnl_5m": round(pts, 1),
@@ -2951,7 +2951,7 @@ class GexLiveDealerEngine:
                     "be_stop_price": round(curr_sl_px if be_armed else (ep + sig_dir * be_lock), 2),
                     "wall_price": round(w_px_ref, 2) if w_px_ref > 0 else None,
                     "wall_type": nearest_w["type"] if nearest_w else short_nm,
-                    "inst_delta_5m": entry_eb["inst_delta_bar"],
+                    "inst_delta_5m": entry_eb.get("inst_delta_bar", 0.0),
                     "dealer_hedge_5m": entry_eb["dealer_hedge_bar"],
                     "reason": f"{short_nm} ({sid}) c/ Fluxo · {val_label}",
                     "pnl_5m": round(realized_w, 1),
@@ -3260,7 +3260,7 @@ class GexLiveDealerEngine:
                     "be_stop_price": round(curr_sl_px if be_armed else (ep + sig_dir * be_lock), 2),
                     "wall_price": round(w_px_ref, 2) if w_px_ref > 0 else None,
                     "wall_type": nearest_w["type"] if nearest_w else short_nm,
-                    "inst_delta_5m": entry_eb["inst_delta_bar"],
+                    "inst_delta_5m": entry_eb.get("inst_delta_bar", 0.0),
                     "dealer_hedge_5m": entry_eb["dealer_hedge_bar"],
                     "reason": f"{short_nm} ({sid}) c/ Fluxo · {val_label}",
                     "pnl_5m": round(realized_w, 1),
@@ -4655,10 +4655,41 @@ class GexLiveDealerEngine:
         if curr_window is not None:
             flow_windows.append(curr_window)
 
+        has_real_broker_feed = False
+        if is_live_day:
+            try:
+                from core.profit_mt5_flow_engine import flow_engine_singleton
+                st_obj = flow_engine_singleton.win_state if is_win else flow_engine_singleton.wdo_state
+                has_real_broker_feed = any(v.get("vol", 0) > 0 or v.get("net", 0) != 0 for v in st_obj.brokers.values())
+            except Exception:
+                has_real_broker_feed = False
+
+        if not has_real_broker_feed:
+            _m1_est_keys = (
+                "inst_delta_bar",
+                "inst_aggr_delta",
+                "inst_pass_delta",
+                "ret_delta_bar",
+                "hft_delta_bar",
+                "rlp_delta_bar",
+                "cvd_inst",
+                "cvd_inst_aggr",
+                "cvd_inst_pass",
+                "cvd_retail",
+                "cvd_hft",
+                "cvd_rlp_delta",
+                "smart_inst_bar",
+            )
+            for _mb in m1_enriched:
+                for _ek in _m1_est_keys:
+                    _mb.pop(_ek, None)
+
         res = {
             "ok": True,
             "asset": asset_up,
             "date": target_date,
+            "flow_mode": "PROFIT_BROKERS" if has_real_broker_feed else "MT5_MEASURED_ONLY",
+            "brokers_available": has_real_broker_feed,
             "bars_count": len(m1_enriched),
             "m1_series": m1_enriched,
             "flow_windows": flow_windows,

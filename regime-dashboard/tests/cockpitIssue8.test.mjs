@@ -42,3 +42,12 @@ test("visão dupla: sem o card da carteira antiga e com Empilhado/Lado a lado no
     assert.match(app, /useUrlParam\("layout"\)/);
     assert.match(app, /onChangeDualLayout=\{!isManual && canSplitDual \? setDualLayout : undefined\}/);
 });
+
+test("linha de divergência ligada por padrão (só desliga se o usuário escolheu desligar)", () => {
+    assert.match(panel, /getItem\("div_lines_5176"\) !== "0"/);
+    assert.doesNotMatch(panel, /getItem\("div_lines_5176"\) === "1"/);
+});
+
+test("zonas de reversão liberadas no terminal completo (regra do terminalMode, não a porta 5178)", () => {
+    assert.match(panel, /const enableReversalZones = !isWallsHost \|\| isManualChartMode\(\);/);
+});

@@ -35,6 +35,7 @@ const API_DI_URL = `${API_BASE}/api/di-regime`;
 const API_HISTORY_URL = `${API_BASE}/api/history`;
 const API_COMPASS_URL = `${COMPASS_BASE}/api/compass/etapa1`;
 const API_COMPASS_DATES_URL = `${COMPASS_BASE}/api/compass/dates`;
+const API_PORTFOLIO_BT_URL = `${COMPASS_BASE}/api/compass/portfolio-backtest`;
 const POLL_MS = 2500;
 // Quando compilado com VITE_API_BASE definido (ex: "" para túnel cloudflared + proxy somente-leitura),
 // usa a API relativa (/api/...) em vez do Firebase Hosting estático.
@@ -185,6 +186,9 @@ export default function App() {
     const btComparisonRef = useRef([]);
     const cachedPortfolioRef = useRef(null);
     const cachedPortfolioSigRef = useRef("");
+    const [portfolioBtData, setPortfolioBtData] = useState(null);
+    const portfolioEtagRef = useRef("");
+    const compassEtagRef = useRef("");
     const [gexWalls, setGexWalls] = useState([]);
     const [assetParam, setAssetParam] = useUrlParam("asset");
     const assetView = parseEnum(assetParam, ["win", "wdo", "dual"], "dual").toUpperCase(); // tela estreita força WIN em effectiveAssetView
@@ -352,6 +356,38 @@ export default function App() {
     }, [isManual, selectedDate, isViewingHistory]);
 
     useEffect(() => {
+        if (USE_FIREBASE || FIREBASE_MIRROR || isManual) return undefined;
+        let active = true;
+        async function fetchPortfolioBt() {
+            try {
+                const url = selectedDate ? `${API_PORTFOLIO_BT_URL}?date_str=${encodeURIComponent(selectedDate)}` : API_PORTFOLIO_BT_URL;
+                const headers = (!selectedDate && portfolioEtagRef.current) ? { "If-None-Match": portfolioEtagRef.current } : undefined;
+                const res = await authFetch(url, headers ? { headers } : undefined);
+                if (res.status === 304) return;
+                if (res.ok) {
+                    const etag = res.headers?.get?.("etag") || "";
+                    if (etag && !selectedDate) portfolioEtagRef.current = etag;
+                    const json = await res.json();
+                    if (active && json?.portfolio_4_sistematicas) {
+                        const p4 = json.portfolio_4_sistematicas;
+                        cachedPortfolioRef.current = p4;
+                        setPortfolioBtData(p4);
+                    }
+                }
+            } catch {
+                // fallback silencioso caso endpoint dedicado esteja indisponível
+            }
+        }
+        portfolioEtagRef.current = "";
+        fetchPortfolioBt();
+        if (!selectedDate) {
+            const t = setInterval(fetchPortfolioBt, 60000);
+            return () => { active = false; clearInterval(t); };
+        }
+        return () => { active = false; };
+    }, [isManual, selectedDate]);
+
+    useEffect(() => {
         if (USE_FIREBASE) return;
         let active = true;
         if (FIREBASE_MIRROR && !selectedDate) {
@@ -391,8 +427,15 @@ export default function App() {
                 if (isManual || hasBtCache) params.set("lite", "1");
                 const qs = params.toString();
                 const url = qs ? `${API_COMPASS_URL}?${qs}` : API_COMPASS_URL;
-                const res = await authFetch(url, { signal: ctrl.signal });
+                const hdrs = (!selectedDate && compassEtagRef.current) ? { "If-None-Match": compassEtagRef.current } : undefined;
+                const res = await authFetch(url, hdrs ? { signal: ctrl.signal, headers: hdrs } : { signal: ctrl.signal });
+                if (res.status === 304) {
+                    if (active) setCompassError(null);
+                    return;
+                }
                 if (res.ok) {
+                    const newEtag = res.headers?.get?.("etag") || "";
+                    if (newEtag && !selectedDate) compassEtagRef.current = newEtag;
                     const json = await res.json();
                     if (active && json && json.ok) {
                         const p4 = json.portfolio_4_sistematicas;
@@ -934,6 +977,13 @@ export default function App() {
     const waitingInitialData = isManual ? !compassData : (!data && !compassData && !isViewingHistory);
     const feedUnavailableNow = waitingInitialData && (Boolean(compassError) || status === "fallback");
 
+    const effectivePortfolioData = compassData?.portfolio_4_sistematicas || portfolioBtData || null;
+    const compassDataWithPortfolio = useMemo(() => {
+        if (!compassData) return compassData;
+        if (compassData.portfolio_4_sistematicas || !effectivePortfolioData) return compassData;
+        return { ...compassData, portfolio_4_sistematicas: effectivePortfolioData };
+    }, [compassData, effectivePortfolioData]);
+
     return (
         <>
             {/* Carregando (sem cartão de espera: sem feed ao vivo o painel abre o último pregão guardado) */}
@@ -1198,7 +1248,7 @@ export default function App() {
 
                     {((isManual && manualSection === "WALLS") || (!isManual && (workspaceTab === "COCKPIT" || workspaceTab === "RAIO_X"))) && (
                         <IntradayCompassPanel
-                            compassData={compassData}
+                            compassData={compassDataWithPortfolio}
                             mode={isManual ? "COCKPIT" : workspaceTab}
                             onChangeMode={setWorkspaceTab}
                             selectedDate={selectedDate}
@@ -1378,7 +1428,7 @@ export default function App() {
                     {/* Calendário do Live Trading (exclusivo da Aba 1 - Cockpit) */}
                     {!isManual && workspaceTab === "COCKPIT" && (
                         <LiveTradingCalendar
-                            portfolioData={compassData?.portfolio_4_sistematicas}
+                            portfolioData={effectivePortfolioData}
                             onSelectDate={setSelectedDate}
                         />
                     )}

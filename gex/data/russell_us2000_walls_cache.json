@@ -1,270 +1,230 @@
 {
     "ticker": "RUSSELL_US2000",
-    "ref_date": "2026-12-18",
-    "updated_at": "2026-12-18 07:33:26",
-    "current_price": 2665.58,
+    "ref_date": "2026-12-22",
+    "updated_at": "2026-12-22 07:32:02",
+    "current_price": 2689.5,
     "walls": [
         {
-            "price": 2560.91,
+            "price": 2571.79,
             "type": "Wall",
             "width": 1,
             "style": 0,
-            "strike_spy": 253.9,
-            "gex": -182876313.4047433
+            "strike_spy": 254.4,
+            "gex": -81519796.50094497
         },
         {
-            "price": 2570.91,
-            "type": "Wall",
-            "width": 1,
-            "style": 0,
-            "strike_spy": 254.9,
-            "gex": -297815836.7192114
-        },
-        {
-            "price": 2580.92,
-            "type": "Wall",
-            "width": 1,
-            "style": 0,
-            "strike_spy": 255.9,
-            "gex": -126532316.08688399
-        },
-        {
-            "price": 2590.92,
-            "type": "Wall",
-            "width": 1,
-            "style": 0,
-            "strike_spy": 256.9,
-            "gex": -132852860.06178705
-        },
-        {
-            "price": 2600.92,
-            "type": "Wall",
-            "width": 1,
-            "style": 0,
-            "strike_spy": 257.8,
-            "gex": -246957009.13243473
-        },
-        {
-            "price": 2610.93,
-            "type": "Wall",
-            "width": 1,
-            "style": 0,
-            "strike_spy": 258.8,
-            "gex": -139692269.3404436
-        },
-        {
-            "price": 2620.93,
+            "price": 2581.8,
             "type": "Wall",
             "width": 3,
             "style": 0,
-            "strike_spy": 259.8,
-            "gex": -690870878.0189586
+            "strike_spy": 255.3,
+            "gex": -274577732.54687685
         },
         {
-            "price": 2630.93,
+            "price": 2591.81,
             "type": "Wall",
             "width": 1,
             "style": 0,
-            "strike_spy": 260.8,
-            "gex": -144016298.33809134
+            "strike_spy": 256.3,
+            "gex": -80940285.6968239
         },
         {
-            "price": 2640.94,
+            "price": 2601.81,
             "type": "Wall",
             "width": 1,
             "style": 0,
-            "strike_spy": 261.8,
-            "gex": -108621061.2087249
+            "strike_spy": 257.3,
+            "gex": -127727155.02796634
         },
         {
-            "price": 2650.94,
+            "price": 2611.82,
             "type": "Wall",
             "width": 1,
             "style": 0,
-            "strike_spy": 262.8,
-            "gex": -335466655.56034464
+            "strike_spy": 258.3,
+            "gex": -45223546.79526155
         },
         {
-            "price": 2660.94,
+            "price": 2621.83,
             "type": "Wall",
             "width": 1,
             "style": 0,
-            "strike_spy": 263.8,
-            "gex": -209864841.95775574
+            "strike_spy": 259.3,
+            "gex": -68398639.55888422
         },
         {
-            "price": 2670.95,
-            "type": "Wall",
-            "width": 1,
-            "style": 0,
-            "strike_spy": 264.8,
-            "gex": -223566423.14706346
-        },
-        {
-            "price": 2680.95,
-            "type": "Wall",
-            "width": 1,
-            "style": 0,
-            "strike_spy": 265.8,
-            "gex": -346764867.00810075
-        },
-        {
-            "price": 2690.96,
-            "type": "Wall",
-            "width": 1,
-            "style": 0,
-            "strike_spy": 266.8,
-            "gex": -115203176.02338006
-        },
-        {
-            "price": 2700.96,
+            "price": 2631.84,
             "type": "Wall",
             "width": 2,
             "style": 0,
-            "strike_spy": 267.8,
-            "gex": -542400973.3731502
+            "strike_spy": 260.3,
+            "gex": -269999685.95442104
         },
         {
-            "price": 2710.96,
+            "price": 2641.84,
             "type": "Wall",
             "width": 1,
             "style": 0,
-            "strike_spy": 268.8,
-            "gex": -200414581.7032354
+            "strike_spy": 261.3,
+            "gex": -47548392.97086708
         },
         {
-            "price": 2720.97,
+            "price": 2651.85,
+            "type": "Wall",
+            "width": 1,
+            "style": 0,
+            "strike_spy": 262.3,
+            "gex": -172687375.8148326
+        },
+        {
+            "price": 2661.86,
+            "type": "Wall",
+            "width": 1,
+            "style": 0,
+            "strike_spy": 263.3,
+            "gex": -102630690.37782842
+        },
+        {
+            "price": 2671.86,
+            "type": "Wall",
+            "width": 1,
+            "style": 0,
+            "strike_spy": 264.3,
+            "gex": -85781655.20346567
+        },
+        {
+            "price": 2681.87,
+            "type": "Wall",
+            "width": 1,
+            "style": 0,
+            "strike_spy": 265.2,
+            "gex": -84454289.93261379
+        },
+        {
+            "price": 2691.88,
+            "type": "Wall",
+            "width": 1,
+            "style": 0,
+            "strike_spy": 266.2,
+            "gex": -69823887.48451187
+        },
+        {
+            "price": 2701.88,
+            "type": "Wall",
+            "width": 1,
+            "style": 0,
+            "strike_spy": 267.2,
+            "gex": 97040157.76117614
+        },
+        {
+            "price": 2711.89,
+            "type": "Wall",
+            "width": 1,
+            "style": 0,
+            "strike_spy": 268.2,
+            "gex": 48569731.5816795
+        },
+        {
+            "price": 2721.9,
+            "type": "Wall",
+            "width": 1,
+            "style": 0,
+            "strike_spy": 269.2,
+            "gex": 160126053.60884786
+        },
+        {
+            "price": 2731.91,
+            "type": "Wall",
+            "width": 1,
+            "style": 0,
+            "strike_spy": 270.2,
+            "gex": 733387.7199635931
+        },
+        {
+            "price": 2741.91,
+            "type": "Wall",
+            "width": 1,
+            "style": 0,
+            "strike_spy": 271.2,
+            "gex": 176912902.2275458
+        },
+        {
+            "price": 2751.92,
+            "type": "Wall",
+            "width": 1,
+            "style": 0,
+            "strike_spy": 272.2,
+            "gex": 112781222.00557339
+        },
+        {
+            "price": 2761.93,
             "type": "Wall",
             "width": 2,
             "style": 0,
-            "strike_spy": 269.8,
-            "gex": -409329274.5569022
+            "strike_spy": 273.2,
+            "gex": 185003204.91175228
         },
         {
-            "price": 2730.97,
+            "price": 2771.93,
             "type": "Wall",
             "width": 1,
             "style": 0,
-            "strike_spy": 270.7,
-            "gex": 16798872.460405055
+            "strike_spy": 274.1,
+            "gex": 131830977.55139329
         },
         {
-            "price": 2740.97,
+            "price": 2781.94,
             "type": "Wall",
             "width": 1,
             "style": 0,
-            "strike_spy": 271.7,
-            "gex": 135542881.56696972
+            "strike_spy": 275.1,
+            "gex": 30244135.99148755
         },
         {
-            "price": 2750.98,
+            "price": 2791.95,
             "type": "Wall",
             "width": 1,
             "style": 0,
-            "strike_spy": 272.7,
-            "gex": 52134339.64164919
+            "strike_spy": 276.1,
+            "gex": 2895364.2504922766
         },
         {
-            "price": 2760.98,
+            "price": 2801.95,
             "type": "Wall",
             "width": 1,
             "style": 0,
-            "strike_spy": 273.7,
-            "gex": 40500526.29600259
+            "strike_spy": 277.1,
+            "gex": 75418709.92268777
         },
         {
-            "price": 2770.98,
+            "price": 2811.96,
             "type": "Wall",
             "width": 1,
             "style": 0,
-            "strike_spy": 274.7,
-            "gex": 17511439.916948125
+            "strike_spy": 278.1,
+            "gex": 11155289.799926234
         },
         {
-            "price": 2780.99,
-            "type": "Wall",
-            "width": 1,
-            "style": 0,
-            "strike_spy": 275.7,
-            "gex": 19592799.05884057
-        },
-        {
-            "price": 2790.99,
-            "type": "Wall",
-            "width": 1,
-            "style": 0,
-            "strike_spy": 276.7,
-            "gex": 2738507.7611904894
-        },
-        {
-            "price": 2800.99,
-            "type": "Wall",
-            "width": 1,
-            "style": 0,
-            "strike_spy": 277.7,
-            "gex": 44819547.76461182
-        },
-        {
-            "price": 2811.0,
-            "type": "Wall",
-            "width": 1,
-            "style": 0,
-            "strike_spy": 278.7,
-            "gex": 19717243.83412847
-        },
-        {
-            "price": 2821.0,
-            "type": "Wall",
-            "width": 1,
-            "style": 0,
-            "strike_spy": 279.7,
-            "gex": 81998342.38414335
-        },
-        {
-            "price": 2831.0,
-            "type": "Wall",
-            "width": 1,
-            "style": 0,
-            "strike_spy": 280.7,
-            "gex": 16580156.694434999
-        },
-        {
-            "price": 2841.01,
-            "type": "Wall",
-            "width": 1,
-            "style": 0,
-            "strike_spy": 281.7,
-            "gex": 13509850.658758909
-        },
-        {
-            "price": 2851.01,
-            "type": "Wall",
-            "width": 1,
-            "style": 0,
-            "strike_spy": 282.6,
-            "gex": 39835060.04515064
-        },
-        {
-            "price": 2839.44,
+            "price": 2797.21,
             "type": "MaxGamma",
             "width": 3,
             "style": 0,
-            "gex": 1711197052.9951124
+            "gex": 1450913605.0661283
         },
         {
-            "price": 2571.92,
+            "price": 2584.0,
             "type": "MinGamma",
             "width": 3,
             "style": 0,
-            "gex": -6392156815.810341
+            "gex": -3490589394.9277887
         },
         {
-            "price": 2753.51,
+            "price": 2713.97,
             "type": "GammaFlip",
             "width": 2,
             "style": 0,
             "gex": 0.0,
-            "factor": 1.0003550407464732
+            "factor": 1.00069789992331
         }
     ]
 }

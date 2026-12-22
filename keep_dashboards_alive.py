@@ -157,10 +157,30 @@ def check_port_open(port: int, timeout: float = 1.5) -> bool:
         return False
 
 
+BACKEND_8080_GRACE_SEC = float(os.environ.get("MW_WATCHDOG_8080_GRACE_SEC", "150.0"))
+BACKEND_HEARTBEAT_FILE = os.path.join(PROJECT_ROOT, "logs", "server_8080.heartbeat")
+
+
+def is_backend_heartbeat_fresh(max_age_sec: float = 15.0) -> bool:
+    """Lê timestamp gravado pela thread de heartbeat de `server.py` (independente do event loop)."""
+    try:
+        if not os.path.isfile(BACKEND_HEARTBEAT_FILE):
+            return False
+        with open(BACKEND_HEARTBEAT_FILE, "r", encoding="utf-8") as hf:
+            raw = hf.read().strip().split()
+        if not raw:
+            return False
+        hb_ts = float(raw[0])
+        return (time.time() - hb_ts) <= max_age_sec
+    except Exception:
+        return False
+
+
 def _utf8_env() -> dict:
     env = os.environ.copy()
     env["PYTHONIOENCODING"] = "utf-8"
     env["PYTHONUTF8"] = "1"
+    env["PYTHONUNBUFFERED"] = "1"
     return env
 
 
@@ -234,9 +254,9 @@ def start_backend_8080() -> None:
     kill_port_processes(8080)
     time.sleep(0.5)
     py_exe = _resolve_python_exe(prefer_venv=False)
-    proc = _spawn_detached([py_exe, "server.py"], PROJECT_ROOT, "server_8080.log", env=_utf8_env())
+    proc = _spawn_detached([py_exe, "-u", "server.py"], PROJECT_ROOT, "server_8080.log", env=_utf8_env())
     last_8080_start_ts = time.monotonic()
-    log(f"Backend 8080 iniciado (PID {proc.pid}).")
+    log(f"Backend 8080 iniciado (PID {proc.pid}, carência {BACKEND_8080_GRACE_SEC:.0f}s).")
 
 
 def start_vite_port(port: int) -> None:
@@ -255,7 +275,7 @@ def start_public_port(port: int, log_name: str, extra_args: list[str] | None = N
     kill_port_processes(port)
     time.sleep(0.5)
     py_exe = _resolve_python_exe(prefer_venv=False)
-    cmd = [py_exe, os.path.join(PROJECT_ROOT, "scripts", "painel_publico.py"), str(port)] + (extra_args or [])
+    cmd = [py_exe, "-u", os.path.join(PROJECT_ROOT, "scripts", "painel_publico.py"), str(port)] + (extra_args or [])
     proc = _spawn_detached(cmd, PROJECT_ROOT, log_name, env=_utf8_env())
     log(f"Painel público {port} iniciado (PID {proc.pid}).")
 
@@ -533,14 +553,17 @@ def run_watchdog(restart_all_on_boot: bool = False) -> None:
 
     while True:
         try:
-            # 1. Verifica Backend 8080
-            in_8080_grace = last_8080_start_ts > 0.0 and (time.monotonic() - last_8080_start_ts) < 60.0
+            # 1. Verifica Backend 8080 (carência estendida + heartbeat independente do event loop — S-3)
+            in_8080_grace = last_8080_start_ts > 0.0 and (time.monotonic() - last_8080_start_ts) < BACKEND_8080_GRACE_SEC
             if not check_port_open(8080):
                 if not in_8080_grace:
                     fail_counts[8080] += 2
             elif not check_http_ok("http://127.0.0.1:8080/health", timeout=8.0):
                 if not in_8080_grace:
-                    fail_counts[8080] += 1
+                    if is_backend_heartbeat_fresh(max_age_sec=15.0):
+                        log("[AVISO] /health lento na porta 8080, mas heartbeat ativo — mantendo PID.")
+                    else:
+                        fail_counts[8080] += 1
             else:
                 fail_counts[8080] = 0
 
