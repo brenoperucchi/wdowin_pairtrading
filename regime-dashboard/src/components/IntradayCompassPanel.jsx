@@ -4,7 +4,7 @@ import { authFetch } from "../utils/saasAuth";
 import ConfluenceNarratorPanel from "./ConfluenceNarratorPanel";
 
 import { formatPtsLabel } from "../utils/instagramSignalMetrics";
-import { exitKeyFromParam, opsExitsFor, useOpsLedger } from "../utils/opsLedger";
+import { exitKeyFromParam, opsCapitalDay, opsExitsFor, useOpsLedger } from "../utils/opsLedger";
 import { parseEnum, useUrlParam } from "../utils/urlState";
 import { candlePaletteFromParam, nextCandleParam, candleLabel, candleColors } from "../utils/candleColors";
 import { MT5_TOP6_SET, WALLS_FLOW_6_IDS, filterSignalsForHost } from "../utils/signalFilters";
@@ -2259,6 +2259,26 @@ function FluxoRealAsgChart({
                         )}
                     </div>
 
+                    {/* Resumo do dia (como o do Miqueias): saldo das Estratégias 1 e 2 que abre/fecha a gaveta do capital */}
+                    {isDivSignalsHost() && divEngine !== "NENHUMA" && (() => {
+                        const day = opsCapitalDay(ledgerForDay, m5RawSeries.filter((pt) => pt && !pt.is_prev_day),
+                            symKey === "WDO" ? "WDO" : "WIN", 1, "todas");
+                        const isOpen = capitalParam === "1";
+                        return (
+                            <button
+                                type="button"
+                                className="mw-btn mw-btn-secondary mw-mono"
+                                data-testid="ops-summary-toggle"
+                                onClick={() => setCapitalParam(isOpen ? "" : "1")}
+                                title={isOpen ? "Recolher o capital do dia" : "Abrir o capital do dia (Estratégias 1 e 2, 1 contrato)"}
+                            >
+                                <span style={{ color: day.totalBrl >= 0 ? "var(--mw-pos)" : "var(--mw-neg)" }}>
+                                    {day.totalBrl >= 0 ? "+" : "−"}R$ {fmtNum(Math.abs(day.totalBrl), 0)}
+                                </span>
+                                <span style={{ color: "var(--mw-accent-ink)" }}>{isOpen ? "Recuar" : "Resumo"}</span>
+                            </button>
+                        );
+                    })()}
                     {capitalDrawerInfo && (
                         <button
                             type="button"

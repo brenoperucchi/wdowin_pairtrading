@@ -63,6 +63,11 @@ export default function OpsCapitalDrawer({ open, onToggle, asset, ledger, bars, 
     const pick = exits.some((x) => x.id === choice) ? choice : "todas";
     const c = opsCapitalDay(ledger, bars || [], asset, contracts, pick, order);
     const col = c.totalBrl >= 0 ? "var(--mw-pos)" : "var(--mw-neg)";
+    // resumo da aba (como a faixa recolhida do Miqueias): sempre as duas estratégias juntas, 1 contrato
+    const sum = opsCapitalDay(ledger, bars || [], asset, 1, "todas");
+    const sumClosed = sum.rows.filter((r) => !r.open);
+    const sumWins = sumClosed.filter((r) => r.pts > 0).length;
+    const sumOpen = sum.rows.length - sumClosed.length;
     const pickLabel = pick === "todas" ? (exits.length > 1 ? "Todas as estratégias" : exits[0].label)
         : (exits.find((x) => x.id === pick) || {}).label;
 
@@ -117,8 +122,14 @@ export default function OpsCapitalDrawer({ open, onToggle, asset, ledger, bars, 
                 }}
             >
                 <span style={{ fontSize: 11 }}>{open ? "›" : "‹"}</span>
-                <span style={{ writingMode: "vertical-rl", transform: "rotate(180deg)", fontSize: 10.5, whiteSpace: "nowrap", letterSpacing: 0.3 }}>
-                    Negociações
+                <span data-testid="ops-capital-summary"
+                    style={{ writingMode: "vertical-rl", transform: "rotate(180deg)", fontSize: 10.5, whiteSpace: "nowrap", letterSpacing: 0.3,
+                        display: "flex", alignItems: "center", gap: 8 }}>
+                    <span>Capital {asset}</span>
+                    <span style={{ fontWeight: 700 }}>{brlTxt(sum.totalBrl)}</span>
+                    <span style={{ fontWeight: 500, opacity: 0.85 }}>
+                        {sumWins}W/{sumClosed.length - sumWins}L{sumOpen ? ` · ${sumOpen} aberta${sumOpen > 1 ? "s" : ""}` : ""}
+                    </span>
                 </span>
             </button>
 

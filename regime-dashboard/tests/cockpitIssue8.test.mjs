@@ -69,3 +69,11 @@ test("Camadas recolhidas por padrão (?camadas=1 abre); fora delas só o botão 
 test("Camadas aberto fica destacado com a cor cheia de destaque", () => {
     assert.match(panel, /aria-expanded=\{showExtraLayers\}[\s\S]{0,400}background: "var\(--mw-accent\)"/);
 });
+
+test("Resumo do dia na barra (saldo das Estratégias 1 e 2) e aba da gaveta com capital e W/L", () => {
+    assert.match(panel, /data-testid="ops-summary-toggle"/);
+    assert.match(panel, /opsCapitalDay\(ledgerForDay,/);
+    const drawer = fs.readFileSync(new URL("../src/components/OpsCapitalDrawer.jsx", import.meta.url), "utf8");
+    assert.match(drawer, /data-testid="ops-capital-summary"/);
+    assert.doesNotMatch(drawer, />\s*Negociações\s*</);
+});
