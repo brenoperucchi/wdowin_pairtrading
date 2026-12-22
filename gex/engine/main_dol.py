@@ -271,16 +271,14 @@ def run_dol_gex_pipeline():
         print("        Walls do WDO NÃO recalculadas; as anteriores ficam como estão.")
         raise SystemExit(3)
     if not current_wdo:
-        print("\nMT5 fechado ou indisponível.")
-        current_wdo = 5200.0  # Fallback padrão representativo (5.20 BRL)
-        active_contract, _ = get_b3_expected_wdo_contract(today)
-        contract_prices = {active_contract: current_wdo}
-        print(f"Usando fallback WDO: {current_wdo} ({active_contract})")
-    else:
-        print(f"MT5 WDO Ativo: {active_contract} | Preço Sincronizado: {current_wdo:.2f}")
-        if len(contract_prices) > 1:
-            prices_str = ", ".join(f"{k}={v:.2f}" for k, v in sorted(contract_prices.items()))
-            print(f"      Curva Futura WDO (MT5 16:55): {prices_str}")
+        # Sem preço real não há cálculo (issue #9): nada de preço inventado. Sai com 3 para o agendador tentar de novo.
+        print("\n[ERRO] MT5 fechado ou indisponível: sem o preço do WDO.")
+        print("        Walls do WDO NÃO recalculadas; as anteriores ficam como estão.")
+        raise SystemExit(3)
+    print(f"MT5 WDO Ativo: {active_contract} | Preço Sincronizado: {current_wdo:.2f}")
+    if len(contract_prices) > 1:
+        prices_str = ", ".join(f"{k}={v:.2f}" for k, v in sorted(contract_prices.items()))
+        print(f"      Curva Futura WDO (MT5 16:55): {prices_str}")
         
     is_contingency = False
     if df_options.empty:

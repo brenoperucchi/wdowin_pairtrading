@@ -189,6 +189,15 @@ def run_pipeline_step(step_name, module_name, retry_on_codes=(), retry_delay_sec
         return res.returncode
 
 
+# Passos que saem com 3 quando o preço do MT5 ainda não é o do pregão esperado (d1_price.StaleMarketData).
+# O agendador tenta de novo até o limite, em vez de seguir com as Walls antigas sem avisar (issue #9).
+RETRY_ON_STALE = ("gex.engine.main", "gex.engine.main_dol")
+
+
+def retry_codes_for(module_name):
+    return (3,) if module_name in RETRY_ON_STALE else ()
+
+
 def run_full_gex_pipeline():
     """Executa a esteira completa dos 14 ativos, relatórios, git e IRAI sync."""
     t0 = time.time()
@@ -217,8 +226,7 @@ def run_full_gex_pipeline():
     ]
     
     for name, mod in steps:
-        retry_codes = (3,) if mod == "gex.engine.main_dol" else ()
-        run_pipeline_step(name, mod, retry_on_codes=retry_codes)
+        run_pipeline_step(name, mod, retry_on_codes=retry_codes_for(mod))
         
     print("\n" + "=" * 60)
     print("  SINCRONIZAÇÃO GIT & DASHBOARD IRAI")
