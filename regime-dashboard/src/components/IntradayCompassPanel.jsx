@@ -2288,11 +2288,19 @@ function FluxoRealAsgChart({
                                 data-testid="ops-summary-toggle"
                                 onClick={() => setCapitalParam(lateralNextParam(isOpen, isSideBySide))}
                                 title={isOpen ? "Recolher o capital do dia" : "Abrir o capital do dia (Estratégias 1 e 2, 1 contrato)"}
+                                aria-expanded={isOpen}
+                                // aberto em destaque, igual ao Camadas (Breno, 22/12)
+                                style={isOpen ? {
+                                    background: "var(--mw-accent)",
+                                    color: "var(--mw-accent-on)",
+                                    borderColor: "var(--mw-accent)",
+                                    fontWeight: 600,
+                                } : undefined}
                             >
-                                <span style={{ color: day.totalBrl >= 0 ? "var(--mw-pos)" : "var(--mw-neg)" }}>
+                                <span style={{ color: isOpen ? "var(--mw-accent-on)" : (day.totalBrl >= 0 ? "var(--mw-pos)" : "var(--mw-neg)") }}>
                                     {day.totalBrl >= 0 ? "+" : "−"}R$ {fmtNum(Math.abs(day.totalBrl), 0)}
                                 </span>
-                                <span style={{ color: "var(--mw-accent-ink)" }}>{isOpen ? "Recuar" : "Resumo"}</span>
+                                <span style={{ color: isOpen ? "var(--mw-accent-on)" : "var(--mw-accent-ink)" }}>{isOpen ? "Recuar" : "Resumo"}</span>
                             </button>
                         );
                     })()}

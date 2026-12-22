@@ -85,3 +85,7 @@ test("terminal completo: coluna lateral ao lado do gráfico (aberta por padrão,
     assert.match(panel, /<OpsCapitalPanel asset=\{lateralAsset\}/);
     assert.match(panel, /lateralOpen \? "2\.1fr 1fr" : "minmax\(0, 1fr\) 44px"/);
 });
+
+test("Resumo aberto fica destacado com a cor cheia, como o Camadas", () => {
+    assert.match(panel, /data-testid="ops-summary-toggle"[\s\S]{0,500}aria-expanded=\{isOpen\}[\s\S]{0,300}background: "var\(--mw-accent\)"/);
+});
