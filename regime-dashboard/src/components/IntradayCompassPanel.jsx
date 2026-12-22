@@ -2245,6 +2245,14 @@ function FluxoRealAsgChart({
                                 data-active={showExtraLayers ? "true" : "false"}
                                 onClick={() => setShowExtraLayers(v => !v)}
                                 title="Mostrar ou ocultar as camadas do gráfico (cor dos candles, MidWalls, zonas, Vol. Profile, AVWAP, médias, linhas)"
+                                aria-expanded={showExtraLayers}
+                                // aberto tem que saltar aos olhos (Breno, 22/12): cor de destaque cheia, não só o ponto dos botões ligados
+                                style={showExtraLayers ? {
+                                    background: "var(--mw-accent)",
+                                    color: "var(--mw-accent-on)",
+                                    borderColor: "var(--mw-accent)",
+                                    fontWeight: 600,
+                                } : undefined}
                             >
                                 <span>{showExtraLayers ? "Camadas ▴" : "Camadas ▾"}</span>
                             </button>

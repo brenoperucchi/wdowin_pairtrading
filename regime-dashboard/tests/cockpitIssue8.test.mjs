@@ -65,3 +65,7 @@ test("Camadas recolhidas por padrão (?camadas=1 abre); fora delas só o botão 
     assert.match(panel, /\{enableReversalZones && showExtraLayers && \(/);
     assert.doesNotMatch(panel, /\(!simpleMode \|\| showExtraLayers\)/);
 });
+
+test("Camadas aberto fica destacado com a cor cheia de destaque", () => {
+    assert.match(panel, /aria-expanded=\{showExtraLayers\}[\s\S]{0,400}background: "var\(--mw-accent\)"/);
+});
