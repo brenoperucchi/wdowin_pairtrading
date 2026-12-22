@@ -10,6 +10,7 @@ import { candlePaletteFromParam, nextCandleParam, candleLabel, candleColors } fr
 import { MT5_TOP6_SET, WALLS_FLOW_6_IDS, filterSignalsForHost } from "../utils/signalFilters";
 import FlashNumber from "./FlashNumber";
 import OpsCapitalDrawer, { OpsCapitalPanel } from "./OpsCapitalDrawer";
+import CombinedOpsDayCard from "./CombinedOpsDayCard";
 import { flowViewLabel, nextFlowView } from "../utils/flowView.js";
 
 // Cor única das LINHAS de divergência (compra e venda, preço e fluxo). O NÚMERO da operação mantém a cor da direção
@@ -7741,7 +7742,7 @@ const Portfolio4SistematicasPanel = memo(function Portfolio4SistematicasPanel({ 
 }, (prev, next) => prev.portfolioData === next.portfolioData);
 
 /* ── COMPONENTE DO COCKPIT DE 1 ATIVO (ESQUERDA: FLUXO REAL | DIREITA: A.S.G HUD + CURVA DE CAPITAL) ── */
-function SingleAssetCockpitView({ symKey, payload, manualMode = false, sessionDateOverride = "", isSideBySide = false, compassData = null, simpleMode = true }) {
+function SingleAssetCockpitView({ symKey, payload, manualMode = false, sessionDateOverride = "", isSideBySide = false, compassData = null, simpleMode = true, onLedger = null }) {
     const [selectedSigId, setSelectedSigId] = useState(null);
     const [showHistory, setShowHistory] = useState(false);
     const [isCapitalCollapsed, setIsCapitalCollapsed] = useState(() => isWallsFlowLocalhost());
@@ -8200,7 +8201,10 @@ function SingleAssetCockpitView({ symKey, payload, manualMode = false, sessionDa
                     showSignalsMarkers={!manualMode && !opsOnlyHost}
                     wideMode={manualMode || drawerCollapsedActive || (opsOnlyHost && !(lateralColumn && lateralOpen))}
                     lateralColumn={lateralColumn}
-                    onOpsDay={lateralColumn ? setOpsDayLedger : null}
+                    onOpsDay={(lateralColumn || onLedger) ? (l) => {
+                        if (lateralColumn) setOpsDayLedger(l);
+                        if (onLedger) onLedger(l);
+                    } : null}
                     sessionDate={sessionDateOverride || payload.session_date || ca.ref_date || ""}
                     payloadDate={payload.session_date || ca.ref_date || ""}
                     opsLedger={ca.ops_ledger || null}
@@ -8859,6 +8863,10 @@ function IntradayCompassPanel({
     const [internalSelectedAsset, setInternalSelectedAsset] = useState(() => (isWallsFlowLocalhost() ? "DUAL" : "WIN")); // "WIN" | "WDO" | "DUAL"
     const selectedAsset = selectedAssetProp !== undefined ? selectedAssetProp : internalSelectedAsset;
     const setSelectedAsset = onSelectAssetProp || setInternalSelectedAsset;
+    // registro do dia de cada ativo, vindo dos gráficos, para a carteira combinada da visão dupla
+    const [dualLedgers, setDualLedgers] = useState({ WIN: null, WDO: null });
+    const onWinLedger = useCallback((l) => setDualLedgers((d) => (d.WIN === l ? d : { ...d, WIN: l })), []);
+    const onWdoLedger = useCallback((l) => setDualLedgers((d) => (d.WDO === l ? d : { ...d, WDO: l })), []);
 
     if (!compassData || !compassData.WIN) {
         return (
@@ -9060,6 +9068,15 @@ function IntradayCompassPanel({
                             <ConfluenceNarratorPanel data={compassData?.confluence_narrator} selectedAsset={selectedAsset} />
                             {selectedAsset === "DUAL" ? (
                                 <>
+                                {/* Carteira combinada (visual do Miqueias) só com as Estratégias 1 e 2 do registro congelado */}
+                                {!isManualHost && (
+                                    <CombinedOpsDayCard
+                                        winLedger={dualLedgers.WIN}
+                                        wdoLedger={dualLedgers.WDO}
+                                        winBars={(winP?.caminho_a?.m5_dealer_vs_flow_series || []).filter((pt) => pt && !pt.is_prev_day)}
+                                        wdoBars={(wdoP?.caminho_a?.m5_dealer_vs_flow_series || []).filter((pt) => pt && !pt.is_prev_day)}
+                                    />
+                                )}
                                 {/* Terminal completo: Empilhado / Lado a lado aqui (no manual fica na barra do topo). Issue #8. */}
                                 {typeof onChangeDualLayout === "function" && (
                                     <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 8 }}>
@@ -9085,6 +9102,7 @@ function IntradayCompassPanel({
                                         symKey="WIN"
                                         payload={winP}
                                         manualMode={isManualHost}
+                                        onLedger={onWinLedger}
                                         isSideBySide={dualLayout === "split"}
                                         sessionDateOverride={activeDate || compassData.selected_date || todayDateStr || ""}
                                         compassData={compassData}
@@ -9094,6 +9112,7 @@ function IntradayCompassPanel({
                                         symKey="WDO"
                                         payload={wdoP}
                                         manualMode={isManualHost}
+                                        onLedger={onWdoLedger}
                                         isSideBySide={dualLayout === "split"}
                                         sessionDateOverride={activeDate || compassData.selected_date || todayDateStr || ""}
                                         compassData={compassData}
