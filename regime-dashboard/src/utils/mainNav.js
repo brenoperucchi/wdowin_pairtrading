@@ -1,11 +1,12 @@
 // Barra de navegação principal (topo). Função pura: a regra de quem vê o quê fica testável.
-// Itens de gráfico: Magic Walls (tela principal), Radar Opções, Raio-X e Stat-Arb, cada um só se o plano libera.
+// Itens de gráfico: Magic Walls (tela principal) e Radar Opções, cada um só se o plano libera.
+// Raio-X e Stat-Arb saíram da barra (issue #8, 22/12/2026): continuam em ?tab=xray e ?tab=stat-arb, listados em /admin/sitemap.
 // Último item: Administração para o admin; para os demais, Assinatura (some se a sessão está restrita).
 import { WORKSPACE_TABS } from "./workspaceTabs.js";
 
 const CHART_ITEMS = [
     { key: "charts", label: "Magic Walls", tab: "" },
-    ...["OPTIONS_RADAR", "RAIO_X", "STAT_ARB"].map((id) => {
+    ...["OPTIONS_RADAR"].map((id) => {
         const t = WORKSPACE_TABS.find((w) => w.id === id);
         return { key: t.url, label: t.label, tab: t.url, feature: t.feature };
     }),

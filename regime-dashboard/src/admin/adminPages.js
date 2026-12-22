@@ -15,6 +15,7 @@ export const ADMIN_PAGES = [
     { key: "charts", label: "Gráficos", route: "charts" },
     { key: "users", label: "Logins", route: "adminUsers" },
     { key: "performance", label: "Velocidade", route: "adminPerformance" },
+    { key: "sitemap", label: "Sitemap", route: "adminSitemap" },
     { key: "marketingSettings", label: "Configuração", route: "adminMarketingSettings", group: "Marketing" },
     { key: "marketingTexts", label: "Textos da legenda", route: "adminMarketingTexts", group: "Marketing" },
     { key: "marketing", label: "Publicações", route: "adminMarketing", group: "Marketing" },

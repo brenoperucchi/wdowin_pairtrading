@@ -5,8 +5,9 @@ import { mainNavItems, activeNavKey } from "../src/utils/mainNav.js";
 const all = () => true;
 const keys = (c) => mainNavItems(c).map((i) => i.key);
 
-test("admin vê Magic Walls, Radar, Raio-X, Stat-Arb e Administração (sem Assinatura)", () => {
-    assert.deepEqual(keys({ isAdmin: true, restricted: false, canUse: all }), ["charts", "radar-opcoes", "xray", "stat-arb", "admin"]);
+// Issue #8 (22/12/2026): Raio-X e Stat-Arb saíram da barra do topo; o admin chega neles por /admin/sitemap.
+test("admin vê Magic Walls, Radar e Administração (sem Assinatura, sem Raio-X e Stat-Arb)", () => {
+    assert.deepEqual(keys({ isAdmin: true, restricted: false, canUse: all }), ["charts", "radar-opcoes", "admin"]);
 });
 
 test("usuário comum vê Assinatura no lugar de Administração", () => {
@@ -30,6 +31,7 @@ test("item ativo: rota manda; nos gráficos, ?tab= escolhe", () => {
     assert.equal(activeNavKey({ onSubscriptionPath: true }), "subscription");
     assert.equal(activeNavKey({ onChartsPath: true, tabParam: "" }), "charts");
     assert.equal(activeNavKey({ onChartsPath: true, tabParam: "cockpit" }), "charts");
-    assert.equal(activeNavKey({ onChartsPath: true, tabParam: "stat-arb" }), "stat-arb");
+    assert.equal(activeNavKey({ onChartsPath: true, tabParam: "radar-opcoes" }), "radar-opcoes");
+    assert.equal(activeNavKey({ onChartsPath: true, tabParam: "stat-arb" }), "charts");
     assert.equal(activeNavKey({}), "");
 });
