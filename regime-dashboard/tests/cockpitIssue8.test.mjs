@@ -1,0 +1,30 @@
+// Issue #8 do Miqueias (22/12/2026): limpeza do Cockpit no terminal completo. Garante que um merge não traga de volta.
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+
+const panel = fs.readFileSync(new URL("../src/components/IntradayCompassPanel.jsx", import.meta.url), "utf8");
+const app = fs.readFileSync(new URL("../src/App.jsx", import.meta.url), "utf8");
+
+test("sem Matador na barra superior", () => {
+    assert.doesNotMatch(app, /SetupMatadorPanel/);
+    assert.doesNotMatch(app, />\s*Matador\s*</);
+});
+
+test("sem botão e gaveta Walls: XX%, sem Viradas e sem Eventos Wall", () => {
+    for (const re of [/showEodScoreDrawer/, /showWindowFlips/, /showWallBattleLabels/, /Vol Normal/, />\s*Viradas\s*</, />\s*Eventos Wall\s*</]) {
+        assert.doesNotMatch(panel, re);
+    }
+});
+
+test("Walls sem polaridade e sem textos de Δ sobre a linha", () => {
+    assert.doesNotMatch(panel, /wallColorMode/);
+    assert.doesNotMatch(panel, /Walls polaridade/);
+    assert.doesNotMatch(panel, /deltaShort/);
+    assert.match(panel, /const lineStrokeCol = wallsHostLineCol;/);
+});
+
+test("Capital do dia e lado a lado continuam", () => {
+    assert.match(panel, /OpsCapitalDrawer/);
+    assert.match(app, /Lado a lado/);
+});

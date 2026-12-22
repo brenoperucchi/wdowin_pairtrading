@@ -285,7 +285,6 @@ function FluxoRealAsgChart({
             return !v;
         });
     };
-    const [showEodScoreDrawer, setShowEodScoreDrawer] = useState(false);
     const [showExtraLayers, setShowExtraLayers] = useState(false);
     const [eodAudit, setEodAudit] = useState(() => _EOD_AUDIT_CACHE);
     const [hoveredAuditDayIdx, setHoveredAuditDayIdx] = useState(null);
@@ -347,8 +346,6 @@ function FluxoRealAsgChart({
         setSelectedDivId(null);
         setPanOffsetRight(0);
     }, [sessionDate, symKey]);
-    const [showWindowFlips, setShowWindowFlips] = useState(false); // Linhas verticais de virada de fluxo (toggle)
-    const [showWallBattleLabels, setShowWallBattleLabels] = useState(false); // Escrita nos candles opcional (desativada na 5176)
     const [showSwingDivLines, setShowSwingDivLines] = useState(true); // Linhas de Divergência Topo/Fundo (F1->F2 / T1->T2) sincronizadas Preço x Fluxo
     // Divergências no gráfico (12/11/2026, versão final): só o motor oficial V3.2 (core/div_engines_view.py), o mesmo
     // que gera os trades do Sniper e do Especialista. "NENHUMA" = gráfico limpo (botão liga/desliga).
@@ -359,7 +356,6 @@ function FluxoRealAsgChart({
             return "v3.2";
         }
     });
-    const [wallColorMode, setWallColorMode] = useState("POLARIDADE"); // "POLARIDADE" (Smart Money) | "PINE" (#ffffff)
     const [candleColorMode, setCandleColorMode] = useState("TRADICIONAL"); // "TRADICIONAL" (padrão) | "JANELA" (fluxo Smart Money)
     const [flowSubMode, setFlowSubMode] = useState(() => (isDivSignalsHost() ? "SWING_DIVERGENCIA" : "JANELA_ASG"));
     const [smWinVisualMode, setSmWinVisualMode] = useState("HIST_LINE"); // "HIST_LINE" (Histograma + Linha) | "LINE" (Só Linha) | "HIST" (Só Histograma)
@@ -2103,14 +2099,6 @@ function FluxoRealAsgChart({
                                 <button
                                     type="button"
                                     className="mw-btn"
-                                    data-active={wallColorMode !== "PINE" ? "true" : "false"}
-                                    onClick={() => setWallColorMode(m => (m === "PINE" ? "POLARIDADE" : "PINE"))}
-                                >
-                                    {wallColorMode === "PINE" ? "Walls neutro" : "Walls polaridade"}
-                                </button>
-                                <button
-                                    type="button"
-                                    className="mw-btn"
                                     data-active="true"
                                     data-testid="flow-view"
                                     title="Subpainel de fluxo: com as operações (C1, V2...) ou a janela de fluxo em histograma e linha"
@@ -2148,30 +2136,6 @@ function FluxoRealAsgChart({
                                     {showReversalZones && <span className="mw-dot-accent" />}
                                     <span>{simpleMode ? "Zonas" : "Zonas Reversão"}</span>
                                 </button>
-                                {auditAsset && (() => {
-                                    const t20 = auditAsset.last20_touches || {};
-                                    const hp = Number(t20.hold_pct || 0);
-                                    const dotCol = hp >= 55 ? "#4cc38a" : hp >= 45 ? "#d4a259" : "#e5484d";
-                                    const hwTxt = fmtNum(auditAsset.adaptive_half_width_pts || 0, dec);
-                                    return (
-                                        <button
-                                            type="button"
-                                            className="mw-btn mw-mono"
-                                            data-active={showEodScoreDrawer ? "true" : "false"}
-                                            onClick={() => setShowEodScoreDrawer(v => !v)}
-                                            title="Abrir/fechar desempenho das Walls nos últimos 20 toques e volatilidade"
-                                            style={{ fontSize: 11.5 }}
-                                        >
-                                            <span style={{ width: 7, height: 7, borderRadius: "50%", background: dotCol, display: "inline-block" }} />
-                                            <span>
-                                                {simpleMode
-                                                    ? `Walls: ${hp.toFixed(0)}% · ${auditAsset.high_vol_mode ? "Alta Vol" : "Vol Normal"}`
-                                                    : `20t W2/W3: ${hp.toFixed(0)}% (${t20.hold_cnt || 0}/${t20.total || 0}) · ±${hwTxt}`}
-                                            </span>
-                                            <span style={{ opacity: 0.7 }}>{showEodScoreDrawer ? "▴" : "▾"}</span>
-                                        </button>
-                                    );
-                                })()}
                             </>
                         )}
                         {(!simpleMode || showExtraLayers) && (
@@ -2218,26 +2182,6 @@ function FluxoRealAsgChart({
                                         {showNweLine && <span className="mw-dot-accent" />}
                                         <span>Média NWE</span>
                                     </button>
-                                )}
-                                {!isWallsHost && (
-                                    <>
-                                        <button
-                                            type="button"
-                                            className="mw-btn"
-                                            data-active={showWindowFlips ? "true" : "false"}
-                                            onClick={() => setShowWindowFlips(v => !v)}
-                                        >
-                                            Viradas
-                                        </button>
-                                        <button
-                                            type="button"
-                                            className="mw-btn"
-                                            data-active={showWallBattleLabels ? "true" : "false"}
-                                            onClick={() => setShowWallBattleLabels(v => !v)}
-                                        >
-                                            Eventos Wall
-                                        </button>
-                                    </>
                                 )}
                             </>
                         )}
@@ -2308,197 +2252,6 @@ function FluxoRealAsgChart({
                 </div>
             </div>
 
-            {enableReversalZones && showEodScoreDrawer && auditAsset && (() => {
-                const ls = auditAsset.last_session || {};
-                const t20 = auditAsset.last20_touches || {};
-                const w1_20 = auditAsset.last20_touches_w1 || {};
-                const w1Fb = Boolean(auditAsset.w1_fallback_active);
-                const base = auditAsset.window_baseline || {};
-                const strip = Array.isArray(auditAsset.daily_strip_20d) ? auditAsset.daily_strip_20d : [];
-                const maxRng = Math.max(0.5, ...strip.map(s => Number(s.range_pct || 0)));
-                const selIdx = hoveredAuditDayIdx !== null && strip[hoveredAuditDayIdx] ? hoveredAuditDayIdx : (strip.length - 1);
-                const selDay = strip[selIdx] || null;
-                const isHv = Boolean(auditAsset.high_vol_mode);
-                const hwTxt = fmtNum(auditAsset.adaptive_half_width_pts || 0, dec);
-                const extTxt = fmtNum(auditAsset.extension_beyond_pts || 0, dec);
-                const holdColor = Number(t20.hold_pct || 0) >= 55 ? "#4cc38a" : "#d4a259";
-                const revMean = Number(t20.mean_rev60 || 0);
-                return (
-                    <div style={{
-                        background: "var(--mw-chrome)",
-                        borderBottom: "1px solid var(--mw-border, rgba(255,255,255,0.08))",
-                        padding: "12px 16px",
-                        display: "flex",
-                        flexDirection: "column",
-                        gap: 10,
-                        fontSize: 12,
-                    }}>
-                        {/* Cabeçalho claro */}
-                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                            <span style={{ fontWeight: 600, color: "var(--mw-text-1)", fontSize: 12.5 }}>
-                                Desempenho das Walls · Últimos 20 toques
-                            </span>
-                            <button
-                                type="button"
-                                className="mw-btn"
-                                onClick={() => setShowEodScoreDrawer(false)}
-                                style={{ height: 22, padding: "0 8px", fontSize: 11 }}
-                                title="Fechar resumo"
-                            >
-                                Fechar ×
-                            </button>
-                        </div>
-
-                        {/* 3 cards principais em português direto */}
-                        <div style={{
-                            display: "grid",
-                            gridTemplateColumns: "repeat(auto-fit, minmax(175px, 1fr))",
-                            gap: 8,
-                        }}>
-                            <div style={{
-                                padding: "8px 10px",
-                                borderRadius: 6,
-                                background: "var(--mw-card)",
-                                border: "1px solid var(--mw-hairline)",
-                                display: "flex",
-                                flexDirection: "column",
-                                gap: 3,
-                            }}>
-                                <span style={{ fontSize: 11, color: "var(--mw-text-3)" }}>Walls fortes seguraram</span>
-                                <span className="mw-mono" style={{ fontSize: 15, fontWeight: 700, color: holdColor }}>
-                                    {`${Number(t20.hold_pct || 0).toFixed(0)}% `}
-                                    <span style={{ fontSize: 11.5, fontWeight: 500, color: "var(--mw-text-2)" }}>
-                                        {`(${t20.hold_cnt || 0} de ${t20.total || 0} toques)`}
-                                    </span>
-                                </span>
-                                <span className="mw-mono" style={{ fontSize: 11, color: "var(--mw-text-2)" }}>
-                                    {`Reversão média ${revMean >= 0 ? "+" : ""}${fmtNum(revMean, dec)} pts (60m)`}
-                                </span>
-                            </div>
-
-                            <div style={{
-                                padding: "8px 10px",
-                                borderRadius: 6,
-                                background: "var(--mw-card)",
-                                border: "1px solid var(--mw-hairline)",
-                                display: "flex",
-                                flexDirection: "column",
-                                gap: 3,
-                            }}>
-                                <span style={{ fontSize: 11, color: "var(--mw-text-3)" }}>Volatilidade (20 dias)</span>
-                                <span style={{ fontSize: 14, fontWeight: 600, color: isHv ? "#d4a259" : "#4cc38a" }}>
-                                    {isHv ? "Alta Volatilidade" : "Volatilidade Normal"}
-                                </span>
-                                <span className="mw-mono" style={{ fontSize: 11, color: "var(--mw-text-2)" }}>
-                                    {`Média ${Number(auditAsset.range_20d_pct || 0).toFixed(2)}%/dia · Zona ±${hwTxt} pts`}
-                                </span>
-                            </div>
-
-                            <div style={{
-                                padding: "8px 10px",
-                                borderRadius: 6,
-                                background: "var(--mw-card)",
-                                border: "1px solid var(--mw-hairline)",
-                                display: "flex",
-                                flexDirection: "column",
-                                gap: 3,
-                            }}>
-                                <span style={{ fontSize: 11, color: "var(--mw-text-3)" }}>{`Último pregão (${ls.label || "—"})`}</span>
-                                <span className="mw-mono" style={{ fontSize: 13.5, fontWeight: 600 }}>
-                                    <strong style={{ color: "#4cc38a" }}>{`${ls.hold_cnt || 0} seguraram`}</strong>
-                                    <span style={{ color: "var(--mw-text-3)" }}>{" / "}</span>
-                                    <strong style={{ color: "#e5484d" }}>{`${ls.break_cnt || 0} romperam`}</strong>
-                                </span>
-                                <span className="mw-mono" style={{ fontSize: 11, color: "var(--mw-text-2)" }}>
-                                    {`Range ${fmtNum(ls.day_range_pts || 0, dec)} (${Number(ls.day_range_pct || 0).toFixed(2)}%) · ${ls.is_strong_trend ? "Tendência Forte" : "Rotação"}`}
-                                </span>
-                            </div>
-                        </div>
-
-                        {/* Faixa técnica exclusiva do modo Pro */}
-                        {!simpleMode && (
-                            <div className="mw-mono" style={{
-                                display: "flex",
-                                flexWrap: "wrap",
-                                gap: 12,
-                                fontSize: 11,
-                                color: "var(--mw-text-3)",
-                                padding: "4px 8px",
-                                borderRadius: 4,
-                                background: "rgba(19, 23, 32, 0.7)",
-                                border: "1px solid var(--mw-hairline)",
-                            }}>
-                                {Number(w1_20.total || 0) > 0 && (
-                                    <span>{`W1: ${Number(w1_20.hold_pct || 0).toFixed(0)}% (${w1_20.hold_cnt || 0}/${w1_20.total || 0})`}</span>
-                                )}
-                                <span>{`Base ${base.sessions || 100}d: ${Number(base.hold_pct || 0).toFixed(1)}%`}</span>
-                                <span style={{ color: w1Fb ? "#4cc38a" : "var(--mw-text-3)" }}>
-                                    {w1Fb ? "Fallback W1: ATIVO (≥55%)" : "Fallback W1: OFF (<55%)"}
-                                </span>
-                                {isHv && <span>{`W2 estende +${extTxt}→MidWall`}</span>}
-                                <span>{`Tendência forte: ${auditAsset.strong_trend_20d_cnt || 0}/20 dias`}</span>
-                            </div>
-                        )}
-
-                        {/* Legenda das barrinhas + detalhe do dia selecionado */}
-                        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8, fontSize: 11 }}>
-                            <div style={{ display: "flex", alignItems: "center", gap: 10, color: "var(--mw-text-3)", flexWrap: "wrap" }}>
-                                <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                                    <span style={{ width: 8, height: 8, borderRadius: 2, background: "#38bdf8", display: "inline-block" }} />
-                                    Rotação
-                                </span>
-                                <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                                    <span style={{ width: 8, height: 8, borderRadius: 2, background: "#e5484d", display: "inline-block" }} />
-                                    Tendência Forte
-                                </span>
-                                <span>· Números = segurou / rompeu</span>
-                            </div>
-                            {selDay && (
-                                <span className="mw-mono" style={{ color: "var(--mw-text-1)", fontSize: 11 }}>
-                                    {`Dia ${selDay.label} · Range ${Number(selDay.range_pct || 0).toFixed(2)}% · ${selDay.is_strong_trend ? "Tendência Forte" : "Rotação"} · ${selDay.hold_cnt} seguraram / ${selDay.break_cnt} romperam`}
-                                </span>
-                            )}
-                        </div>
-
-                        {strip.length > 0 && (
-                            <div style={{ display: "flex", alignItems: "flex-end", gap: 4, height: 42, paddingTop: 2 }}>
-                                {strip.map((dItem, dIdx) => {
-                                    const barH = Math.max(8, Math.round((Number(dItem.range_pct || 0) / maxRng) * 28));
-                                    const barCol = dItem.is_strong_trend ? "#e5484d" : "#38bdf8";
-                                    const isSel = dIdx === selIdx;
-                                    return (
-                                        <div
-                                            key={dItem.date || dIdx}
-                                            onMouseEnter={() => setHoveredAuditDayIdx(dIdx)}
-                                            onClick={() => setHoveredAuditDayIdx(dIdx)}
-                                            style={{
-                                                flex: 1,
-                                                minWidth: 16,
-                                                display: "flex",
-                                                flexDirection: "column",
-                                                alignItems: "center",
-                                                gap: 2,
-                                                cursor: "pointer",
-                                                outline: isSel ? "1px solid rgba(238,240,245,0.55)" : "none",
-                                                borderRadius: 3,
-                                                padding: "1px 0",
-                                            }}
-                                            title={`${dItem.label}: Range ${Number(dItem.range_pct || 0).toFixed(2)}% · ${dItem.hold_cnt} seguraram / ${dItem.break_cnt} romperam`}
-                                        >
-                                            <div style={{ height: 28, display: "flex", alignItems: "flex-end" }}>
-                                                <div style={{ width: 9, height: barH, borderRadius: "2px 2px 0 0", background: barCol }} />
-                                            </div>
-                                            <span className="mw-mono" style={{ fontSize: 9.5, color: "var(--mw-text-3, #848da2)", lineHeight: 1 }}>
-                                                {`${dItem.hold_cnt}/${dItem.break_cnt}`}
-                                            </span>
-                                        </div>
-                                    );
-                                })}
-                            </div>
-                        )}
-                    </div>
-                );
-            })()}
 
             {/* ── GRÁFICO PRINCIPAL INTERATIVO INK AZUL ── */}
             <svg
@@ -3145,33 +2898,13 @@ function FluxoRealAsgChart({
                         const yTop = Math.max(p1Top, toY1(Math.min(maxP, z.topP)));
                         const yBot = Math.min(p1Bot, toY1(Math.max(minP, z.botP)));
                         const hBand = Math.max(5, yBot - yTop);
-                        const isWhiteWallMode = isWallsHost || wallColorMode === "PINE" || z.isNeutral;
-                        const col = isWallsHost
-                            ? (z.isMid ? "#8b9bb0" : "#eef0f5")
-                            : (isWhiteWallMode ? "#eef0f5" : (z.isSell ? "#e5484d" : "#4cc38a"));
+                        // Issue #8: zonas sem polaridade (sem verde/vermelho) nas duas visões
                         const fillRgba = isWallsHost
                             ? "rgba(241, 245, 249, 0.075)"
-                            : (isWhiteWallMode
-                                ? (z.isStrong ? "rgba(255, 255, 255, 0.06)" : (z.isMid ? "rgba(255, 255, 255, 0.025)" : "rgba(255, 255, 255, 0.04)"))
-                                : (z.isSell
-                                    ? (z.isStrong ? "rgba(255, 56, 96, 0.13)" : (z.isMid ? "rgba(255, 56, 96, 0.05)" : "rgba(255, 56, 96, 0.08)"))
-                                    : (z.isStrong ? "rgba(0, 232, 122, 0.13)" : (z.isMid ? "rgba(0, 232, 122, 0.05)" : "rgba(0, 232, 122, 0.08)"))));
-                        const borderDash = z.isMid ? "3,3" : "none";
+                            : (z.isStrong ? "rgba(255, 255, 255, 0.06)" : (z.isMid ? "rgba(255, 255, 255, 0.025)" : "rgba(255, 255, 255, 0.04)"));
                         return (
                             <g key={z.key}>
                                 <rect x={padL} y={yTop} width={plotW} height={hBand} fill={fillRgba} />
-                                {!isWallsHost && z.isStrong && !z.isNeutral && (
-                                    <line
-                                        x1={padL}
-                                        y1={z.isSell ? yBot : yTop}
-                                        x2={padL + plotW}
-                                        y2={z.isSell ? yBot : yTop}
-                                        stroke={col}
-                                        strokeWidth="0.7"
-                                        strokeDasharray={borderDash}
-                                        strokeOpacity="0.35"
-                                    />
-                                )}
                             </g>
                         );
                     });
@@ -3483,17 +3216,6 @@ function FluxoRealAsgChart({
                     const isPrimaryWall = !isMid && !isGammaFlip && (wWidth >= 3 || isLocalCall || isLocalPut || localTier === "PRIMARY");
                     const isSecondaryWall = !isMid && !isGammaFlip && !isPrimaryWall && (wWidth === 2 || isStrikeFlip || localTier === "SECONDARY");
 
-                    const pineCol = isGammaFlip ? "#d4a259"
-                        : wType === "MaxGamma" ? "#38bdf8"
-                            : wType === "MinGamma" ? "#e5484d"
-                                : isMid ? "#848da2" : "#eef0f5";
-                    const polCol = isGammaFlip
-                        ? "#d4a259"
-                        : w.is_exhausted
-                            ? "#848da2"
-                            : isNeutral
-                                ? pineCol
-                                : (isSell ? "#e5484d" : "#4cc38a");
                     const wallsHostLineCol = isGammaFlip
                         ? "#d4a259"
                         : isMid
@@ -3520,77 +3242,17 @@ function FluxoRealAsgChart({
                             : isSecondaryWall
                                 ? "rgba(238, 240, 245, 0.34)"
                                 : "rgba(238, 240, 245, 0.16)";
-                    const col = isWallsHost
-                        ? wallsHostTagCol
-                        : (wallColorMode === "PINE" ? pineCol : polCol);
-                    const lineStrokeCol = isWallsHost
-                        ? wallsHostLineCol
-                        : col;
-                    const textCol = (!isWallsHost && wallColorMode !== "PINE" && w.is_trap) ? "#fbbf24" : col;
+                    // Issue #8: Walls por hierarquia estrutural GEX nas duas visões (sem polaridade, sem textos e sem Δ)
+                    const lineStrokeCol = wallsHostLineCol;
 
-                    const isStrong = w.smart_stage === "FORTE" && !w.is_exhausted;
                     const strokeW = isGammaFlip
                         ? 2.0
                         : isMid
                             ? 0.85
-                            : isWallsHost
-                                ? (isPrimaryWall ? 2.4 : (isSecondaryWall ? 1.55 : 0.85))
-                                : Math.max(1.2, Math.min(3.0, wWidth * (isStrong ? 0.95 : 0.85)));
+                            : (isPrimaryWall ? 2.4 : (isSecondaryWall ? 1.55 : 0.85));
                     const isDashed = !isGammaFlip && (w.style === "dashed" || isMid || Boolean(w.is_exhausted));
                     const hideRightAxisTag = Math.abs(yW - lastY) < 15 || yW > p1Bot - 20;
 
-                    const instD = Number(w.inst_delta || 0);
-                    const absD = Math.abs(instD);
-                    const instTot = Number(w.inst_total_vol || 0);
-                    const signD = instD > 0 ? "+" : "-";
-                    const deltaShort = absD >= 1000
-                        ? `Δ${signD}${(absD / 1000).toFixed(absD >= 10000 ? 0 : 1)}k`
-                        : absD > 0
-                            ? `Δ${signD}${fmtNum(absD, 0)}`
-                            : "";
-                    const dirArrow = instD > 0 ? " ▲" : (instD < 0 ? " ▼" : "");
-                    const deltaCol = wallColorMode === "PINE"
-                        ? pineCol
-                        : (instD > 0 ? "#4cc38a" : (instD < 0 ? "#e5484d" : col));
-
-                    const shortTag = isMid ? "Mid" : (wType === "Wall" ? "MW" : wType);
-                    const pVerdictRaw = stripUiEmoji(w.player_verdict);
-                    const pVerdict = isWallsHost && pVerdictRaw && !/aguardando toque/i.test(pVerdictRaw)
-                        ? pVerdictRaw
-                        : "";
-                    const verdictStr = (wType === "Wall" || wType === "MidWall" || isMid)
-                        ? (pVerdict || w.live_verdict || "")
-                        : "";
-                    const rightInnerLabel = verdictStr
-                        ? `${shortTag} · ${verdictStr}`
-                        : shortTag;
-                    const hasDeltaInfo = (absD > 0 || instTot > 0) && Boolean(deltaShort);
-                    const instAggrW = Number(w.inst_aggr_delta ?? instD);
-                    const instPassW = Number(w.inst_pass_delta ?? 0);
-                    const retDeltaW = Number(w.ret_delta ?? 0);
-                    const hftChurnW = Number(w.hft_churn_pct ?? 0);
-                    const rlpShareW = Number(w.rlp_share_pct ?? w.rlp_pct ?? 0);
-                    const hftDeltaW = Number(w.hft_delta ?? 0);
-                    const rlpDeltaW = Number(w.rlp_delta ?? Math.round(-retDeltaW * (rlpShareW / 100.0)));
-                    const fmtShortK = (val) => {
-                        const av = Math.abs(Number(val || 0));
-                        const sg = Number(val || 0) >= 0 ? "+" : "-";
-                        return av >= 1000 ? `${sg}${(av / 1000).toFixed(av >= 10000 ? 0 : 1)}k` : `${sg}${Math.round(av)}`;
-                    };
-                    const profit4PlayerSub = isWallsHost && (Math.abs(instAggrW) > 0 || Math.abs(instPassW) > 0 || Math.abs(retDeltaW) > 0 || Math.abs(hftDeltaW) > 0)
-                        ? `Agr:${fmtShortK(instAggrW)} Pas:${fmtShortK(instPassW)} · Var:${fmtShortK(retDeltaW)} · HFT:${fmtShortK(hftDeltaW)} · RLP:${fmtShortK(rlpDeltaW)}`
-                        : "";
-                    const profit4PlayerHoverExtra = isWallsHost && profit4PlayerSub
-                        ? ` (Giro bruto: HFT ${Math.round(hftChurnW)}% | RLP ${Math.round(rlpShareW)}%)`
-                        : "";
-                    const belowLineDeltaText = profit4PlayerSub
-                        ? (hideRightAxisTag ? `${fmtNum(w.price, dec)} · ${profit4PlayerSub}` : profit4PlayerSub)
-                        : hasDeltaInfo
-                            ? (hideRightAxisTag ? `${fmtNum(w.price, dec)} · ${deltaShort}${dirArrow}` : `${deltaShort}${dirArrow}`)
-                            : (hideRightAxisTag ? `${fmtNum(w.price, dec)}` : "");
-                    const topBrokersTitle = isWallsHost && Array.isArray(w.top_wall_brokers) && w.top_wall_brokers.length > 0
-                        ? ` | Top Players na Wall: ${w.top_wall_brokers.map(tb => `${tb.broker} (${tb.net >= 0 ? "+" : ""}${Math.round(tb.net)})`).join(", ")}`
-                        : "";
 
                     const gexTitleStr = w.gex_formatted ? ` (${w.gex_formatted})` : "";
                     const structTitle = isLocalCall
@@ -3613,7 +3275,7 @@ function FluxoRealAsgChart({
                     return (
                         <g key={`pine-wall-${i}`}>
                             <title>{`${structTitle} @ ${fmtNum(w.price, dec)}`}</title>
-                            {isWallsHost && (isLocalCall || isLocalPut) && (
+                            {(isLocalCall || isLocalPut) && (
                                 <line
                                     x1={padL}
                                     y1={yW}
@@ -3632,39 +3294,8 @@ function FluxoRealAsgChart({
                                 stroke={lineStrokeCol}
                                 strokeWidth={strokeW}
                                 strokeDasharray={isDashed ? "4,4" : "none"}
-                                opacity={isWallsHost ? "1" : (isGammaFlip ? "0.94" : isNeutral ? (isMid ? "0.45" : "0.68") : (isMid ? "0.80" : "0.95"))}
+                                opacity="1"
                             />
-                            {/* Camadas de escrita acima/abaixo da Wall desativadas na 5176 (apenas linhas limpas + preço na escala direita) */}
-                            {!isWallsHost && (
-                                <>
-                                    <text
-                                        x={padL + plotW - 6}
-                                        y={yW - 3.5}
-                                        textAnchor="end"
-                                        fill={textCol}
-                                        fontSize={isMid ? "7.2" : "7.8"}
-                                        fontWeight="bold"
-                                        fontFamily="monospace"
-                                        opacity={isNeutral ? "0.68" : "0.96"}
-                                    >
-                                        {rightInnerLabel}
-                                    </text>
-                                    {belowLineDeltaText && (
-                                        <text
-                                            x={padL + plotW - 6}
-                                            y={yW + 9.5}
-                                            textAnchor="end"
-                                            fill={hasDeltaInfo ? deltaCol : col}
-                                            fontSize={isMid ? "7.3" : "7.8"}
-                                            fontWeight="bold"
-                                            fontFamily="monospace"
-                                            opacity="0.98"
-                                        >
-                                            {belowLineDeltaText}
-                                        </text>
-                                    )}
-                                </>
-                            )}
                             {/* Etiqueta de Preço no Eixo Y Direito */}
                             {!hideRightAxisTag && (
                                 <g>
@@ -3675,9 +3306,9 @@ function FluxoRealAsgChart({
                                             width={padR - 8}
                                             height={16}
                                             rx="4"
-                                            fill={isWallsHost ? wallsHostTagBg : (isGammaFlip ? "#211d17" : "#131720")}
-                                            stroke={isWallsHost ? wallsHostTagBorder : (isGammaFlip ? "rgba(212, 162, 89, 0.55)" : "rgba(238, 240, 245, 0.24)")}
-                                            strokeWidth={(isWallsHost && isPrimaryWall) ? "1.3" : "1"}
+                                            fill={wallsHostTagBg}
+                                            stroke={wallsHostTagBorder}
+                                            strokeWidth={isPrimaryWall ? "1.3" : "1"}
                                         />
                                     ) : (
                                         <line
@@ -3693,9 +3324,9 @@ function FluxoRealAsgChart({
                                         x={padL + plotW + 4 + (padR - 8) / 2}
                                         y={yW + 3.5}
                                         textAnchor="middle"
-                                        fill={isWallsHost ? wallsHostTagCol : (isGammaFlip ? "#d4a259" : isMid ? "#9aa5b6" : "#eef0f5")}
+                                        fill={wallsHostTagCol}
                                         fontSize={isNarrow ? "9.5" : "10"}
-                                        fontWeight={(isGammaFlip || (isWallsHost && (isPrimaryWall || isLocalCall || isLocalPut || isStrikeFlip))) ? "700" : (isWallsHost && isSecondaryWall ? "600" : "500")}
+                                        fontWeight={(isGammaFlip || isPrimaryWall || isLocalCall || isLocalPut || isStrikeFlip) ? "700" : (isSecondaryWall ? "600" : "500")}
                                         fontFamily="var(--mono)"
                                     >
                                         {fmtNum(w.price, dec)}
@@ -3830,18 +3461,6 @@ function FluxoRealAsgChart({
                         const xStart = toX(fl.idx);
                         return (
                             <g key={`flip-cross-${fIdx}`}>
-                                {!isPreMarketChart && showWindowFlips && (
-                                    <line
-                                        x1={xStart}
-                                        y1={p1Top}
-                                        x2={xStart}
-                                        y2={p3Bot}
-                                        stroke="#d4a259"
-                                        strokeWidth="1.0"
-                                        strokeDasharray="4,3"
-                                        strokeOpacity="0.55"
-                                    />
-                                )}
                                 {!isWallsHost && flowSubMode === "JANELA_ASG" && yZeroWave >= flowPlotTop && yZeroWave <= flowPlotBot && (
                                     <circle cx={xStart} cy={yZeroWave} r="2.6" fill="#d4a259" stroke="#0e1118" strokeWidth="0.8" opacity="0.9" />
                                 )}
@@ -4056,104 +3675,6 @@ function FluxoRealAsgChart({
                     );
                 })}
 
-                {/* ── CAMADA A: MÚLTIPLAS MARCAÇÕES DINÂMICAS DAS BATALHAS NA WALL AO LONGO DOS CANDLES (DESATIVADO NA 5176 PARA LEITURA LIMPA) ── */}
-                {!isWallsHost && showWallBattleLabels && (() => {
-                    const seenByCandle = new Set();
-                    const markers = [];
-
-                    nearbyWalls.forEach((w) => {
-                        if (!Array.isArray(w.dynamic_events) || w.dynamic_events.length === 0) return;
-                        const wType = String(w.type || "Wall");
-                        const isMid = wType.toLowerCase().includes("mid") || String(w.label || "").toUpperCase() === "MIDLEWALL";
-                        // Prioriza todas as MagicWalls principais e MidWalls com participação institucional
-                        if (isMid && Number(w.inst_total_vol || 0) <= 0 && w.smart_bias === "NEUTRAL") return;
-
-                        // Mantém até as 4 batalhas mais recentes daquela Wall visíveis para leitura dinâmica limpa
-                        const evSlice = w.dynamic_events.slice(-4);
-                        evSlice.forEach((ev) => {
-                            const dedupKey = `${ev.idx}_${ev.dir}`;
-                            if (seenByCandle.has(dedupKey)) return;
-                            seenByCandle.add(dedupKey);
-                            markers.push({
-                                ...ev,
-                                wallPrice: w.price,
-                                isMid,
-                            });
-                        });
-                    });
-
-                    return markers.map((mk, mIdx) => {
-                        const pt = series[mk.idx];
-                        if (!pt) return null;
-                        const x = toX(mk.idx);
-                        const yWall = toY1(mk.wallPrice);
-                        if (yWall < p1Top + 8 || yWall > p1Bot - 8) return null;
-
-                        const isTrap = mk.type.startsWith("VIOLINADA");
-                        const isBreak = mk.type.startsWith("ROMPEU");
-                        const isBuyDir = mk.dir > 0;
-                        const col = isTrap
-                            ? "#d4a259"
-                            : (isBreak
-                                ? (isBuyDir ? "#38bdf8" : "#e5484d")
-                                : (isBuyDir ? "#4cc38a" : "#e5484d"));
-
-                        const yH = toY1(pt.high || pt.close);
-                        const yL = toY1(pt.low || pt.close);
-                        const rawBadgeY = isBuyDir
-                            ? Math.min(p1Bot - 13, Math.max(yWall + 4, yL + 3))
-                            : Math.max(p1Top + 3, Math.min(yWall - 15, yH - 14));
-
-                        const txt = mk.label || "Defendeu";
-                        const boxW = Math.max(44, txt.length * 4.3 + 6);
-                        const boxX = Math.max(padL + 2, Math.min(padL + plotW - boxW - 4, x - boxW / 2));
-
-                        return (
-                            <g key={`wall-dyn-ev-${mIdx}`} pointerEvents="none">
-                                <circle
-                                    cx={x}
-                                    cy={yWall}
-                                    r={mk.isMid ? "2.3" : "2.9"}
-                                    fill={col}
-                                    stroke="#060a0f"
-                                    strokeWidth="1"
-                                />
-                                <line
-                                    x1={x}
-                                    y1={yWall}
-                                    x2={x}
-                                    y2={isBuyDir ? rawBadgeY : rawBadgeY + 11}
-                                    stroke={col}
-                                    strokeWidth="0.8"
-                                    strokeDasharray="2,1"
-                                    strokeOpacity="0.75"
-                                />
-                                <rect
-                                    x={boxX}
-                                    y={rawBadgeY}
-                                    width={boxW}
-                                    height={11}
-                                    rx="2.5"
-                                    fill="#070c12"
-                                    fillOpacity="0.90"
-                                    stroke={col}
-                                    strokeWidth="0.75"
-                                />
-                                <text
-                                    x={boxX + boxW / 2}
-                                    y={rawBadgeY + 8}
-                                    textAnchor="middle"
-                                    fill={col}
-                                    fontSize="6.7"
-                                    fontWeight="bold"
-                                    fontFamily="monospace"
-                                >
-                                    {txt}
-                                </text>
-                            </g>
-                        );
-                    });
-                })()}
 
                 {/* ── ENVELOPE COMPLETO DA MÉDIA NWE (NWE30 NA 5176 | NWE40 NA 5174: UPPER, CENTER, LOWER) ── */}
                 {showNweLine && (() => {

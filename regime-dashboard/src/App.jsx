@@ -5,7 +5,6 @@ import ZScoreChart from "./components/ZScoreChart";
 import RegimeHealthPanel from "./components/RegimeHealthPanel";
 import SignalHistogram from "./components/SignalHistogram";
 import IndexChart from "./components/IndexChart";
-import SetupMatadorPanel from "./components/SetupMatadorPanel";
 import IntradayCompassPanel from "./components/IntradayCompassPanel";
 import LiveTradingCalendar from "./components/LiveTradingCalendar";
 import StatArbBacktest2026Panel from "./components/StatArbBacktest2026Panel";
@@ -169,7 +168,6 @@ export default function App() {
     const histogramChartRef = useRef(null);
     const indexChartRef = useRef(null);
     const flowAccelerationChartRef = useRef(null);
-    const [showSetup, setShowSetup] = useState(false);
     const [tabParam, setTabParam] = useUrlParam("tab");
     // Abas que o plano libera (Admin > Planos). Se o endereço pede uma aba que não é do plano, abre a primeira liberada.
     const allowedWorkspaceTabs = WORKSPACE_TABS.filter((t) => userCan(t.feature));
@@ -976,17 +974,6 @@ export default function App() {
                                 ? "WIN × WDO · B3"
                                 : `${meta.symbol_a} × ${meta.symbol_b} · ${meta.timeframe}`}
                         </span>
-                        {!isManual && !isWallsFlow && userCan("matador") && (
-                            <button
-                                type="button"
-                                className="mw-btn mw-btn-secondary"
-                                data-active={showSetup ? "true" : "false"}
-                                onClick={() => setShowSetup(s => !s)}
-                                title="Ver regras"
-                            >
-                                Matador
-                            </button>
-                        )}
                     </div>
 
                     {isManual && (
@@ -1225,7 +1212,6 @@ export default function App() {
                 {/* ——— Main content ———————————————————————————————————————————————————————————— */}
                 <div className="mw-main" style={{ flex: 1, padding: "16px 24px 20px 24px", display: "flex", flexDirection: "column", gap: 16, minWidth: 0, maxWidth: "100%", boxSizing: "border-box" }}>
 
-                    {!isManual && !isWallsFlow && showSetup && <SetupMatadorPanel tradeEngine={data?.trade_engine} />}
 
                     {((isManual && manualSection === "WALLS" && effectiveAssetView !== "WDO") || (!isManual && (workspaceTab === "COCKPIT" || workspaceTab === "RAIO_X"))) && (
                         <BovaOptionsContextBar
