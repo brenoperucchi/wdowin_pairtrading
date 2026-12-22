@@ -53,7 +53,7 @@ const DRAWER_W = 356;
  * Tudo vem do registro do motor único (core/div_ops_ledger.py), as mesmas operações desenhadas no gráfico. Começa com
  * todas as estratégias juntas e deixa escolher uma só (pedido do Breno, 18/12/2026); cada operação traz MFE e MAE.
  */
-export default function OpsCapitalDrawer({ open, onToggle, asset, ledger, bars, container, anchorRef }) {
+export default function OpsCapitalDrawer({ open, onToggle, asset, ledger, bars, container, anchorRef, header = null }) {
     const [contracts, setContracts] = useState(1);
     const [choice, setChoice] = useState("todas");
     const [order, setOrder] = useState("desc");
@@ -145,6 +145,8 @@ export default function OpsCapitalDrawer({ open, onToggle, asset, ledger, bars, 
                     overflow: "hidden",
                 }}
             >
+                {/* leitura do fluxo (janela Smart Money e agressão da sessão), acima do capital; sem operações */}
+                {header}
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
                     <div>
                         <div style={{ fontSize: 13, fontWeight: 600, color: "var(--mw-text-1)" }}>Capital do dia · {asset}</div>

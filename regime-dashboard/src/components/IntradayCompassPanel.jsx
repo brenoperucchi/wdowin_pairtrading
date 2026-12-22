@@ -285,7 +285,11 @@ function FluxoRealAsgChart({
             return !v;
         });
     };
-    const [showExtraLayers, setShowExtraLayers] = useState(false);
+    // Camadas recolhidas por padrão, como no painel do Miqueias: fica à vista só o botão Operações; o resto (cor dos
+    // candles, barras, fluxo, MidWalls, zonas, volume, médias e linhas) abre no "Camadas". Estado na URL: ?camadas=1.
+    const [camadasParam, setCamadasParam] = useUrlParam("camadas");
+    const showExtraLayers = camadasParam === "1";
+    const setShowExtraLayers = (fn) => setCamadasParam((typeof fn === "function" ? fn(showExtraLayers) : fn) ? "1" : "");
     const [eodAudit, setEodAudit] = useState(() => _EOD_AUDIT_CACHE);
     const [hoveredAuditDayIdx, setHoveredAuditDayIdx] = useState(null);
     useEffect(() => {
@@ -1844,6 +1848,14 @@ function FluxoRealAsgChart({
                     bars={m5RawSeries.filter((pt) => pt && !pt.is_prev_day)}
                     container={isFull && !fullFallback ? chartBoxRef.current : undefined}
                     anchorRef={svgRef}
+                    header={(
+                        <AsgCockpitHud
+                            flowOnly
+                            symKey={symKey}
+                            payload={compassData?.[symKey] || {}}
+                            asgHud={compassData?.[symKey]?.caminho_a?.asg_hud || {}}
+                        />
+                    )}
                 />
             )}
 
@@ -2080,7 +2092,7 @@ function FluxoRealAsgChart({
 
                     {/* Camadas do gráfico */}
                     <div className="mw-track mw-track-wrap" role="group" aria-label={`Camadas ${symKey}`}>
-                        <button
+                        {showExtraLayers && <button
                             type="button"
                             className="mw-btn"
                             data-testid="candle-palette"
@@ -2089,8 +2101,8 @@ function FluxoRealAsgChart({
                             title="Cor dos candles: coloridos (alta verde, baixa vermelha) ou branco/cinza"
                         >
                             {candleLabel(candlePalette)}
-                        </button>
-                        {!isWallsHost && (
+                        </button>}
+                        {!isWallsHost && showExtraLayers && (
                             <>
                                 <button
                                     type="button"
@@ -2116,7 +2128,7 @@ function FluxoRealAsgChart({
                                 </button>
                             </>
                         )}
-                        {(!simpleMode || showExtraLayers) && (
+                        {showExtraLayers && (
                             <button
                                 type="button"
                                 className="mw-btn"
@@ -2128,7 +2140,7 @@ function FluxoRealAsgChart({
                                 <span>MidWalls</span>
                             </button>
                         )}
-                        {enableReversalZones && (
+                        {enableReversalZones && showExtraLayers && (
                             <>
                                 <button
                                     type="button"
@@ -2142,7 +2154,7 @@ function FluxoRealAsgChart({
                                 </button>
                             </>
                         )}
-                        {(!simpleMode || showExtraLayers) && (
+                        {showExtraLayers && (
                             <>
                                 <button
                                     type="button"
@@ -2210,7 +2222,7 @@ function FluxoRealAsgChart({
                                         <span>Operações{on ? ` (${ledgerExit ? ledgerExit.ops.length : opsState.status === "erro_motor" ? "erro" : "…"})` : ""}</span>
                                     </button>
                                     {/* a escolha da estratégia saiu daqui: fica na linha do M5/M1, à direita */}
-                                    {on && (!simpleMode || showExtraLayers) && (
+                                    {on && showExtraLayers && (
                                         <button
                                             type="button"
                                             className="mw-btn"
@@ -2225,13 +2237,14 @@ function FluxoRealAsgChart({
                                 </>
                             );
                         })()}
-                        {simpleMode && (
+                        {(
                             <button
                                 type="button"
                                 className="mw-btn"
+                                data-testid="layers-toggle"
                                 data-active={showExtraLayers ? "true" : "false"}
                                 onClick={() => setShowExtraLayers(v => !v)}
-                                title="Mostrar ou ocultar camadas extras do gráfico (MidWalls, Vol. Profile, AVWAP, Canal Gauss, Linhas)"
+                                title="Mostrar ou ocultar as camadas do gráfico (cor dos candles, MidWalls, zonas, Vol. Profile, AVWAP, médias, linhas)"
                             >
                                 <span>{showExtraLayers ? "Camadas ▴" : "Camadas ▾"}</span>
                             </button>
@@ -5459,7 +5472,9 @@ function FluxoRealAsgChart({
 /* ══════════════════════════════════════════════════════════════════════════════
    2. BARRA COMPACTA DE RESUMO DO DIA (SEM REDUNDÂNCIAS DE VELA 3D / ALVOS 1-2-3)
    ══════════════════════════════════════════════════════════════════════════════ */
-function AsgCockpitHud({ symKey, payload, asgHud = {}, scorecard = {}, onToggleHistory, showHistory, onCollapseDrawer }) {
+// flowOnly (gaveta do terminal completo, 22/12): só a leitura do fluxo (janela e agressão da sessão), sem o mix de
+// estratégias antigas, sem assertividade e sem sinais; as operações são só as do motor único (Estratégias 1 e 2).
+function AsgCockpitHud({ symKey, payload, asgHud = {}, scorecard = {}, onToggleHistory, showHistory, onCollapseDrawer, flowOnly = false }) {
     const winDir = Number(asgHud.window_dir || 0);
     const hasBrokerFeed = Boolean(payload?.brokers_available);
     const makersPct = Number(asgHud.makers_pct || 0);
@@ -5532,7 +5547,7 @@ function AsgCockpitHud({ symKey, payload, asgHud = {}, scorecard = {}, onToggleH
                 )}
             </div>
 
-            {isWallsHost && (
+            {(isWallsHost || flowOnly) && (
                 <div style={{
                     display: "flex",
                     flexDirection: "column",
@@ -5598,7 +5613,7 @@ function AsgCockpitHud({ symKey, payload, asgHud = {}, scorecard = {}, onToggleH
                         </div>
                     )}
 
-                    <div className="mw-mono" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, flexWrap: "wrap", fontSize: 10.5, borderTop: "1px solid var(--mw-hairline)", paddingTop: 6, color: "var(--mw-text-3)" }}>
+                    {!flowOnly && <div className="mw-mono" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, flexWrap: "wrap", fontSize: 10.5, borderTop: "1px solid var(--mw-hairline)", paddingTop: 6, color: "var(--mw-text-3)" }}>
                         {symKey === "WIN" ? (
                             <>
                                 <span><strong style={{ color: "var(--mw-text-1)", fontWeight: 500 }}>WIN 2L Mix:</strong> L1 NWE30 · L2 750p</span>
@@ -5610,11 +5625,11 @@ function AsgCockpitHud({ symKey, payload, asgHud = {}, scorecard = {}, onToggleH
                                 <span>SL ~10p · BE Escudo Wall</span>
                             </>
                         )}
-                    </div>
+                    </div>}
                 </div>
             )}
 
-            <div style={{
+            {!flowOnly && <div style={{
                 display: "flex",
                 justifyContent: "space-between",
                 alignItems: "center",
@@ -5640,7 +5655,7 @@ function AsgCockpitHud({ symKey, payload, asgHud = {}, scorecard = {}, onToggleH
                 >
                     {showHistory ? "Ocultar tabela" : "Sinais do dia"}
                 </button>
-            </div>
+            </div>}
         </div>
     );
 }

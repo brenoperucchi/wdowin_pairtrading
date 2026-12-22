@@ -51,3 +51,17 @@ test("linha de divergência ligada por padrão (só desliga se o usuário escolh
 test("zonas de reversão liberadas no terminal completo (regra do terminalMode, não a porta 5178)", () => {
     assert.match(panel, /const enableReversalZones = !isWallsHost \|\| isManualChartMode\(\);/);
 });
+
+test("gaveta do terminal completo traz a leitura do fluxo sem as estratégias antigas", () => {
+    assert.match(panel, /<AsgCockpitHud\s+flowOnly/);
+    assert.match(panel, /\{!flowOnly && <div className="mw-mono"/); // sem o mix L1 NWE30 / L2 750p
+    assert.match(panel, /\{!flowOnly && <div style=\{\{/); // sem assertividade e sinais do dia
+});
+
+test("Camadas recolhidas por padrão (?camadas=1 abre); fora delas só o botão Operações", () => {
+    assert.match(panel, /useUrlParam\("camadas"\)/);
+    assert.match(panel, /data-testid="layers-toggle"/);
+    assert.match(panel, /\{showExtraLayers && <button[\s\S]{0,200}data-testid="candle-palette"/);
+    assert.match(panel, /\{enableReversalZones && showExtraLayers && \(/);
+    assert.doesNotMatch(panel, /\(!simpleMode \|\| showExtraLayers\)/);
+});
