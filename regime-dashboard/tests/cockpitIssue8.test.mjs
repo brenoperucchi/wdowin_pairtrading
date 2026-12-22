@@ -28,3 +28,9 @@ test("Capital do dia e lado a lado continuam", () => {
     assert.match(panel, /OpsCapitalDrawer/);
     assert.match(app, /Lado a lado/);
 });
+
+test("modo único Pro, sem os botões Simples/Pro", () => {
+    assert.match(app, /const isSimpleMode = false;/);
+    assert.doesNotMatch(app, /Modo de exibição do painel/);
+    assert.doesNotMatch(app, /onChangeSimpleMode/);
+});

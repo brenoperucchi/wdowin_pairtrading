@@ -191,18 +191,8 @@ export default function App() {
     const setAssetView = useCallback((v) => setAssetParam(String(v).toLowerCase()), [setAssetParam]);
     const [dualLayout, setDualLayout] = useState("stacked"); // "stacked" | "split"
     const [winWidth, setWinWidth] = useState(() => (typeof window !== "undefined" ? window.innerWidth : 1440));
-    const [panelMode, setPanelMode] = useState(() => {
-        try {
-            return localStorage.getItem("mw_panel_mode_v1") === "pro" ? "pro" : "simple";
-        } catch {
-            return "simple";
-        }
-    });
-    const isSimpleMode = panelMode !== "pro";
-    const handleSetPanelMode = (nextMode) => {
-        setPanelMode(nextMode);
-        try { localStorage.setItem("mw_panel_mode_v1", nextMode); } catch { /* ignore */ }
-    };
+    // Modo único: Pro (22/12/2026, decisão do Breno). Sem os botões Simples/Pro.
+    const isSimpleMode = false;
 
     useEffect(() => {
         const onResize = () => setWinWidth(window.innerWidth || 1440);
@@ -1119,31 +1109,6 @@ export default function App() {
                     )}
 
                     <div className="topbar-right" style={{ gap: 10 }}>
-                        {((isManual && (manualSection === "WALLS" || manualSection === "OPTIONS_RADAR")) || (!isManual && (workspaceTab === "COCKPIT" || workspaceTab === "RAIO_X" || workspaceTab === "OPTIONS_RADAR"))) && (
-                            <div
-                                className="mw-track"
-                                role="group"
-                                aria-label="Modo de exibição do painel"
-                                title="Alternar entre visão limpa (Simples) e todos os detalhes técnicos (Pro)"
-                            >
-                                {[
-                                    { id: "simple", label: "Simples" },
-                                    { id: "pro", label: "Pro" },
-                                ].map((m) => (
-                                    <button
-                                        key={m.id}
-                                        type="button"
-                                        className="mw-btn mw-btn-top"
-                                        data-active={panelMode === m.id ? "true" : "false"}
-                                        onClick={() => handleSetPanelMode(m.id)}
-                                    >
-                                        {panelMode === m.id && <span className="mw-dot-accent" />}
-                                        <span>{m.label}</span>
-                                    </button>
-                                ))}
-                            </div>
-                        )}
-
                         {/* Status verdadeiro do feed (estático, zero pulsar falso). Dia passado não tem selo: o dia já aparece
                             nos botões de data e no seletor (o antigo "Replay · dd/mm" não era replay, só outro pregão). */}
                         {!(isHistoricalCompass && !isClosedEmpty) && <div style={{
@@ -1419,7 +1384,6 @@ export default function App() {
                             apiBase={API_BASE}
                             authFetch={authFetch}
                             simpleMode={isSimpleMode}
-                            onChangeSimpleMode={(isSimple) => handleSetPanelMode(isSimple ? "simple" : "pro")}
                         />
                     )}
                 </div>
