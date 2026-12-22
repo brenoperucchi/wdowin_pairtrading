@@ -506,7 +506,7 @@ html, body, #root, .mw-app-shell {
 [data-mw-theme="light"] {
   color-scheme: light;
   --mw-chrome: #e9edf3;
-  --mw-bg: #f4f6fa;
+  --mw-bg: #eceff4;
   --mw-card: #ffffff;
   --mw-raised: #eef1f6;
   --mw-hairline: rgba(15, 23, 42, 0.08);
@@ -524,6 +524,13 @@ html, body, #root, .mw-app-shell {
   --mw-neg: #c8323a;
   --mw-neg-bg: #fbe9ea;
   --mw-flip: #94650f;
+}
+
+/* Cards no claro (Breno, 22/12/2026): o contorno de 8% sumia no branco sobre o fundo claro. Fundo um tom mais
+   cinza, borda mais forte e sombra leve, para cada bloco se destacar como no escuro. */
+[data-mw-theme="light"] .mw-card {
+  border-color: rgba(15, 23, 42, 0.15);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 4px 12px rgba(15, 23, 42, 0.05);
 }
 
 [data-mw-theme="light"] .mw-btn:hover:not(:disabled) {
