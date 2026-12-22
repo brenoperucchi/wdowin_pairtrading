@@ -4,7 +4,7 @@ import { authFetch } from "../utils/saasAuth";
 import ConfluenceNarratorPanel from "./ConfluenceNarratorPanel";
 
 import { formatPtsLabel } from "../utils/instagramSignalMetrics";
-import { exitKeyFromParam, opsCapitalDay, opsExitsFor, useOpsLedger } from "../utils/opsLedger";
+import { exitKeysFromParam, mergeLedgerExits, opsCapitalDay, opsExitsFor, toggleExitParam, useOpsLedger } from "../utils/opsLedger";
 import { parseEnum, useUrlParam } from "../utils/urlState";
 import { candlePaletteFromParam, nextCandleParam, candleLabel, candleColors } from "../utils/candleColors";
 import { MT5_TOP6_SET, WALLS_FLOW_6_IDS, filterSignalsForHost } from "../utils/signalFilters";
@@ -147,6 +147,8 @@ function isDivSignalsHost() {
 
 // Coluna lateral do capital (visual do Miqueias, 22/12): aberta por padrão ao lado do gráfico; ?capital=0 recolhe
 // para a faixa de 44px. Na visão lado a lado começa recolhida (?capital=1 abre), para não espremer os dois gráficos.
+const SHOW_TF_SWITCH = false;
+
 function lateralOpenFor(capitalParam, isSideBySide) {
     return isSideBySide ? capitalParam === "1" : capitalParam !== "0";
 }
@@ -261,10 +263,12 @@ function FluxoRealAsgChart({
     const svgRef = useRef(null);
     // M5 ou M1 vem da URL, um parâmetro por ativo (?tf_win=m1, ?tf_wdo=m1; sem o parâmetro = M5).
     const [tfParam, setTfParam] = useUrlParam(`tf_${String(symKey).toLowerCase()}`);
-    const chartTf = parseEnum(tfParam, ["m1"], "") === "m1" ? "M1" : "M5"; // "M5" | "M1"
+    // Só M5, como no painel do Miqueias (Breno, 22/12/2026): o seletor M5/M1 saiu da barra; ?tf_win=m1 não vale mais.
+    const chartTf = SHOW_TF_SWITCH && parseEnum(tfParam, ["m1"], "") === "m1" ? "M1" : "M5"; // "M5" | "M1"
     // Saída mostrada nas operações registradas (?saida=fixa; sem parâmetro = stop do card + sinal oposto)
     const [saidaParam, setSaidaParam] = useUrlParam("saida");
-    const opsExitKey = exitKeyFromParam(saidaParam, symKey);
+    const opsExitKeys = exitKeysFromParam(saidaParam, symKey);
+    const opsExitKey = opsExitKeys[0];
     const [capitalParam, setCapitalParam] = useUrlParam("capital");
     // Cor dos candles (?candles=color|mono); sem parâmetro, o padrão de cada visão
     const [candlesParam, setCandlesParam] = useUrlParam("candles");
@@ -612,7 +616,8 @@ function FluxoRealAsgChart({
     const onOpsDayRef = useRef(onOpsDay);
     onOpsDayRef.current = onOpsDay;
     useEffect(() => { if (onOpsDayRef.current) onOpsDayRef.current(ledgerForDay || null); }, [ledgerForDay]);
-    const ledgerExit = ledgerForDay?.exits?.[opsExitKey] || null;
+    // uma ou as duas estratégias juntas no gráfico (?saida=ambas)
+    const ledgerExit = mergeLedgerExits(ledgerForDay, opsExitKeys, symKey);
     const chooseDivEngine = (v) => {
         setDivEngine(v);
         try { window.localStorage.setItem("div_v32_5176", v === "NENHUMA" ? "0" : "1"); } catch (e) { /* armazenamento indisponível */ }
@@ -1187,7 +1192,7 @@ function FluxoRealAsgChart({
         };
         const waveAt = (ix) => (ix === undefined ? 0 : Number(subPanelBars[ix]?.smartSwingWave || 0));
         const showOps = isDivSignalsHost() && divEngine !== "NENHUMA";
-        (showOps ? (ledgerExit?.ops || []) : []).forEach((op, k) => {
+        (showOps ? (ledgerExit?.ops || []).filter((op) => !op._dupEntry) : []).forEach((op, k) => {
             const dir = Number(op.side) >= 0 ? 1 : -1;
             const ci = findBarIdxForM5Time(op.f2_time, dir);
             if (ci === undefined) return;
@@ -1960,15 +1965,9 @@ function FluxoRealAsgChart({
                     flex: "1 1 auto",
                     minWidth: 0,
                 }}>
-                    {/* Linha do contrato e do M5/M1; a escolha da estratégia fica nela, à direita (pedido do Breno, 18/12/2026) */}
-                    <div style={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: isSideBySide ? 6 : 8,
-                        flexWrap: "wrap",
-                        minWidth: 0,
-                        flex: isDivSignalsHost() ? "1 1 100%" : "0 1 auto",
-                    }}>
+                    {/* Uma linha só (Breno, 22/12/2026, como o Miqueias): à esquerda contrato · M5, Operações, Camadas e Resumo;
+                        à direita as Estratégias 1 e 2 (order no fim da linha). display: contents põe estes filhos na mesma linha. */}
+                    <div style={{ display: "contents" }}>
                     {!embeddedHeader && (
                         <span className="mw-mono" style={{
                             fontSize: 12,
@@ -1983,8 +1982,8 @@ function FluxoRealAsgChart({
                         </span>
                     )}
 
-                    {/* Timeframe M5 / M1 */}
-                    <div className="mw-track" role="group" aria-label={`Timeframe ${symKey}`}>
+                    {/* Timeframe M5 / M1 (fora da barra: SHOW_TF_SWITCH) */}
+                    {SHOW_TF_SWITCH && <div className="mw-track" role="group" aria-label={`Timeframe ${symKey}`}>
                         {[
                             { id: "M5", label: "M5", desc: "Gráfico de 5 minutos (sessão completa)" },
                             { id: "M1", label: m1Loading && chartTf === "M1" ? "M1..." : "M1", desc: "Gráfico de 1 minuto (janela navegável)" },
@@ -2006,8 +2005,8 @@ function FluxoRealAsgChart({
                                 </button>
                             );
                         })}
-                    </div>
-                    {m1Notice && m1State === "missing" && (
+                    </div>}
+                    {SHOW_TF_SWITCH && m1Notice && m1State === "missing" && (
                         <span data-testid="m1-unavailable" role="status" style={{ fontSize: 11, color: "var(--mw-flip)", whiteSpace: "nowrap" }}>
                             M1 indisponível neste dia, mostrando M5
                         </span>
@@ -2078,9 +2077,9 @@ function FluxoRealAsgChart({
                         Operações (sem o gráfico das operações a escolha não mostraria nada). */}
                     {isDivSignalsHost() && (
                         <div className="mw-track" role="group" aria-label="Estratégia das operações" data-testid="ops-strategy"
-                            style={{ marginLeft: "auto" }}>
+                            style={{ marginLeft: "auto", order: 99 }}>
                             {opsExitsFor(symKey).map((o) => {
-                                const active = divEngine !== "NENHUMA" && opsExitKey === o.id;
+                                const active = divEngine !== "NENHUMA" && opsExitKeys.includes(o.id);
                                 const rebuilt = ledgerForDay?.source === "reconstruido";
                                 return (
                                     <button
@@ -2090,7 +2089,8 @@ function FluxoRealAsgChart({
                                         data-active={active ? "true" : "false"}
                                         data-testid={`ops-strategy-${o.id}`}
                                         onClick={() => {
-                                            setSaidaParam(o.url);
+                                            // com as Operações desligadas o clique só liga e mostra esta; ligadas, soma ou tira
+                                            setSaidaParam(divEngine === "NENHUMA" ? o.url : toggleExitParam(saidaParam, symKey, o.id));
                                             if (divEngine === "NENHUMA") {
                                                 chooseDivEngine("v3.2");
                                                 setShowSwingDivLines(true);
@@ -2236,7 +2236,7 @@ function FluxoRealAsgChart({
                                         title="Exibir ou ocultar os sinais numerados (1, 2, 3...) no gráfico"
                                     >
                                         {on && <span className="mw-dot-accent" />}
-                                        <span>Operações{on ? ` (${ledgerExit ? ledgerExit.ops.length : opsState.status === "erro_motor" ? "erro" : "…"})` : ""}</span>
+                                        <span>Operações{on ? ` (${ledgerExit ? ledgerExit.entries : opsState.status === "erro_motor" ? "erro" : "…"})` : ""}</span>
                                     </button>
                                     {/* a escolha da estratégia saiu daqui: fica na linha do M5/M1, à direita */}
                                     {on && showExtraLayers && (
@@ -4049,6 +4049,7 @@ function FluxoRealAsgChart({
                     const hhmm = (iso) => String(iso || "").slice(11, 16);
                     // Marcadores de entrada (C1, V2...) primeiro; as etiquetas de resultado desviam deles e umas das outras.
                     const badges = ledgerExit.ops.map((op) => {
+                        if (op._dupEntry) return null; // mesma entrada nas duas estratégias: um marcador só
                         const iE = idxAtTime(op.entry_time);
                         if (iE < 0) return null;
                         const yE0 = clampY(op.entry_price);
@@ -4113,7 +4114,7 @@ function FluxoRealAsgChart({
                                         : `saída ${op.exit_time} (${reasonTxt[op.exit_reason] || op.exit_reason}) a ${fmtNum(op.exit_price, dec)} · ${formatPtsLabel(pts, false)}`,
                                     `registrada às ${hhmm(op.opened_at)}${op.catchup ? " (em atraso)" : ""}`,
                                 ].join("\n");
-                                const tag = isOpen ? `${op.label} ${formatPtsLabel(pts, false)} ●` : `${op.label} ${formatPtsLabel(pts, false)}`;
+                                const tag = isOpen ? `${op._tagLabel} ${formatPtsLabel(pts, false)} ●` : `${op._tagLabel} ${formatPtsLabel(pts, false)}`;
                                 const tw = tag.length * 6.2 + 10;
                                 const tx = xX + 8 + tw > padL + plotW ? xX - 8 - tw : xX + 8;
                                 const ty = placeTag(tx, Math.max(p1Top + 2, Math.min(p1Bot - 18, yX - 9)), tw);
@@ -4122,7 +4123,7 @@ function FluxoRealAsgChart({
                                 const isOpDimmed = Boolean(focusLabel) && !isOpFocused;
                                 const opDivId = divIdByLabel[op.label];
                                 const opEl = (
-                                    <g key={`ops-${op.label}`} data-op-label={op.label} data-op-status={op.status} data-op-focused={isOpFocused ? "true" : "false"}
+                                    <g key={`ops-${op._key}`} data-op-label={op.label} data-op-exit={op._exitId} data-op-status={op.status} data-op-focused={isOpFocused ? "true" : "false"}
                                         style={{ opacity: isOpDimmed ? 0.28 : 1, transition: "opacity 120ms ease" }}>
                                         <title>{tip}</title>
                                         {isOpFocused && (
@@ -4153,7 +4154,7 @@ function FluxoRealAsgChart({
                                     </g>
                                 );
                                 const rb = isOpDimmed ? r * 0.78 : r;
-                                badgeEls.push(
+                                if (!op._dupEntry) badgeEls.push(
                                         <g
                                             key={`op-badge-${op.label}`}
                                             data-testid={`op-badge-${op.label}`}

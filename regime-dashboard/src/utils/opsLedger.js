@@ -30,6 +30,52 @@ export function exitKeyFromParam(param, asset) {
     return list.some((e) => e.id === want) ? want : list[0].id;
 }
 
+/**
+ * Saídas escolhidas (pode ser mais de uma, Breno 22/12/2026): ?saida= vazio = Estratégia 1, "fixa" = Estratégia 2,
+ * "ambas" = as duas juntas. Só as que o ativo tem; nunca vazio.
+ */
+export function exitKeysFromParam(param, asset) {
+    const ids = opsExitsFor(asset).map((e) => e.id);
+    const p = String(param || "");
+    const want = p === "ambas" ? ["card_op", "fixo"] : [p === "fixa" ? "fixo" : "card_op"];
+    const got = want.filter((id) => ids.includes(id));
+    return got.length ? got : [ids[0]];
+}
+
+/** Valor de ?saida= depois de clicar numa estratégia: liga ou desliga ela; a última ligada não desliga. */
+export function toggleExitParam(param, asset, id) {
+    const cur = exitKeysFromParam(param, asset);
+    const next = cur.includes(id) ? (cur.length > 1 ? cur.filter((x) => x !== id) : cur) : [...cur, id];
+    if (next.includes("card_op") && next.includes("fixo")) return "ambas";
+    return next[0] === "fixo" ? "fixa" : "";
+}
+
+/** As operações das saídas escolhidas numa lista só, cada uma com a saída de origem (para chave e etiqueta). */
+export function mergeLedgerExits(ledger, keys, asset) {
+    const exits = ledger?.exits;
+    if (!exits) return null;
+    const present = keys.filter((k) => exits[k]);
+    if (!present.length) return null;
+    const multi = present.length > 1;
+    const short = Object.fromEntries(opsExitsFor(asset).map((e, i) => [e.id, `E${i + 1}`]));
+    const seen = new Set();
+    const ops = [];
+    for (const k of present) {
+        for (const op of exits[k].ops || []) {
+            const entryKey = `${op.label}|${op.entry_time}`;
+            ops.push({
+                ...op,
+                _exitId: k,
+                _key: `${k}-${op.label}`,
+                _tagLabel: multi ? `${op.label} ${short[k]}` : op.label,
+                _dupEntry: seen.has(entryKey),
+            });
+            seen.add(entryKey);
+        }
+    }
+    return { ops, exitIds: present, entries: seen.size };
+}
+
 const isoDay = (v) => String(v || "").slice(0, 10);
 
 /** Registro gravado que veio no snapshot do ativo, se for do mesmo pregão. */
