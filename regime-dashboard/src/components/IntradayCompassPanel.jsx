@@ -6,6 +6,7 @@ import ConfluenceNarratorPanel from "./ConfluenceNarratorPanel";
 import { formatPtsLabel } from "../utils/instagramSignalMetrics";
 import { exitKeyFromParam, opsExitsFor, useOpsLedger } from "../utils/opsLedger";
 import { parseEnum, useUrlParam } from "../utils/urlState";
+import { candlePaletteFromParam, nextCandleParam, candleLabel, candleColors } from "../utils/candleColors";
 import { MT5_TOP6_SET, WALLS_FLOW_6_IDS, filterSignalsForHost } from "../utils/signalFilters";
 import FlashNumber from "./FlashNumber";
 import OpsCapitalDrawer from "./OpsCapitalDrawer";
@@ -253,6 +254,8 @@ function FluxoRealAsgChart({
     const [saidaParam, setSaidaParam] = useUrlParam("saida");
     const opsExitKey = exitKeyFromParam(saidaParam, symKey);
     const [capitalParam, setCapitalParam] = useUrlParam("capital");
+    // Cor dos candles (?candles=color|mono); sem parâmetro, o padrão de cada visão
+    const [candlesParam, setCandlesParam] = useUrlParam("candles");
     const setChartTf = useCallback((tf, opts) => setTfParam(tf === "M1" ? "m1" : "", opts), [setTfParam]);
     const [m1AssetData, setM1AssetData] = useState(null);
     const [m1Loading, setM1Loading] = useState(false);
@@ -270,6 +273,7 @@ function FluxoRealAsgChart({
     const [panOffsetRight, setPanOffsetRight] = useState(0); // quantas barras deslocado do fim
     const [yZoomFactor, setYZoomFactor] = useState(1.0); // >1 abre mais o eixo Y para ver mais Walls do Pine
     const isWallsHost = isWallsFlowLocalhost();
+    const candlePalette = candlePaletteFromParam(candlesParam, { isWallsHost });
     const enableReversalZones = !isWallsHost || isManualChartMode();
     const [showMidleWalls, setShowMidleWalls] = useState(true);
     const [showReversalZones, setShowReversalZones] = useState(() => {
@@ -2076,6 +2080,16 @@ function FluxoRealAsgChart({
 
                     {/* Camadas do gráfico */}
                     <div className="mw-track mw-track-wrap" role="group" aria-label={`Camadas ${symKey}`}>
+                        <button
+                            type="button"
+                            className="mw-btn"
+                            data-testid="candle-palette"
+                            data-active={candlePalette === "color" ? "true" : "false"}
+                            onClick={() => setCandlesParam(nextCandleParam(candlesParam, { isWallsHost }))}
+                            title="Cor dos candles: coloridos (alta verde, baixa vermelha) ou branco/cinza"
+                        >
+                            {candleLabel(candlePalette)}
+                        </button>
                         {!isWallsHost && (
                             <>
                                 <button
@@ -4014,14 +4028,14 @@ function FluxoRealAsgChart({
                     const cVal = Number(pt.close);
                     const cState = pt.candle_state ?? (pt.window_dir || 0);
                     const isBullCandle = cVal >= oVal;
-                    const fillCol = isWallsHost
-                        ? (isBullCandle ? "#cbd5e1" : "#475569")
-                        : (candleColorMode === "TRADICIONAL"
-                            ? (isBullCandle ? "#4cc38a" : "#e5484d")
-                            : (cState > 0 ? "#4cc38a" : cState < 0 ? "#e5484d" : "#848da2"));
-                    const wickCol = isWallsHost
-                        ? (isBullCandle ? "#cbd5e1" : "#64748b")
-                        : fillCol;
+                    const cc = candleColors({
+                        palette: candlePalette,
+                        flowMode: isWallsHost ? "TRADICIONAL" : candleColorMode,
+                        isBull: isBullCandle,
+                        state: cState,
+                    });
+                    const fillCol = cc.fill;
+                    const wickCol = cc.wick;
                     const bodyTop = Math.min(yO, yC);
                     const bodyH = Math.max(2.0, Math.abs(yC - yO));
 
@@ -4034,8 +4048,8 @@ function FluxoRealAsgChart({
                                 width={candleW}
                                 height={bodyH}
                                 fill={fillCol}
-                                stroke={isWallsHost && !isBullCandle ? "#64748b" : "none"}
-                                strokeWidth={isWallsHost && !isBullCandle ? "0.65" : "0"}
+                                stroke={cc.stroke}
+                                strokeWidth={cc.strokeWidth}
                                 rx="0.8"
                             />
                         </g>
