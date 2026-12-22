@@ -1,14 +1,22 @@
 ============================================================
-  CALENDARIO ECONOMICO (BRASIL & EUA) - 21/12/2026
+  CALENDARIO ECONOMICO (BRASIL & EUA) - 22/12/2026
   Fuso Horario: Brasilia (GMT-3) | Fonte: Investing.com
 ============================================================
 
+ [!] ALTO IMPACTO (Volatilidade Maxima / Foco Operacional):
+   - [12:00] [USD] Confiança do Consumidor CB (Dec) [Prev: 103,3]
+
  [*] MEDIO IMPACTO:
-   - [08:25] [BRL] Boletim Focus
+   - [08:00] [BRL] Confiança do Consumidor FGV (Dec) [Prev: 83,5]
+   - [10:15] [USD] Variação semanal de empregos da ADP
+   - [18:30] [USD] Estoques de Petróleo Bruto Semanal API [Prev: -1,432M]
 
  [-] BAIXO IMPACTO / CFTC:
-   - [10:30] [USD] Índice de Atividade Nacional Fed Chicago (Nov) [Prev: -0,06]
-   - [13:30] [USD] Leilão Americano Bill a 3 meses [Prev: 4,280% | Proj: 4,211%]
-   - [13:30] [USD] Leilão Americano Bill a 6 meses [Prev: 4,435%]
+   - [10:55] [USD] Índice Redbook (Anual) [Prev: 9,8%]
+   - [12:00] [USD] Índice de Embarques do Setor Industrial Richmond (Dec) [Prev: 2]
+   - [12:00] [USD] Índice de Manufatura Fed Richmond (Dec) [Prev: 3]
+   - [12:00] [USD] Índice do Setor de Serviços Richmond (Dec) [Prev: -7]
+   - [13:30] [USD] Leilão Americano Bill a 52 semanas [Prev: 4,365%]
+   - [15:00] [USD] Massa Monetária (Agregado M2) (Mensal) (Nov) [Prev: 23,53T]
 
 ============================================================

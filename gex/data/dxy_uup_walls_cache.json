@@ -1,78 +1,93 @@
 {
     "ticker": "DXY_UUP",
-    "ref_date": "2026-12-21",
-    "updated_at": "2026-12-21 07:32:46",
-    "current_price": 105.849,
+    "ref_date": "2026-12-22",
+    "updated_at": "2026-12-22 07:32:07",
+    "current_price": 105.73,
     "walls": [
         {
-            "price": 100.92,
+            "price": 99.8,
+            "type": "Wall",
+            "width": 1,
+            "style": 0,
+            "strike_spy": 28.0,
+            "gex": 20618.246205793224
+        },
+        {
+            "price": 101.58,
+            "type": "MidWall",
+            "width": 1,
+            "style": 0,
+            "gex": 0.0
+        },
+        {
+            "price": 103.36,
             "type": "Wall",
             "width": 2,
             "style": 0,
             "strike_spy": 29.0,
-            "gex": 143771.1405994259
+            "gex": 777386.5226096794
         },
         {
-            "price": 102.66,
+            "price": 105.15,
             "type": "MidWall",
             "width": 1,
             "style": 0,
             "gex": 0.0
         },
         {
-            "price": 104.4,
+            "price": 106.93,
             "type": "Wall",
             "width": 3,
             "style": 0,
             "strike_spy": 30.0,
-            "gex": 4385369.1211933
+            "gex": 6531852.571471702
         },
         {
-            "price": 106.14,
+            "price": 108.71,
             "type": "MidWall",
             "width": 1,
             "style": 0,
             "gex": 0.0
         },
         {
-            "price": 107.88,
+            "price": 110.49,
             "type": "Wall",
             "width": 2,
             "style": 0,
             "strike_spy": 31.0,
-            "gex": 2469178.34426082
+            "gex": 137722.69217668052
         },
         {
-            "price": 109.62,
+            "price": 112.28,
             "type": "MidWall",
             "width": 1,
             "style": 0,
             "gex": 0.0
         },
         {
-            "price": 111.36,
+            "price": 114.06,
             "type": "Wall",
             "width": 1,
             "style": 0,
             "strike_spy": 32.0,
-            "gex": -61454.884377556125
+            "gex": -11791.58311981667
         },
         {
-            "price": 106.48,
+            "price": 106.47,
             "type": "MaxGamma",
             "width": 3,
             "style": 0,
-            "gex": 7548611.357634358
+            "gex": 12290136.855278809
         },
         {
-            "price": 99.25,
+            "price": 102.18,
             "type": "MinGamma",
             "width": 3,
             "style": 0,
-            "gex": -2740196.4794995724
+            "gex": -9067537.11383829
         },
         {
-            "price": 108.97,
+            "price": 104.28,
             "type": "GammaFlip",
             "width": 2,
             "style": 0,

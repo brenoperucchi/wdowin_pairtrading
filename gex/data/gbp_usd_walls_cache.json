@@ -1,123 +1,116 @@
 {
     "ticker": "GBP_USD",
-    "ref_date": "2026-12-21",
-    "updated_at": "2026-12-21 07:32:12",
-    "current_price": 1.2775,
+    "ref_date": "2026-12-22",
+    "updated_at": "2026-12-22 07:31:32",
+    "current_price": 1.278,
     "walls": [
         {
-            "price": 1.23727,
+            "price": 1.23679,
             "type": "Wall",
             "width": 1,
             "style": 0,
             "strike_spy": 119.0,
-            "gex": -10.41800967609611
+            "gex": -5.54590717352525
         },
         {
-            "price": 1.24247,
+            "price": 1.24199,
             "type": "MidWall",
             "width": 1,
             "style": 0,
             "gex": 0.0
         },
         {
-            "price": 1.24766,
+            "price": 1.24719,
             "type": "Wall",
-            "width": 1,
+            "width": 2,
             "style": 0,
             "strike_spy": 120.0,
-            "gex": -12190.786725593929
+            "gex": -7794.488194276088
         },
         {
-            "price": 1.25286,
+            "price": 1.25238,
             "type": "MidWall",
             "width": 1,
             "style": 0,
             "gex": 0.0
         },
         {
-            "price": 1.25806,
+            "price": 1.25758,
             "type": "Wall",
-            "width": 1,
+            "width": 2,
             "style": 0,
             "strike_spy": 121.0,
-            "gex": -435.12683023352264
+            "gex": -218.03939798941977
         },
         {
-            "price": 1.26326,
+            "price": 1.26277,
             "type": "MidWall",
             "width": 1,
             "style": 0,
             "gex": 0.0
         },
         {
-            "price": 1.26846,
+            "price": 1.26797,
             "type": "Wall",
-            "width": 2,
+            "width": 3,
             "style": 0,
             "strike_spy": 122.0,
-            "gex": -16912.638899767488
+            "gex": -12342.768674316996
         },
         {
-            "price": 1.27366,
+            "price": 1.27836,
             "type": "MidWall",
             "width": 1,
             "style": 0,
             "gex": 0.0
         },
         {
-            "price": 1.27886,
-            "type": "Wall",
-            "width": 2,
-            "style": 0,
-            "strike_spy": 123.0,
-            "gex": -30743.214038287864
-        },
-        {
-            "price": 1.28405,
-            "type": "MidWall",
-            "width": 1,
-            "style": 0,
-            "gex": 0.0
-        },
-        {
-            "price": 1.28925,
+            "price": 1.28876,
             "type": "Wall",
             "width": 1,
             "style": 0,
             "strike_spy": 124.0,
-            "gex": 19.669638610897877
+            "gex": 57.96376854883122
         },
         {
-            "price": 1.29445,
+            "price": 1.29395,
             "type": "MidWall",
             "width": 1,
             "style": 0,
             "gex": 0.0
         },
         {
-            "price": 1.29965,
+            "price": 1.29915,
             "type": "Wall",
-            "width": 3,
+            "width": 1,
             "style": 0,
             "strike_spy": 125.0,
-            "gex": -46235.73550171432
+            "gex": 43.113274968602504
         },
         {
-            "price": 1.1998,
+            "price": 1.34073,
+            "type": "Wall",
+            "width": 1,
+            "style": 0,
+            "strike_spy": 129.0,
+            "gex": 25.3665660548119
+        },
+        {
+            "price": 1.2891,
             "type": "MaxGamma",
             "width": 3,
             "style": 0,
-            "gex": -16313.411141915072
+            "gex": 21719.2195440444
         },
         {
-            "price": 1.2465,
+            "price": 1.246,
             "type": "MinGamma",
             "width": 3,
             "style": 0,
-            "gex": -1492270.0951603313
+            "gex": -1445813.1345646188
         },
         {
-            "price": 1.1998,
+            "price": 1.2824,
             "type": "GammaFlip",
             "width": 2,
             "style": 0,
