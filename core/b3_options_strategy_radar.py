@@ -191,6 +191,19 @@ def _b3_holiday_iso_list(start_year: int, end_year: int) -> list[str]:
     return sorted(out)
 
 
+def is_b3_business_day(d: date) -> bool:
+    """Retorna True se `d` for dia útil de pregão B3 (seg-sex, excluindo feriados nacionais/24-12/31-12)."""
+    return d.weekday() < 5 and d not in b3_national_holidays(d.year)
+
+
+def is_iv_history_recording_window(dt_now: datetime) -> bool:
+    """Janela válida para gravar histórico diário de IV/skew (dia útil B3, 11:00–16:00 BRT)."""
+    if not is_b3_business_day(dt_now.date()):
+        return False
+    hm = dt_now.hour * 60 + dt_now.minute
+    return (11 * 60) <= hm <= (16 * 60)
+
+
 def business_days_between(start_dt: date, end_dt: date) -> int:
     if end_dt <= start_dt:
         return 0
@@ -2396,7 +2409,19 @@ class B3OptionsStrategyRadar:
 
         rv20 = realized_vol_pct(closes, 20)
         vrp = round(atm_iv - rv20, 2)
-        iv_rank60 = self._iv_rank_and_update(symbol, atm_iv, bdays)
+        atm_node = grid.get(atm) or {}
+        atm_book_ok = (
+            str(data_source) == "MT5_LIVE"
+            and (atm_node.get("ce") or {}).get("quote_status") == "LIVE_BOOK"
+            and (atm_node.get("pe") or {}).get("quote_status") == "LIVE_BOOK"
+        )
+        iv_rank60 = self._iv_rank_and_update(
+            symbol,
+            atm_iv,
+            bdays,
+            data_source=data_source,
+            book_ok=atm_book_ok,
+        )
         asset_tier = "HIGH_PX" if s >= 25.0 else "LOW_PX"
 
         validated_setups = self._evaluate_validated_setups_4y(
@@ -2533,24 +2558,71 @@ class B3OptionsStrategyRadar:
             "all_prices": [[round(k, 2), _mid(grid[k]["ce"]), _mid(grid[k]["pe"])] for k in strikes],
         }
 
-    def _iv_rank_and_update(self, symbol: str, atm_iv: float, bdays: int) -> float:
-        today_iso = datetime.now(BRT).date().isoformat()
+    def _iv_rank_and_update(
+        self,
+        symbol: str,
+        atm_iv: float,
+        bdays: int,
+        *,
+        data_source: str = "MT5_EOD",
+        book_ok: bool = False,
+        now_brt: datetime | None = None,
+    ) -> float:
+        dt_now = now_brt or datetime.now(BRT)
+        today_iso = dt_now.date().isoformat()
         with self._disk_lock:
             cache = _read_json(IV_HISTORY_PATH)
             entries = cache.get(symbol)
             if not isinstance(entries, list):
                 entries = []
-            prior = [
-                float(x["iv"])
-                for x in entries
-                if isinstance(x, dict) and x.get("date") and x["date"] < today_iso and float(x.get("iv") or 0) > 0
-            ][-60:]
+
+            clean_entries: list[dict] = []
+            prior: list[float] = []
+            for x in entries:
+                if not isinstance(x, dict) or not x.get("date"):
+                    continue
+                d_str = str(x["date"])[:10]
+                try:
+                    d_obj = date.fromisoformat(d_str)
+                except ValueError:
+                    continue
+                if not is_b3_business_day(d_obj):
+                    continue
+                iv_val = float(x.get("iv") or 0.0)
+                if iv_val <= 0.0:
+                    continue
+                clean_entries.append(x)
+                if d_str < today_iso:
+                    prior.append(iv_val)
+
+            prior = prior[-60:]
             iv_rank = round((sum(1 for v in prior if v <= atm_iv) / len(prior)) * 100.0, 1) if len(prior) >= 10 else 50.0
 
-            if 10 <= bdays <= 25 and atm_iv > 0:
-                if not entries or entries[-1].get("date") != today_iso:
-                    entries.append({"date": today_iso, "iv": round(float(atm_iv), 2)})
-                    cache[symbol] = entries[-60:]
+            can_record = (
+                is_iv_history_recording_window(dt_now)
+                and str(data_source) == "MT5_LIVE"
+                and bool(book_ok)
+                and 15 <= int(bdays) <= 28
+                and float(atm_iv or 0.0) > 0.0
+            )
+            if can_record:
+                rec = {"date": today_iso, "iv": round(float(atm_iv), 2), "bdays": int(bdays)}
+                existing_idx = next(
+                    (i for i, item in enumerate(clean_entries) if str(item.get("date"))[:10] == today_iso),
+                    None,
+                )
+                changed = False
+                if existing_idx is None:
+                    clean_entries.append(rec)
+                    changed = True
+                else:
+                    old_bdays = int(clean_entries[existing_idx].get("bdays") or 99)
+                    if abs(int(bdays) - 21) < abs(old_bdays - 21):
+                        clean_entries[existing_idx] = rec
+                        changed = True
+                if changed:
+                    clean_entries.sort(key=lambda item: str(item.get("date"))[:10])
+                    cache[symbol] = clean_entries[-60:]
                     _write_json(IV_HISTORY_PATH, cache)
             return iv_rank
 
@@ -3307,26 +3379,54 @@ class B3OptionsStrategyRadar:
         return out
 
     # ── Contexto de Opções BOVA11 para o Painel WIN (Termômetro Visual) ───────
-    def _bova_skew_rank_and_update(self, skew_val: float | None) -> float | None:
-        today_iso = datetime.now(BRT).date().isoformat()
+    def _bova_skew_rank_and_update(
+        self,
+        skew_val: float | None,
+        *,
+        data_source: str = "MT5_EOD",
+        book_ok: bool = False,
+        now_brt: datetime | None = None,
+    ) -> float | None:
+        dt_now = now_brt or datetime.now(BRT)
+        today_iso = dt_now.date().isoformat()
         with self._disk_lock:
             cache = _read_json(BOVA_SKEW_HISTORY_PATH)
             entries = cache.get("BOVA11")
             if not isinstance(entries, list):
                 entries = []
-            prior = [
-                float(x["skew"])
-                for x in entries
-                if isinstance(x, dict) and x.get("date") and x["date"] < today_iso and x.get("skew") is not None
-            ][-60:]
+
+            clean_entries: list[dict] = []
+            prior: list[float] = []
+            for x in entries:
+                if not isinstance(x, dict) or not x.get("date") or x.get("skew") is None:
+                    continue
+                d_str = str(x["date"])[:10]
+                try:
+                    d_obj = date.fromisoformat(d_str)
+                except ValueError:
+                    continue
+                if not is_b3_business_day(d_obj):
+                    continue
+                clean_entries.append(x)
+                if d_str < today_iso:
+                    prior.append(float(x["skew"]))
+
+            prior = prior[-60:]
             pct = (
                 round((sum(1 for v in prior if v <= skew_val) / len(prior)) * 100.0, 1)
                 if (skew_val is not None and len(prior) >= 10)
                 else None
             )
-            if skew_val is not None and (not entries or entries[-1].get("date") != today_iso):
-                entries.append({"date": today_iso, "skew": round(float(skew_val), 2)})
-                cache["BOVA11"] = entries[-60:]
+            can_record = (
+                skew_val is not None
+                and is_iv_history_recording_window(dt_now)
+                and str(data_source) == "MT5_LIVE"
+                and bool(book_ok)
+            )
+            if can_record and not any(str(item.get("date"))[:10] == today_iso for item in clean_entries):
+                clean_entries.append({"date": today_iso, "skew": round(float(skew_val), 2)})
+                clean_entries.sort(key=lambda item: str(item.get("date"))[:10])
+                cache["BOVA11"] = clean_entries[-60:]
                 _write_json(BOVA_SKEW_HISTORY_PATH, cache)
             return pct
 
@@ -3377,6 +3477,7 @@ class B3OptionsStrategyRadar:
         puts = [(float(k), float(pe)) for k, _, pe in all_px if pe and pe > 0 and k <= spot * 1.005]
         calls = [(float(k), float(ce)) for k, ce, _ in all_px if ce and ce > 0 and k >= spot * 0.995]
         skew_5pct: float | None = None
+        skew_book_ok = False
         if puts and calls and spot > 0:
             pk, p_px = min(puts, key=lambda x: abs(x[0] - spot * 0.95))
             ck, c_px = min(calls, key=lambda x: abs(x[0] - spot * 1.05))
@@ -3384,8 +3485,20 @@ class B3OptionsStrategyRadar:
             iv_c = implied_vol_bs(c_px, spot, ck, t_yr, True)
             if 3.0 <= iv_p <= 150.0 and 3.0 <= iv_c <= 150.0:
                 skew_5pct = round(iv_p - iv_c, 2)
+                chain_by_k = {round(float(row.get("strike") or 0.0), 2): row for row in (d.get("option_chain") or []) if isinstance(row, dict)}
+                pe_row = (chain_by_k.get(round(pk, 2)) or {}).get("pe") or {}
+                ce_row = (chain_by_k.get(round(ck, 2)) or {}).get("ce") or {}
+                skew_book_ok = (
+                    str(d.get("data_source")) == "MT5_LIVE"
+                    and pe_row.get("quote_status") == "LIVE_BOOK"
+                    and ce_row.get("quote_status") == "LIVE_BOOK"
+                )
 
-        skew_pct60 = self._bova_skew_rank_and_update(skew_5pct)
+        skew_pct60 = self._bova_skew_rank_and_update(
+            skew_5pct,
+            data_source=str(d.get("data_source") or "MT5_EOD"),
+            book_ok=skew_book_ok,
+        )
         iv_atm = float(d["atm_iv"])
         rv20 = float(d["rv20"])
         vrp = float(d["vrp"])
