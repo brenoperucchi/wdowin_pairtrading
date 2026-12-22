@@ -53,21 +53,16 @@ const DRAWER_W = 356;
  * Tudo vem do registro do motor único (core/div_ops_ledger.py), as mesmas operações desenhadas no gráfico. Começa com
  * todas as estratégias juntas e deixa escolher uma só (pedido do Breno, 18/12/2026); cada operação traz MFE e MAE.
  */
-export default function OpsCapitalDrawer({ open, onToggle, asset, ledger, bars, container, anchorRef, header = null }) {
+/** Conteúdo do capital do dia (escolha de estratégia, contratos, curva e lista), usado na gaveta e na coluna lateral. */
+function OpsCapitalBody({ asset, ledger, bars, header = null }) {
     const [contracts, setContracts] = useState(1);
     const [choice, setChoice] = useState("todas");
     const [order, setOrder] = useState("desc");
-    const tabTop = useAnchorMiddle(anchorRef);
     const dec = asset === "WDO" ? 1 : 0;
     const exits = opsExitsFor(asset);
     const pick = exits.some((x) => x.id === choice) ? choice : "todas";
     const c = opsCapitalDay(ledger, bars || [], asset, contracts, pick, order);
     const col = c.totalBrl >= 0 ? "var(--mw-pos)" : "var(--mw-neg)";
-    // resumo da aba (como a faixa recolhida do Miqueias): sempre as duas estratégias juntas, 1 contrato
-    const sum = opsCapitalDay(ledger, bars || [], asset, 1, "todas");
-    const sumClosed = sum.rows.filter((r) => !r.open);
-    const sumWins = sumClosed.filter((r) => r.pts > 0).length;
-    const sumOpen = sum.rows.length - sumClosed.length;
     const pickLabel = pick === "todas" ? (exits.length > 1 ? "Todas as estratégias" : exits[0].label)
         : (exits.find((x) => x.id === pick) || {}).label;
 
@@ -87,75 +82,8 @@ export default function OpsCapitalDrawer({ open, onToggle, asset, ledger, bars, 
     const line = c.points.map((p, i) => `${X(i)},${Y(p.brl)}`).join(" ");
     const cardStyle = { background: "var(--mw-bg)", border: "1px solid var(--mw-hairline)", borderRadius: 6, padding: "6px 8px" };
 
-    const target = container || (typeof document !== "undefined" ? document.body : null);
-    if (!target) return null;
-    return createPortal((
+    return (
         <>
-            <button
-                type="button"
-                data-testid="ops-capital-tab"
-                onClick={onToggle}
-                aria-expanded={open}
-                title={open ? "Fechar as negociações do dia" : "Abrir as negociações do dia"}
-                className="mw-mono"
-                style={{
-                    position: "fixed",
-                    top: tabTop ?? "50%",
-                    right: open ? DRAWER_W : 0,
-                    transform: "translateY(-50%)",
-                    zIndex: 1101,
-                    width: 22,
-                    padding: "10px 0",
-                    border: "none",
-                    borderRadius: "6px 0 0 6px",
-                    // cor de destaque: a aba tem que parecer um botão, não a margem da página (no claro sumia no creme)
-                    background: "var(--mw-accent)",
-                    color: "var(--mw-accent-on)",
-                    boxShadow: "-2px 0 8px rgba(0,0,0,0.18)",
-                    fontWeight: 600,
-                    cursor: "pointer",
-                    display: "flex",
-                    flexDirection: "column",
-                    alignItems: "center",
-                    gap: 6,
-                    transition: "right 180ms ease",
-                }}
-            >
-                <span style={{ fontSize: 11 }}>{open ? "›" : "‹"}</span>
-                <span data-testid="ops-capital-summary"
-                    style={{ writingMode: "vertical-rl", transform: "rotate(180deg)", fontSize: 10.5, whiteSpace: "nowrap", letterSpacing: 0.3,
-                        display: "flex", alignItems: "center", gap: 8 }}>
-                    <span>Capital {asset}</span>
-                    <span style={{ fontWeight: 700 }}>{brlTxt(sum.totalBrl)}</span>
-                    <span style={{ fontWeight: 500, opacity: 0.85 }}>
-                        {sumWins}W/{sumClosed.length - sumWins}L{sumOpen ? ` · ${sumOpen} aberta${sumOpen > 1 ? "s" : ""}` : ""}
-                    </span>
-                </span>
-            </button>
-
-            <aside
-                data-testid="ops-capital-drawer"
-                aria-hidden={!open}
-                style={{
-                    position: "fixed",
-                    top: 0,
-                    right: 0,
-                    bottom: 0,
-                    width: DRAWER_W,
-                    zIndex: 1100,
-                    transform: open ? "translateX(0)" : "translateX(100%)",
-                    transition: "transform 180ms ease",
-                    background: "var(--mw-card)",
-                    borderLeft: "1px solid var(--mw-hairline)",
-                    boxShadow: open ? "-8px 0 24px rgba(0,0,0,0.25)" : "none",
-                    padding: "12px 14px",
-                    boxSizing: "border-box",
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: 10,
-                    overflow: "hidden",
-                }}
-            >
                 {/* leitura do fluxo (janela Smart Money e agressão da sessão), acima do capital; sem operações */}
                 {header}
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
@@ -286,6 +214,96 @@ export default function OpsCapitalDrawer({ open, onToggle, asset, ledger, bars, 
                         <span style={{ color: col, whiteSpace: "nowrap" }}>{brlTxt(c.totalBrl)} ({ptsTxt(c.totalPts, dec)})</span>
                     </div>
                 )}
+        </>
+    );
+}
+
+/** Coluna lateral do cockpit (visual do Miqueias): o mesmo conteúdo da gaveta, dentro do grid ao lado do gráfico. */
+export function OpsCapitalPanel({ asset, ledger, bars, header = null }) {
+    return (
+        <div className="mw-card" data-testid="ops-capital-panel" style={{ display: "flex", flexDirection: "column", gap: 10, padding: "12px 14px", minWidth: 0, minHeight: 0, overflow: "auto" }}>
+            <OpsCapitalBody asset={asset} ledger={ledger} bars={bars} header={header} />
+        </div>
+    );
+}
+
+export default function OpsCapitalDrawer({ open, onToggle, asset, ledger, bars, container, anchorRef, header = null }) {
+    const tabTop = useAnchorMiddle(anchorRef);
+    // resumo da aba (como a faixa recolhida do Miqueias): sempre as duas estratégias juntas, 1 contrato
+    const sum = opsCapitalDay(ledger, bars || [], asset, 1, "todas");
+    const sumClosed = sum.rows.filter((r) => !r.open);
+    const sumWins = sumClosed.filter((r) => r.pts > 0).length;
+    const sumOpen = sum.rows.length - sumClosed.length;
+    const target = container || (typeof document !== "undefined" ? document.body : null);
+    if (!target) return null;
+    return createPortal((
+        <>
+            <button
+                type="button"
+                data-testid="ops-capital-tab"
+                onClick={onToggle}
+                aria-expanded={open}
+                title={open ? "Fechar as negociações do dia" : "Abrir as negociações do dia"}
+                className="mw-mono"
+                style={{
+                    position: "fixed",
+                    top: tabTop ?? "50%",
+                    right: open ? DRAWER_W : 0,
+                    transform: "translateY(-50%)",
+                    zIndex: 1101,
+                    width: 22,
+                    padding: "10px 0",
+                    border: "none",
+                    borderRadius: "6px 0 0 6px",
+                    // cor de destaque: a aba tem que parecer um botão, não a margem da página (no claro sumia no creme)
+                    background: "var(--mw-accent)",
+                    color: "var(--mw-accent-on)",
+                    boxShadow: "-2px 0 8px rgba(0,0,0,0.18)",
+                    fontWeight: 600,
+                    cursor: "pointer",
+                    display: "flex",
+                    flexDirection: "column",
+                    alignItems: "center",
+                    gap: 6,
+                    transition: "right 180ms ease",
+                }}
+            >
+                <span style={{ fontSize: 11 }}>{open ? "›" : "‹"}</span>
+                <span data-testid="ops-capital-summary"
+                    style={{ writingMode: "vertical-rl", transform: "rotate(180deg)", fontSize: 10.5, whiteSpace: "nowrap", letterSpacing: 0.3,
+                        display: "flex", alignItems: "center", gap: 8 }}>
+                    <span>Capital {asset}</span>
+                    <span style={{ fontWeight: 700 }}>{brlTxt(sum.totalBrl)}</span>
+                    <span style={{ fontWeight: 500, opacity: 0.85 }}>
+                        {sumWins}W/{sumClosed.length - sumWins}L{sumOpen ? ` · ${sumOpen} aberta${sumOpen > 1 ? "s" : ""}` : ""}
+                    </span>
+                </span>
+            </button>
+
+            <aside
+                data-testid="ops-capital-drawer"
+                aria-hidden={!open}
+                style={{
+                    position: "fixed",
+                    top: 0,
+                    right: 0,
+                    bottom: 0,
+                    width: DRAWER_W,
+                    zIndex: 1100,
+                    transform: open ? "translateX(0)" : "translateX(100%)",
+                    transition: "transform 180ms ease",
+                    background: "var(--mw-card)",
+                    borderLeft: "1px solid var(--mw-hairline)",
+                    boxShadow: open ? "-8px 0 24px rgba(0,0,0,0.25)" : "none",
+                    padding: "12px 14px",
+                    boxSizing: "border-box",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 10,
+                    overflow: "hidden",
+                }}
+            >
+                <OpsCapitalBody asset={asset} ledger={ledger} bars={bars} header={header} />
             </aside>
         </>
     ), target);

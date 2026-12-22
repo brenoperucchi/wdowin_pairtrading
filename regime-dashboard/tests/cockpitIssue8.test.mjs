@@ -77,3 +77,11 @@ test("Resumo do dia na barra (saldo das Estratégias 1 e 2) e aba da gaveta com 
     assert.match(drawer, /data-testid="ops-capital-summary"/);
     assert.doesNotMatch(drawer, />\s*Negociações\s*</);
 });
+
+test("terminal completo: coluna lateral ao lado do gráfico (aberta por padrão, ?capital=0 recolhe para a faixa)", () => {
+    assert.match(panel, /function lateralOpenFor\(capitalParam, isSideBySide\)/);
+    assert.match(panel, /data-testid="lateral-column"/);
+    assert.match(panel, /data-testid="lateral-strip"/);
+    assert.match(panel, /<OpsCapitalPanel asset=\{lateralAsset\}/);
+    assert.match(panel, /lateralOpen \? "2\.1fr 1fr" : "minmax\(0, 1fr\) 44px"/);
+});

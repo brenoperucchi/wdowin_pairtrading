@@ -9,7 +9,7 @@ import { parseEnum, useUrlParam } from "../utils/urlState";
 import { candlePaletteFromParam, nextCandleParam, candleLabel, candleColors } from "../utils/candleColors";
 import { MT5_TOP6_SET, WALLS_FLOW_6_IDS, filterSignalsForHost } from "../utils/signalFilters";
 import FlashNumber from "./FlashNumber";
-import OpsCapitalDrawer from "./OpsCapitalDrawer";
+import OpsCapitalDrawer, { OpsCapitalPanel } from "./OpsCapitalDrawer";
 import { flowViewLabel, nextFlowView } from "../utils/flowView.js";
 
 // Cor única das LINHAS de divergência (compra e venda, preço e fluxo). O NÚMERO da operação mantém a cor da direção
@@ -145,6 +145,16 @@ function isDivSignalsHost() {
     return true;
 }
 
+// Coluna lateral do capital (visual do Miqueias, 22/12): aberta por padrão ao lado do gráfico; ?capital=0 recolhe
+// para a faixa de 44px. Na visão lado a lado começa recolhida (?capital=1 abre), para não espremer os dois gráficos.
+function lateralOpenFor(capitalParam, isSideBySide) {
+    return isSideBySide ? capitalParam === "1" : capitalParam !== "0";
+}
+function lateralNextParam(isOpen, isSideBySide) {
+    if (isSideBySide) return isOpen ? "" : "1";
+    return isOpen ? "0" : "";
+}
+
 const _M1_CHART_CACHE = {};
 const _M1_CHART_INFLIGHT = {};
 function fetchM1ChartByDate(dateKey, force = false) {
@@ -235,6 +245,8 @@ function FluxoRealAsgChart({
     showSignalsMarkers = true,
     wideMode = false,
     capitalDrawerInfo = null,
+    lateralColumn = false,
+    onOpsDay = null,
     sessionDate = "",
     payloadDate = "",
     opsLedger = null,
@@ -595,6 +607,11 @@ function FluxoRealAsgChart({
         enabled: isDivSignalsHost() && divEngine !== "NENHUMA",
     });
     const ledgerForDay = opsState.ledger;
+    const lateralOpen = lateralOpenFor(capitalParam, isSideBySide);
+    // a coluna lateral fica no cockpit (fora do gráfico): ele recebe o registro do dia por aqui
+    const onOpsDayRef = useRef(onOpsDay);
+    onOpsDayRef.current = onOpsDay;
+    useEffect(() => { if (onOpsDayRef.current) onOpsDayRef.current(ledgerForDay || null); }, [ledgerForDay]);
     const ledgerExit = ledgerForDay?.exits?.[opsExitKey] || null;
     const chooseDivEngine = (v) => {
         setDivEngine(v);
@@ -1839,10 +1856,10 @@ function FluxoRealAsgChart({
             {embeddedHeader}
 
             {/* Capital do dia em gaveta presa na borda direita do navegador, só com as operações do motor único */}
-            {isDivSignalsHost() && divEngine !== "NENHUMA" && (
+            {isDivSignalsHost() && divEngine !== "NENHUMA" && (!lateralColumn || isFull) && (
                 <OpsCapitalDrawer
-                    open={capitalParam === "1"}
-                    onToggle={() => setCapitalParam(capitalParam === "1" ? "" : "1")}
+                    open={lateralOpen}
+                    onToggle={() => setCapitalParam(lateralNextParam(lateralOpen, isSideBySide))}
                     asset={symKey === "WDO" ? "WDO" : "WIN"}
                     ledger={ledgerForDay}
                     bars={m5RawSeries.filter((pt) => pt && !pt.is_prev_day)}
@@ -2263,13 +2280,13 @@ function FluxoRealAsgChart({
                     {isDivSignalsHost() && divEngine !== "NENHUMA" && (() => {
                         const day = opsCapitalDay(ledgerForDay, m5RawSeries.filter((pt) => pt && !pt.is_prev_day),
                             symKey === "WDO" ? "WDO" : "WIN", 1, "todas");
-                        const isOpen = capitalParam === "1";
+                        const isOpen = lateralOpen;
                         return (
                             <button
                                 type="button"
                                 className="mw-btn mw-btn-secondary mw-mono"
                                 data-testid="ops-summary-toggle"
-                                onClick={() => setCapitalParam(isOpen ? "" : "1")}
+                                onClick={() => setCapitalParam(lateralNextParam(isOpen, isSideBySide))}
                                 title={isOpen ? "Recolher o capital do dia" : "Abrir o capital do dia (Estratégias 1 e 2, 1 contrato)"}
                             >
                                 <span style={{ color: day.totalBrl >= 0 ? "var(--mw-pos)" : "var(--mw-neg)" }}>
@@ -7719,6 +7736,8 @@ function SingleAssetCockpitView({ symKey, payload, manualMode = false, sessionDa
     const [selectedSigId, setSelectedSigId] = useState(null);
     const [showHistory, setShowHistory] = useState(false);
     const [isCapitalCollapsed, setIsCapitalCollapsed] = useState(() => isWallsFlowLocalhost());
+    const [opsDayLedger, setOpsDayLedger] = useState(null);
+    const [capitalParam, setCapitalParam] = useUrlParam("capital");
 
     if (!payload) return null;
 
@@ -7800,6 +7819,13 @@ function SingleAssetCockpitView({ symKey, payload, manualMode = false, sessionDa
     const drawerCollapsedActive = !manualMode && isWallsFlow && isCapitalCollapsed;
     // Painel das divergências: um sistema só. Gráfico a 100%, capital em gaveta (motor único) e sem as estratégias EST.
     const opsOnlyHost = isDivSignalsHost() && !isWallsFlow;
+    // terminal completo: coluna lateral com o fluxo e o capital das Estratégias 1 e 2 (visual do Miqueias)
+    const lateralColumn = opsOnlyHost && !manualMode;
+    const lateralOpen = lateralOpenFor(capitalParam, isSideBySide);
+    const toggleLateral = () => setCapitalParam(lateralNextParam(lateralOpen, isSideBySide));
+    const lateralAsset = symKey === "WDO" ? "WDO" : "WIN";
+    const lateralBars = (series || []).filter((pt) => pt && !pt.is_prev_day);
+    const lateralDay = lateralColumn ? opsCapitalDay(opsDayLedger, lateralBars, lateralAsset, 1, "todas") : null;
     const lotBaseTag = isWallsFlow ? (symKey === "WIN" ? "2L" : "1L") : "1c";
     const netCol = dayNetBrl >= 0 ? "#4cc38a" : "#e5484d";
 
@@ -8142,8 +8168,10 @@ function SingleAssetCockpitView({ symKey, payload, manualMode = false, sessionDa
         <div style={{ display: "flex", flexDirection: "column", gap: 10, minWidth: 0, width: "100%", height: "100%" }}>
             <div style={{
                 display: "grid",
-                gridTemplateColumns: (manualMode || opsOnlyHost) ? "minmax(0, 1fr)" : (drawerCollapsedActive ? "minmax(0, 1fr) 44px" : "2.1fr 1fr"),
-                gap: drawerCollapsedActive ? 10 : 14,
+                gridTemplateColumns: lateralColumn
+                    ? (lateralOpen ? "2.1fr 1fr" : "minmax(0, 1fr) 44px")
+                    : ((manualMode || opsOnlyHost) ? "minmax(0, 1fr)" : (drawerCollapsedActive ? "minmax(0, 1fr) 44px" : "2.1fr 1fr")),
+                gap: (drawerCollapsedActive || (lateralColumn && !lateralOpen)) ? 10 : 14,
                 alignItems: "stretch",
                 flex: 1,
                 minWidth: 0,
@@ -8161,7 +8189,9 @@ function SingleAssetCockpitView({ symKey, payload, manualMode = false, sessionDa
                     vwap={payload.vwap}
                     selectedSigId={manualMode ? null : selectedSigId}
                     showSignalsMarkers={!manualMode && !opsOnlyHost}
-                    wideMode={manualMode || drawerCollapsedActive || opsOnlyHost}
+                    wideMode={manualMode || drawerCollapsedActive || (opsOnlyHost && !(lateralColumn && lateralOpen))}
+                    lateralColumn={lateralColumn}
+                    onOpsDay={lateralColumn ? setOpsDayLedger : null}
                     sessionDate={sessionDateOverride || payload.session_date || ca.ref_date || ""}
                     payloadDate={payload.session_date || ca.ref_date || ""}
                     opsLedger={ca.ops_ledger || null}
@@ -8183,6 +8213,65 @@ function SingleAssetCockpitView({ symKey, payload, manualMode = false, sessionDa
                         if (id) setShowHistory(true);
                     }}
                 />
+
+                {/* Direita no terminal completo: coluna do fluxo + capital das Estratégias 1 e 2, ou a faixa recolhida */}
+                {lateralColumn && (lateralOpen ? (
+                    // altura presa à do gráfico: a lista longa de operações rola dentro da coluna, sem esticar o grid
+                    <div data-testid="lateral-column" style={{ position: "relative", minWidth: 0, minHeight: 0 }}>
+                    <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", gap: 12, overflowY: "auto" }}>
+                        <div style={{ flexShrink: 0 }}>
+                            <AsgCockpitHud
+                                flowOnly
+                                symKey={symKey}
+                                payload={payload}
+                                asgHud={asgHud}
+                                onCollapseDrawer={toggleLateral}
+                            />
+                        </div>
+                        <OpsCapitalPanel asset={lateralAsset} ledger={opsDayLedger} bars={lateralBars} />
+                    </div>
+                    </div>
+                ) : (
+                    <div
+                        className="mw-card"
+                        data-testid="lateral-strip"
+                        onClick={toggleLateral}
+                        title={`Abrir o capital do dia e o fluxo do ${symKey}`}
+                        style={{
+                            borderLeft: `2px solid ${lateralDay.totalBrl >= 0 ? "#4cc38a" : "#e5484d"}`,
+                            padding: "10px 4px",
+                            display: "flex",
+                            flexDirection: "column",
+                            alignItems: "center",
+                            gap: 8,
+                            minHeight: 0,
+                            overflow: "hidden",
+                            cursor: "pointer",
+                            userSelect: "none",
+                        }}
+                    >
+                        <div style={{ width: 28, height: 28, flexShrink: 0, borderRadius: 6, display: "flex", alignItems: "center", justifyContent: "center",
+                            background: "var(--mw-accent-soft)", border: "1px solid var(--mw-accent-border)", color: "var(--mw-accent-ink)" }}>
+                            <IconChevLeft />
+                        </div>
+                        <div className="mw-mono" style={{ flex: 1, minHeight: 0, overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                            <div style={{ writingMode: "vertical-rl", transform: "rotate(180deg)", display: "flex", alignItems: "center", gap: 10, fontSize: 11, whiteSpace: "nowrap" }}>
+                                <span style={{ color: "var(--mw-text-3)", fontWeight: 500 }}>Capital {symKey}</span>
+                                <span style={{ color: lateralDay.totalBrl >= 0 ? "#4cc38a" : "#e5484d", fontWeight: 600 }}>
+                                    {lateralDay.totalBrl >= 0 ? "+" : "−"}R$ {fmtNum(Math.abs(lateralDay.totalBrl), 0)}
+                                </span>
+                                <span style={{ color: "var(--mw-text-2)", fontSize: 10.5 }}>
+                                    {(() => {
+                                        const closed = lateralDay.rows.filter((r) => !r.open);
+                                        const w = closed.filter((r) => r.pts > 0).length;
+                                        const open = lateralDay.rows.length - closed.length;
+                                        return `${w}W/${closed.length - w}L${open ? ` · ${open} aberta${open > 1 ? "s" : ""}` : ""}`;
+                                    })()}
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+                ))}
 
                 {/* Direita: Gaveta Retrátil (oculta no modo manual) */}
                 {!manualMode && !opsOnlyHost && (drawerCollapsedActive ? (
