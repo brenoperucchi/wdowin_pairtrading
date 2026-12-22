@@ -957,18 +957,23 @@ export default function App() {
                 {/* ── Topbar Unificada Ink Azul + Flip Strata ──────────────────────────── */}
                 <header className="topbar">
                     <div className="topbar-left" style={{ gap: 12 }}>
-                        <span className="mw-topbar-title" style={{
-                            display: "inline-flex", alignItems: "center", gap: 10,
-                            fontSize: 15, fontWeight: 600, letterSpacing: 0,
-                            color: "var(--mw-text-1)",
-                            lineHeight: 1,
-                            flex: "0 1 auto",
-                            minWidth: 0,
-                        }}>
-                            <MagicWallsMark size={20} variant="small" />
-                            <span>{isManual ? "Magic Walls" : isWallsFlow ? "Robôs Magic Walls" : "Magic Walls · MT5"}</span>
-                        </span>
-                        <span style={{ display: "inline-block", width: 1, height: 14, background: "var(--mw-hairline-strong)" }} />
+                        {/* Com login SaaS, logo e nome ficam só na barra de sessão (topo), no tamanho grande */}
+                        {!isSaasAuthEnabled() && (
+                            <>
+                            <span className="mw-topbar-title" style={{
+                                display: "inline-flex", alignItems: "center", gap: 10,
+                                fontSize: 15, fontWeight: 600, letterSpacing: 0,
+                                color: "var(--mw-text-1)",
+                                lineHeight: 1,
+                                flex: "0 1 auto",
+                                minWidth: 0,
+                            }}>
+                                <MagicWallsMark size={20} variant="small" />
+                                <span>{isManual ? "Magic Walls" : isWallsFlow ? "Robôs Magic Walls" : "Magic Walls · MT5"}</span>
+                            </span>
+                            <span style={{ display: "inline-block", width: 1, height: 14, background: "var(--mw-hairline-strong)" }} />
+                            </>
+                        )}
                         <span className="mw-topbar-sub" style={{ fontSize: 13, color: "var(--mw-text-3)", letterSpacing: 0, fontWeight: 400, whiteSpace: "nowrap" }}>
                             {isManual || isWallsFlow
                                 ? "WIN × WDO · B3"

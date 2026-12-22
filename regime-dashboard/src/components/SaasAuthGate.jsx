@@ -538,8 +538,10 @@ export default function SaasAuthGate({ children }) {
                 }}
             >
                 <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                    <MagicWallsMark size={16} variant="small" />
-                    <span style={{ color: "var(--mw-text-1, #eef0f5)", fontWeight: 500 }}>Magic Walls SaaS</span>
+                    <span data-testid="saas-brand" style={{ display: "inline-flex", alignItems: "center", gap: 10, fontFamily: "var(--sans)", fontSize: 15, fontWeight: 600, lineHeight: 1, color: "var(--mw-text-1, #eef0f5)" }}>
+                        <MagicWallsMark size={20} variant="small" />
+                        <span>Magic Walls</span>
+                    </span>
                     <span style={{ color: "var(--mw-text-3, #848da2)" }}>{authState.user.email}</span>
                     {isTrialUser && (
                         <span
