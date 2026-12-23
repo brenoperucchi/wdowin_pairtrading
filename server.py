@@ -258,8 +258,9 @@ def _is_b3_session_now() -> bool:
 
 def _refresh_compass_live_sync() -> None:
     from core.profit_mt5_flow_engine import flow_engine_singleton
+    # Só este laço renova a cada ciclo; os outros chamadores continuam com a validade de 3 s.
     with _compass_live_lock:
-        flow_engine_singleton.update()
+        flow_engine_singleton.update(max_age_sec=0.5)
 
 
 async def _compass_bg_refresh_loop() -> None:

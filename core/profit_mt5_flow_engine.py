@@ -2800,13 +2800,13 @@ class ProfitMt5FlowEngine:
                 return cand_snap
         return first_snap
 
-    def update(self, force: bool = False, date_str: str = None, include_options_radar: bool = False) -> dict:
+    def update(self, force: bool = False, date_str: str = None, include_options_radar: bool = False, max_age_sec: float = None) -> dict:
         today_str = datetime.now().strftime("%Y-%m-%d")
         if isinstance(date_str, str) and date_str.strip() and date_str.strip() != today_str:
             return self.get_historical_session(date_str.strip())
 
         now_ts = time.time()
-        ttl = 5.0 if (hasattr(self, "_cached_payload") and self._cached_payload and self._cached_payload.get("is_historical")) else 3.0
+        ttl = 5.0 if (hasattr(self, "_cached_payload") and self._cached_payload and self._cached_payload.get("is_historical")) else (3.0 if max_age_sec is None else max_age_sec)
         if not force and hasattr(self, "_cached_payload") and self._cached_payload and (now_ts - self._last_update_ts < ttl):
             return self._cached_payload
 

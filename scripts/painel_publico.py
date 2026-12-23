@@ -76,6 +76,11 @@ MAX_STALE = {
     "/api/options-strategy-radar/equity-curves": 86400.0,
 }
 DEFAULT_MAX_STALE = 600.0
+# etapa1 do pregão atual: acompanha o ciclo de 1 s do server.py (o backend já serve da RAM).
+LIVE_TTL = max(0.2, float(os.environ.get("MW_PUBLIC_LIVE_TTL_SEC", "0.8")))
+LIVE_TIMEOUT = 2.0      # backend lento: entrega a última versão boa em vez de travar o visitante
+LIVE_RETRY = 3.0        # depois de uma falha, espera antes de tentar de novo
+_live_fail, _live_tag = {}, {}
 _cache, _locks, _refreshing, _glock = {}, {}, set(), threading.Lock()
 MODE = "5178"
 DIST = os.path.join(ROOT, "regime-dashboard", "dist-publico")
@@ -200,6 +205,13 @@ def _fetch(url, data=None, timeout=90):
         return r.status, r.headers.get("Content-Type", "application/json"), r.read()
 
 
+def _pack(status, ctype, body):
+    """Resposta pronta: ETag e gzip são feitos uma vez por versão, não uma vez por visitante."""
+    etag = '"' + hashlib.sha256(body).hexdigest()[:20] + '"' if status == 200 else ""
+    gz = gzip.compress(body, compresslevel=5) if len(body) > 512 else None
+    return status, ctype, body, etag, gz
+
+
 def _fetch_and_store(path, key, lock, ttl=None):
     with lock:                                   # um único pedido ao backend por chave
         if ttl is not None:
@@ -210,13 +222,38 @@ def _fetch_and_store(path, key, lock, ttl=None):
         status, ctype, body = _fetch(BACKEND + key)
         if path == "/api/compass/etapa1" and status == 200:
             body = _sanitize_etapa1_5176(body) if MODE == "5176" else _sanitize_etapa1(body)
-        res = (status, ctype, body)
+        res = _pack(status, ctype, body)
         with _glock:
             _cache[key] = (time.time(), res)
             if len(_cache) > 500:                # limpa entradas antigas
                 for k in sorted(_cache, key=lambda k: _cache[k][0])[:250]:
                     _cache.pop(k, None)
         return res
+
+
+def _refresh_live(key, ttl):
+    """Renova o etapa1 ao vivo (chamar com o lock da chave). Sem versão nova no backend, só renova o horário."""
+    with _glock:
+        hit = _cache.get(key)
+    if hit and time.time() - hit[0] < ttl:
+        return
+    req = urllib.request.Request(BACKEND + key)
+    if hit and _live_tag.get(key):
+        req.add_header("If-None-Match", _live_tag[key])
+    try:
+        with urllib.request.urlopen(req, timeout=LIVE_TIMEOUT) as r:
+            status, ctype, tag, body = r.status, r.headers.get("Content-Type", "application/json"), r.headers.get("ETag", ""), r.read()
+    except urllib.error.HTTPError as e:
+        if e.code != 304:
+            raise
+        with _glock:
+            _cache[key] = (time.time(), hit[1])
+        return
+    body = _sanitize_etapa1_5176(body) if MODE == "5176" else _sanitize_etapa1(body)
+    res = _pack(status, ctype, body)
+    with _glock:
+        _cache[key] = (time.time(), res)
+        _live_tag[key] = tag
 
 
 def _bg_refresh(path, key, lock):
@@ -235,6 +272,9 @@ def cached_get(path, query):
     ttl = TTL.get(path, 3.0)
     if MODE == "5176" and path == "/api/compass/etapa1" and "lite=1" not in safe_q:
         ttl = 15.0
+    live = path == "/api/compass/etapa1" and "lite=1" in safe_q and "date_str" not in safe_q
+    if live:
+        ttl = LIVE_TTL
     max_stale = MAX_STALE.get(path, DEFAULT_MAX_STALE)
     now = time.time()
     with _glock:
@@ -242,6 +282,18 @@ def cached_get(path, query):
         hit = _cache.get(key)
     if hit and (now - hit[0] < ttl):
         return hit[1]
+    if live and hit and hit[1][0] == 200 and (now - hit[0] < max_stale):
+        # Busca na hora (alguns ms). Servir a cópia velha e renovar por trás atrasaria 1 ciclo inteiro.
+        # Um visitante busca; os outros que chegam no mesmo instante esperam no máximo 150 ms.
+        if now - _live_fail.get(key, 0.0) >= LIVE_RETRY and lock.acquire(timeout=0.15):
+            try:
+                _refresh_live(key, ttl)
+            except Exception:
+                _live_fail[key] = time.time()
+            finally:
+                lock.release()
+        with _glock:
+            return _cache.get(key, hit)[1]
     if hit and hit[1][0] == 200 and (now - hit[0] < max_stale):
         with _glock:
             if key not in _refreshing:
@@ -251,6 +303,11 @@ def cached_get(path, query):
     return _fetch_and_store(path, key, lock, ttl=ttl)
 
 
+class PainelServer(ThreadingHTTPServer):
+    daemon_threads = True
+    request_queue_size = 128      # o padrão (5) recusa conexões quando vários visitantes chegam juntos
+
+
 class H(BaseHTTPRequestHandler):
     server_version = "painel5176"
     sys_version = ""
@@ -258,12 +315,23 @@ class H(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         pass
 
-    def _send(self, code, ctype, body, cache="no-store"):
+    def _send(self, code, ctype, body, cache="no-store", etag="", gz=None):
+        if etag and code == 200:
+            asked = [t.strip().removeprefix("W/") for t in self.headers.get("If-None-Match", "").split(",")]
+            if etag in asked:
+                self.send_response(304)
+                self.send_header("ETag", etag)
+                self.send_header("Vary", "Accept-Encoding")
+                self.send_header("Cache-Control", cache)
+                self.end_headers()
+                return
         accept_enc = self.headers.get("Accept-Encoding", "")
         use_gzip = "gzip" in accept_enc and len(body) > 512
         if use_gzip:
-            body = gzip.compress(body, compresslevel=5)
+            body = gz if gz is not None else gzip.compress(body, compresslevel=5)
         self.send_response(code)
+        if etag:
+            self.send_header("ETag", etag)
         self.send_header("Content-Type", ctype)
         if use_gzip:
             self.send_header("Content-Encoding", "gzip")
@@ -307,8 +375,8 @@ class H(BaseHTTPRequestHandler):
             if path not in GET_OK:
                 return self._404()
             try:
-                code, ctype, body = cached_get(path, u.query)
-                return self._send(code, ctype, body)
+                code, ctype, body, etag, gz = cached_get(path, u.query)
+                return self._send(code, ctype, body, etag=etag, gz=gz)
             except urllib.error.HTTPError as e:
                 return self._send(e.code, "application/json", json.dumps({"ok": False}).encode())
             except Exception:
@@ -372,8 +440,7 @@ def main():
         GET_OK = set(GET_OK_5178)
     if not os.path.isfile(os.path.join(DIST, "index.html")):
         raise SystemExit(f"versao publica nao encontrada em {DIST}")
-    srv = ThreadingHTTPServer(("127.0.0.1", port), H)
-    srv.daemon_threads = True
+    srv = PainelServer(("127.0.0.1", port), H)
     print(f"painel publico ({MODE}) em http://127.0.0.1:{port} (somente leitura -> {BACKEND})", flush=True)
     srv.serve_forever()
 
