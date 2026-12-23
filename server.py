@@ -267,13 +267,18 @@ async def _compass_bg_refresh_loop() -> None:
     try:
         await asyncio.sleep(0.5)
         while True:
+            _t0 = time.monotonic()
             try:
                 await asyncio.to_thread(_refresh_compass_live_sync)
             except asyncio.CancelledError:
                 raise
             except Exception as e:
                 print(f"[AVISO] Erro no background refresh do Compass: {e}")
-            await asyncio.sleep(3.0 if _is_b3_session_now() else 15.0)
+            # S-4: alvo de 1 s no pregão; a pausa nunca é menor que o tempo gasto (no máximo 50% de ocupação).
+            _spent = time.monotonic() - _t0
+            globals()["_compass_refresh_last_ms"] = round(_spent * 1000.0, 1)
+            _target = max(0.5, float(os.environ.get("MW_COMPASS_REFRESH_SEC", "1.0")))
+            await asyncio.sleep(max(_target - _spent, min(_spent, 5.0), 0.2) if _is_b3_session_now() else 15.0)
     except asyncio.CancelledError:
         return
 
@@ -2789,6 +2794,34 @@ _snapshot_bytes_lock = threading.Lock()
 _etapa1_bytes_cache = {}
 _portfolio_bytes_cache = {}
 
+# M1 (auditoria 22/12): gzip pré-comprimido uma vez por versão (chave = ETag = hash do conteúdo).
+# Antes, o GZipMiddleware (compresslevel=9 por padrão) recomprimia o mesmo payload a cada requisição.
+# O Starlette não recomprime respostas que já trazem Content-Encoding.
+import gzip as _gzip_mod
+_GZIP_PRECOMP_LEVEL = int(os.environ.get("MW_GZIP_PRECOMP_LEVEL", "6"))
+_gzip_by_etag = {}
+
+
+def _gzip_bytes_for_etag(raw_bytes: bytes, etag: str) -> bytes:
+    with _snapshot_bytes_lock:
+        gz = _gzip_by_etag.get(etag)
+    if gz is None:
+        gz = _gzip_mod.compress(raw_bytes, compresslevel=_GZIP_PRECOMP_LEVEL, mtime=0)
+        with _snapshot_bytes_lock:
+            if len(_gzip_by_etag) >= 24:
+                _gzip_by_etag.clear()
+            _gzip_by_etag[etag] = gz
+    return gz
+
+
+def _precompressed_json_response(raw_bytes: bytes, etag: str, request, cache_control: str) -> Response:
+    headers = {"ETag": etag, "Cache-Control": cache_control, "Vary": "Accept-Encoding"}
+    accept_enc = (request.headers.get("accept-encoding") or "").lower() if request is not None else ""
+    if "gzip" in accept_enc and len(raw_bytes) >= 1024:
+        headers["Content-Encoding"] = "gzip"
+        return Response(content=_gzip_bytes_for_etag(raw_bytes, etag), media_type="application/json", headers=headers)
+    return Response(content=raw_bytes, media_type="application/json", headers=headers)
+
 
 def _json_default(obj):
     if isinstance(obj, np.ndarray):
@@ -2954,11 +2987,7 @@ def get_compass_portfolio_backtest(request: Request, date_str: str = None):
 
         if request is not None and request.headers.get("if-none-match") == etag:
             return Response(status_code=304, headers={"ETag": etag, "Cache-Control": "private, max-age=15"})
-        return Response(
-            content=raw_bytes,
-            media_type="application/json",
-            headers={"ETag": etag, "Cache-Control": "private, max-age=15"},
-        )
+        return _precompressed_json_response(raw_bytes, etag, request, "private, max-age=15")
     except Exception as e:
         import traceback
         traceback.print_exc()
@@ -3002,11 +3031,7 @@ def get_compass_etapa1(
 
         if request.headers.get("if-none-match") == etag:
             return Response(status_code=304, headers={"ETag": etag, "Cache-Control": "no-cache"})
-        return Response(
-            content=raw_bytes,
-            media_type="application/json",
-            headers={"ETag": etag, "Cache-Control": "no-cache"},
-        )
+        return _precompressed_json_response(raw_bytes, etag, request, "no-cache")
     except Exception as e:
         import traceback
         traceback.print_exc()

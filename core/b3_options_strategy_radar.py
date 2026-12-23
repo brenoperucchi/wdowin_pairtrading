@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import csv
 import glob
+import hashlib
 import io
 import json
 import math
@@ -781,11 +782,22 @@ class B3OptionsStrategyRadar:
     def _update_catalog_cache(self, symbol: str, catalog_rows: list[dict]) -> None:
         if not catalog_rows:
             return
+        # PERF (auditoria 22/12): o catálogo quase não muda no pregão; só regrava o JSON
+        # (~1,7 MB, dentro do lock do MT5) quando a lista de contratos do ativo mudou.
+        digest = hashlib.sha1(
+            json.dumps(catalog_rows, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")
+        ).hexdigest()
+        seen = getattr(self, "_catalog_digest", None)
+        if seen is None:
+            seen = self._catalog_digest = {}
+        if seen.get(symbol) == digest:
+            return
         with self._disk_lock:
             cache = _read_json(CATALOG_CACHE_PATH)
             cache[symbol] = catalog_rows
             cache["_updated_at"] = datetime.now(BRT).isoformat()
             _write_json(CATALOG_CACHE_PATH, cache)
+        seen[symbol] = digest
 
     def _update_quotes_cache(self, symbol: str, quotes_by_ticker: dict[str, dict]) -> None:
         if not quotes_by_ticker:

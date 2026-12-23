@@ -26,46 +26,70 @@ def _download_via_b3_api(target_date, dest_path):
     ]
     
     print(f"Tentando download direto via REST API da B3 para {target_date}...")
-    session = requests.Session()
-    session.headers.update(headers)
-    
-    while True:
-        url = f"https://arquivos.b3.com.br/bdi/table/OpenPositionsEquities/{target_date}/{target_date}/{page}/{page_size}"
-        
+    # PERF (auditoria 22/12): a API aceita no máximo 1000 linhas por página (5000+ dá HTTP 400).
+    # A página 1 informa pageCount; as demais são baixadas em paralelo (GEX_B3_WORKERS, padrão 4).
+    # GEX_B3_WORKERS=1 volta ao comportamento sequencial antigo.
+    try:
+        workers = max(1, int(os.environ.get("GEX_B3_WORKERS", "4")))
+    except ValueError:
+        workers = 4
+
+    import threading
+    _tls = threading.local()
+
+    def _session():
+        # uma Session por thread (requests.Session não é garantidamente thread-safe)
+        s = getattr(_tls, "s", None)
+        if s is None:
+            s = requests.Session()
+            s.headers.update(headers)
+            _tls.s = s
+        return s
+
+    def _fetch_page(pg):
+        session = _session()
+        url = f"https://arquivos.b3.com.br/bdi/table/OpenPositionsEquities/{target_date}/{target_date}/{pg}/{page_size}"
         # Tentativas com retry por página para evitar abortar por oscilações temporárias
-        resp_json = None
         for attempt_page in range(1, 4):
             try:
                 r = session.post(url, json={}, timeout=45)
                 if r.status_code == 200:
-                    resp_json = r.json()
-                    break
-                elif r.status_code != 200 and page == 1:
-                    return False
+                    return r.json()
+                if pg == 1:
+                    return None
             except Exception as req_err:
                 if attempt_page == 3:
-                    print(f"  [Aviso] Falha na página {page} após 3 tentativas: {req_err}")
+                    print(f"  [Aviso] Falha na página {pg} após 3 tentativas: {req_err}")
                     raise
-                import time as _t
-                _t.sleep(2)
-                
-        if not resp_json:
-            break
-            
-        data = resp_json
-        table_data = data.get("table", {})
-        values = table_data.get("values", [])
-        if not values:
-            break
-            
-        all_rows.extend(values)
-        total_pages = table_data.get("pageCount", 1)
-        if page % 10 == 0 or page >= total_pages or len(values) < page_size:
-            print(f"  Página {page}/{total_pages} carregada ({len(all_rows)} registros)...")
-        if page >= total_pages or len(values) < page_size:
-            break
-        page += 1
-        
+            import time as _t
+            _t.sleep(2)
+        return None
+
+    first = _fetch_page(1)
+    if not first:
+        return False
+    table_data = first.get("table", {})
+    values = table_data.get("values", [])
+    if not values:
+        return False
+    all_rows.extend(values)
+    total_pages = int(table_data.get("pageCount", 1) or 1)
+
+    if total_pages > 1 and len(values) >= page_size:
+        from concurrent.futures import ThreadPoolExecutor
+        pages = list(range(2, total_pages + 1))
+        with ThreadPoolExecutor(max_workers=min(workers, len(pages))) as ex:
+            # map preserva a ordem das páginas (o CSV final sai idêntico ao sequencial)
+            for pg, resp_json in zip(pages, ex.map(_fetch_page, pages)):
+                vals = (resp_json or {}).get("table", {}).get("values", []) if resp_json else []
+                if not vals:
+                    raise RuntimeError(f"Página {pg}/{total_pages} veio vazia; abortando para não gravar CSV incompleto")
+                all_rows.extend(vals)
+                if pg % 10 == 0 or pg >= total_pages:
+                    print(f"  Página {pg}/{total_pages} carregada ({len(all_rows)} registros)...")
+    else:
+        print(f"  Página 1/{total_pages} carregada ({len(all_rows)} registros)...")
+
     if len(all_rows) > 500:
         df = pd.DataFrame(all_rows)
         while df.shape[1] < len(csv_header):

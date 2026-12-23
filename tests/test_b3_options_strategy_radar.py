@@ -477,7 +477,7 @@ class TestB3OptionsStrategyRadar(unittest.TestCase):
             petr_count = sum(1 for e in st["open"] if e["symbol"] == "PETR4")
             self.assertEqual(petr_count, 2)
 
-    def test_auto_radar_enabled_by_default_and_can_be_paused_via_env(self):
+    def test_auto_radar_paused_by_default_and_can_be_enabled_via_env(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             jpath = os.path.join(tmpdir, "journal.json")
             journal = B3OptionsJournal(journal_path=jpath)
@@ -504,14 +504,14 @@ class TestB3OptionsStrategyRadar(unittest.TestCase):
                     }
                 ]
             }
-            with patch.dict(os.environ, {"AUTO_RADAR_ENABLED": "false"}, clear=False):
+            with patch.dict(os.environ, {}, clear=False):
+                os.environ.pop("AUTO_RADAR_ENABLED", None)
                 res_paused = journal.sync_auto_recommendations(sample, now_brt=day1)
             self.assertEqual(res_paused["added"], 0)
             self.assertTrue(res_paused.get("paused"))
             self.assertEqual(len(journal.get_state(now_brt=day1)["open"]), 0)
 
-            with patch.dict(os.environ, {}, clear=False):
-                os.environ.pop("AUTO_RADAR_ENABLED", None)
+            with patch.dict(os.environ, {"AUTO_RADAR_ENABLED": "true"}, clear=False):
                 res_on = journal.sync_auto_recommendations(sample, now_brt=day1)
             self.assertEqual(res_on["added"], 1)
             self.assertEqual(len(journal.get_state(now_brt=day1)["open"]), 1)

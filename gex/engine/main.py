@@ -6,7 +6,7 @@ import numpy as np
 from .b3_parser import get_b3_options_data
 from .walls_calculator import calculate_gex_profile
 from .firebase_publisher import push_walls_to_firebase
-from .mt5_prices import get_mt5_prices, get_option_price
+from .mt5_prices import count_b3_business_days, get_mt5_prices, get_option_price
 from .black76 import black76_call_price, black76_put_price, implied_volatility_newton_raphson
 
 
@@ -351,7 +351,7 @@ def run_gex_pipeline(current_win, current_ibov, mt5_date=None):
     
     expiry_date_str = front_month[:10]
     
-    expiry_days = int(np.busday_count(session_date_str, expiry_date_str))
+    expiry_days = count_b3_business_days(session_date_str, expiry_date_str)
     expiry_days = max(1, expiry_days)
     
     T = max(1/252, expiry_days / 252)

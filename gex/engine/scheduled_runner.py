@@ -13,6 +13,7 @@ Regra Operacional:
   atualiza relatórios, Pine Script do TradingView, IRAI dashboard e SQLite.
 """
 
+import glob
 import os
 import sys
 import time
@@ -214,6 +215,7 @@ def run_full_gex_pipeline():
         ("[14/15] China 50 / FXI (China)", "gex.engine.main_china"),
         ("[15/15] Dollar Index / DXY (EUA)", "gex.engine.main_dxy"),
         ("[16/16] Auditoria EOD Walls (Placar 20 Toques)", "core.eod_walls_audit"),
+        ("[extra] Histórico Gamma Flip v1 x v2 (não vai para os robôs)", "gex.engine.gex_v2_daily_log"),
     ]
     
     for name, mod in steps:
@@ -226,18 +228,22 @@ def run_full_gex_pipeline():
     
     # 1. Commit Git
     print("\nSalvando relatórios e indicador consolidado no Git...")
-    subprocess.run([
-        "git", "add", "-f",
-        "gex/data/*.csv", "gex/data/*.json",
+    # Os CSVs brutos da B3 ("Posições em aberto") ficam só no disco, fora do Git.
+    # O commit leva apenas estes caminhos: trabalho em andamento na pasta não entra junto.
+    candidates = [
+        "gex/data/b3_gex_history_2026.csv", "gex/data/gamma_flip_v2_history.csv", "gex/data/*.json",
         "gex/docs/magicwalls_neologica", "gex/docs/MagicWallManual.nts",
         "gex/docs/magicwalls_tradingview.pine", "gex/docs/DAILY_REPORT*.txt",
-        "gex/docs/DAILY_ECONOMIC_CALENDAR.txt"
-    ], cwd=PROJECT_ROOT)
+        "gex/docs/DAILY_ECONOMIC_CALENDAR.txt",
+    ]
+    git_paths = [p for p in candidates if glob.glob(os.path.join(PROJECT_ROOT, p))]
+    subprocess.run(["git", "add", "-f", "--"] + git_paths, cwd=PROJECT_ROOT)
     
     subprocess.run([
         "git", "commit", "-m",
-        "chore(gex): atualizacao consolidada de GEX para 14 ativos e relatorios diarios"
-    ], cwd=PROJECT_ROOT)
+        "chore(gex): atualizacao consolidada de GEX para 14 ativos e relatorios diarios",
+        "--",
+    ] + git_paths, cwd=PROJECT_ROOT)
     
     # 2. Sincronização IRAI
     print("\n[SYNC] Sincronizando níveis GEX no dashboard IRAI...")

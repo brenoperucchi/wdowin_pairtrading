@@ -910,6 +910,9 @@ void SyncSidePending(const int want_dir,
    else
       sent = g_trade.SellLimit(cur_lots, target_ep, _Symbol, sl_px, tp_px, ttype, 0, cmt);
 
+   uint rc = g_trade.ResultRetcode();
+   g_guard.NoteSendResult(sent && (rc == TRADE_RETCODE_PLACED || rc == TRADE_RETCODE_DONE), rc, g_trade.ResultComment());
+
    if(sent)
      {
       if(want_dir == 1)

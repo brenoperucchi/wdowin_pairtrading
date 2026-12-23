@@ -14,7 +14,7 @@ from core.mt5_client import is_mt5_symbol_expired
 from gex.engine.black76 import black76_gamma, implied_volatility_newton_raphson
 from gex.engine.b3_dol_parser import get_b3_dol_options_data
 from gex.engine.tradingview_exporter import save_walls_to_cache, export_unified_tradingview
-from gex.engine.mt5_prices import init_mt5_robust, get_b3_expected_wdo_contract, _get_expected_trading_day
+from gex.engine.mt5_prices import init_mt5_robust, get_b3_expected_wdo_contract, _get_expected_trading_day, count_b3_business_days
 from gex.engine.walls_calculator import annotate_wall_structure
 
 MT5_PATH = os.environ.get("MW_MT5_PATH", "C:/Program Files/MetaTrader 5/terminal64.exe")
@@ -364,7 +364,7 @@ def run_dol_gex_pipeline():
         front_month = all_expiries[0]
         front_wdo_sym = _wdo_symbol_for_expiry(front_month)
         front_exp_date = datetime.date.fromisoformat(front_month[:10])
-        front_exp_days = max(1, int(np.busday_count(today_str, front_exp_date.isoformat())))
+        front_exp_days = max(1, count_b3_business_days(today_str, front_exp_date))
         
         # Se o contrato futuro ativo (ex: WDOZ26) já rolou além da série que está vencendo (ex: WDOX26, <= 2 dias úteis),
         # incluímos tanto a série que está liquidando PTAX (deslocada pelo carry exato WDOZ26/WDOX26)
@@ -383,7 +383,7 @@ def run_dol_gex_pipeline():
         for exp_val in selected_expiries:
             opt_wdo_sym = _wdo_symbol_for_expiry(exp_val)
             exp_dt = datetime.date.fromisoformat(exp_val[:10])
-            b_days = max(1, int(np.busday_count(today_str, exp_dt.isoformat())))
+            b_days = max(1, count_b3_business_days(today_str, exp_dt))
             t_val = max(1/252, b_days / 252)
             
             if opt_wdo_sym == active_contract:

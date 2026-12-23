@@ -67,12 +67,12 @@ def _find_latest_oi_file():
 def _get_dol_expiration(year, month):
     """
     Calcula a data de vencimento das opções sobre DOL (Dólar Futuro B3).
-    Regra B3: Primeiro dia útil do mês de vencimento.
+    Regra B3: Primeiro dia útil do mês de vencimento, com os feriados da B3
+    (ex.: janeiro/2027 vence em 04/01, não em 01/01).
     """
-    d = datetime.date(year, month, 1)
-    # 5 = Saturday, 6 = Sunday
-    while d.weekday() >= 5:
-        d += datetime.timedelta(days=1)
+    from gex.engine.mt5_prices import get_b3_wdo_expiry_date
+
+    d = get_b3_wdo_expiry_date(year, month)
     return datetime.datetime(d.year, d.month, d.day)
 
 def get_b3_dol_options_data(file_path=None):

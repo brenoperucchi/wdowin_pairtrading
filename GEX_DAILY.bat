@@ -22,7 +22,7 @@ if %errorlevel% neq 0 (
 
 echo.
 echo Salvando historico no Git...
-git add -f "gex/data/*.csv" "gex/docs/magicwalls_neologica" "gex/docs/DAILY_REPORT.txt" "gex/docs/magicwalls_tradingview.pine"
+git add -f "gex/data/b3_gex_history_2026.csv" "gex/docs/magicwalls_neologica" "gex/docs/DAILY_REPORT.txt" "gex/docs/magicwalls_tradingview.pine"
 git commit -m "chore(gex): atualizacao diaria do magicwalls walls e relatorio de tendencia"
 
 echo.

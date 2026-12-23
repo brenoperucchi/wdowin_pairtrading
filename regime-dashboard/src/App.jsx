@@ -485,7 +485,7 @@ export default function App() {
         }
         pollCompass(true);
         if (!selectedDate) {
-            const t = setInterval(() => pollCompass(false), 2500);
+            const t = setInterval(() => pollCompass(false), 1000);
             const onVisibility = () => {
                 if (typeof document !== "undefined" && !document.hidden) pollCompass(true);
             };

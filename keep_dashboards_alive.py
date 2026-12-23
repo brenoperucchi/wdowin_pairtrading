@@ -159,6 +159,36 @@ def check_port_open(port: int, timeout: float = 1.5) -> bool:
 
 BACKEND_8080_GRACE_SEC = float(os.environ.get("MW_WATCHDOG_8080_GRACE_SEC", "150.0"))
 BACKEND_HEARTBEAT_FILE = os.path.join(PROJECT_ROOT, "logs", "server_8080.heartbeat")
+# M2 (auditoria 22/12): marca de início gravada em arquivo para que a carência valha entre processos.
+# Antes, a carência ficava só na memória do processo que chamou start_backend_8080(); quando outro
+# processo reiniciava o backend, o watchdog residente não sabia e o derrubava de novo ~27 s depois.
+BACKEND_START_STAMP_FILE = os.path.join(PROJECT_ROOT, "logs", "server_8080.start_ts")
+
+
+def _write_backend_start_stamp(pid: int) -> None:
+    try:
+        os.makedirs(os.path.dirname(BACKEND_START_STAMP_FILE), exist_ok=True)
+        with open(BACKEND_START_STAMP_FILE, "w", encoding="utf-8") as sf:
+            sf.write(f"{time.time():.3f} {pid}")
+    except Exception:
+        pass
+
+
+def _backend_start_stamp_age_sec() -> float | None:
+    try:
+        with open(BACKEND_START_STAMP_FILE, "r", encoding="utf-8") as sf:
+            raw = sf.read().strip().split()
+        return time.time() - float(raw[0]) if raw else None
+    except Exception:
+        return None
+
+
+def is_8080_in_grace() -> bool:
+    """Carência após qualquer início do backend: deste processo (monotonic) ou de outro (arquivo)."""
+    if last_8080_start_ts > 0.0 and (time.monotonic() - last_8080_start_ts) < BACKEND_8080_GRACE_SEC:
+        return True
+    age = _backend_start_stamp_age_sec()
+    return age is not None and -5.0 <= age < BACKEND_8080_GRACE_SEC
 
 
 def is_backend_heartbeat_fresh(max_age_sec: float = 15.0) -> bool:
@@ -253,9 +283,10 @@ def start_backend_8080() -> None:
     global last_8080_start_ts
     kill_port_processes(8080)
     time.sleep(0.5)
-    py_exe = _resolve_python_exe(prefer_venv=False)
+    py_exe = _resolve_python_exe(prefer_venv=True)
     proc = _spawn_detached([py_exe, "-u", "server.py"], PROJECT_ROOT, "server_8080.log", env=_utf8_env())
     last_8080_start_ts = time.monotonic()
+    _write_backend_start_stamp(proc.pid)
     log(f"Backend 8080 iniciado (PID {proc.pid}, carência {BACKEND_8080_GRACE_SEC:.0f}s).")
 
 
@@ -554,7 +585,7 @@ def run_watchdog(restart_all_on_boot: bool = False) -> None:
     while True:
         try:
             # 1. Verifica Backend 8080 (carência estendida + heartbeat independente do event loop — S-3)
-            in_8080_grace = last_8080_start_ts > 0.0 and (time.monotonic() - last_8080_start_ts) < BACKEND_8080_GRACE_SEC
+            in_8080_grace = is_8080_in_grace()
             if not check_port_open(8080):
                 if not in_8080_grace:
                     fail_counts[8080] += 2

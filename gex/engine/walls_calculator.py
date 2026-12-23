@@ -2,7 +2,7 @@ import datetime
 import numpy as np
 import pandas as pd
 from .black76 import black76_gamma
-from .mt5_prices import get_b3_expected_win_contract
+from .mt5_prices import count_b3_business_days, get_b3_expected_win_contract
 
 def calculate_gex_profile(options_df, current_win, current_ibov, iv=0.20, expiry_days=27, r=0.1425, use_anchored_factor=True, ref_date=None):
     """
@@ -44,7 +44,7 @@ def calculate_gex_profile(options_df, current_win, current_ibov, iv=0.20, expiry
     
     # --- 1. Fator de conversao IBOV -> WIN (Sincronizado com o Contrato Ativo) ---
     expected_win, _, win_expiry_date = get_b3_expected_win_contract(ref_date)
-    win_expiry_days = max(1, int(np.busday_count(ref_date.isoformat(), win_expiry_date.isoformat())))
+    win_expiry_days = max(1, count_b3_business_days(ref_date, win_expiry_date))
     T = max(1/252, expiry_days / 252)
     T_win = max(1/252, win_expiry_days / 252)
     
