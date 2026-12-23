@@ -5,7 +5,6 @@ import ZScoreChart from "./components/ZScoreChart";
 import RegimeHealthPanel from "./components/RegimeHealthPanel";
 import SignalHistogram from "./components/SignalHistogram";
 import IndexChart from "./components/IndexChart";
-import SetupMatadorPanel from "./components/SetupMatadorPanel";
 import IntradayCompassPanel from "./components/IntradayCompassPanel";
 import LiveTradingCalendar from "./components/LiveTradingCalendar";
 import StatArbBacktest2026Panel from "./components/StatArbBacktest2026Panel";
@@ -14,6 +13,8 @@ import MorningWallsVideoModal from "./components/MorningWallsVideoModal";
 import MagicWallsMark from "./components/MagicWallsMark";
 import OptionsStrategyRadarPanel from "./components/OptionsStrategyRadarPanel";
 import BovaOptionsContextBar from "./components/BovaOptionsContextBar";
+import { RastroSentimentPointer } from "./components/RastroIradoContextBar";
+import GexV2LabPanel from "./components/GexV2LabPanel";
 import { API_BASE, isManualChartMode, isWallsFlowMode } from "./apiBase";
 import { authFetch, canAccessMediaStudio, isSaasAuthEnabled } from "./utils/saasAuth";
 import { isFirebaseMirrorEnabled, subscribeFirebaseCompass } from "./utils/firebaseMirror";
@@ -160,8 +161,7 @@ export default function App() {
     const histogramChartRef = useRef(null);
     const indexChartRef = useRef(null);
     const flowAccelerationChartRef = useRef(null);
-    const [showSetup, setShowSetup] = useState(false);
-    const [workspaceTab, setWorkspaceTab] = useState("COCKPIT"); // "COCKPIT" | "RAIO_X" | "STAT_ARB"
+    const [workspaceTab, setWorkspaceTab] = useState("COCKPIT"); // "COCKPIT" | "OPTIONS_RADAR" | "GEX_V2"
     const [manualSection, setManualSection] = useState("WALLS"); // "WALLS" | "OPTIONS_RADAR"
     const [compassData, setCompassData] = useState(null);
     const [compassError, setCompassError] = useState(null);
@@ -175,6 +175,7 @@ export default function App() {
     const portfolioEtagRef = useRef("");
     const compassEtagRef = useRef("");
     const [gexWalls, setGexWalls] = useState([]);
+    const [rastroContext, setRastroContext] = useState(null);
     const [assetView, setAssetView] = useState(() => (typeof window !== "undefined" && window.innerWidth < 760 ? "WIN" : "DUAL"));
     const [dualLayout, setDualLayout] = useState("stacked"); // "stacked" | "split"
     const [winWidth, setWinWidth] = useState(() => (typeof window !== "undefined" ? window.innerWidth : 1440));
@@ -204,6 +205,32 @@ export default function App() {
     const isManual = isManualChartMode();
     const isWallsFlow = isWallsFlowMode();
     const isViewingHistory = selectedDate !== "";
+
+    useEffect(() => {
+        if (isManual) return undefined;
+        let cancelled = false;
+        const rastroDate = selectedDate || "";
+        const qs = rastroDate ? `?date=${encodeURIComponent(rastroDate)}` : "";
+        const loadRastro = () => {
+            authFetch(`${API_BASE}/api/rastro-irado/context${qs}`)
+                .then((r) => (r.ok ? r.json() : null))
+                .then((json) => {
+                    if (!cancelled && json) setRastroContext(json);
+                })
+                .catch(() => {
+                    if (!cancelled) setRastroContext((prev) => prev || { ok: false, error: "Conexão indisponível" });
+                });
+        };
+        loadRastro();
+        if (rastroDate) {
+            return () => { cancelled = true; };
+        }
+        const timer = setInterval(loadRastro, 15000);
+        return () => {
+            cancelled = true;
+            clearInterval(timer);
+        };
+    }, [isManual, selectedDate, authFetch]);
 
     // Listener or Fetcher for GEX Walls
     useEffect(() => {
@@ -998,17 +1025,6 @@ export default function App() {
                                 ? "WIN × WDO · B3"
                                 : `${meta.symbol_a} × ${meta.symbol_b} · ${meta.timeframe}`}
                         </span>
-                        {!isManual && !isWallsFlow && (
-                            <button
-                                type="button"
-                                className="mw-btn mw-btn-secondary"
-                                data-active={showSetup ? "true" : "false"}
-                                onClick={() => setShowSetup(s => !s)}
-                                title="Ver regras"
-                            >
-                                Matador
-                            </button>
-                        )}
                     </div>
 
                     {isManual && (
@@ -1118,9 +1134,8 @@ export default function App() {
                             <div className="mw-track" role="tablist" aria-label="Seções do terminal">
                                 {[
                                     { id: "COCKPIT", label: "Cockpit" },
-                                    { id: "RAIO_X", label: "Raio-X" },
-                                    { id: "STAT_ARB", label: "Stat-Arb" },
                                     { id: "OPTIONS_RADAR", label: "Radar Opções" },
+                                    { id: "GEX_V2", label: "GEX v2 (Lab)" },
                                 ].map((tab) => (
                                     <button
                                         key={tab.id}
@@ -1191,7 +1206,8 @@ export default function App() {
                     )}
 
                     <div className="topbar-right" style={{ gap: 10 }}>
-                        {((isManual && (manualSection === "WALLS" || manualSection === "OPTIONS_RADAR")) || (!isManual && (workspaceTab === "COCKPIT" || workspaceTab === "RAIO_X" || workspaceTab === "OPTIONS_RADAR"))) && (
+                        {!isManual && <RastroSentimentPointer rastroContext={rastroContext} selectedDate={selectedDate} />}
+                        {((isManual && (manualSection === "WALLS" || manualSection === "OPTIONS_RADAR")) || (!isManual && (workspaceTab === "COCKPIT" || workspaceTab === "OPTIONS_RADAR"))) && (
                             <div
                                 className="mw-track"
                                 role="group"
@@ -1304,19 +1320,17 @@ export default function App() {
                 {/* ——— Main content ———————————————————————————————————————————————————————————— */}
                 <div className="mw-main" style={{ flex: 1, padding: "16px 24px 20px 24px", display: "flex", flexDirection: "column", gap: 16, minWidth: 0, maxWidth: "100%", boxSizing: "border-box" }}>
 
-                    {!isManual && !isWallsFlow && showSetup && <SetupMatadorPanel tradeEngine={data?.trade_engine} />}
-
-                    {((isManual && manualSection === "WALLS" && effectiveAssetView !== "WDO") || (!isManual && (workspaceTab === "COCKPIT" || workspaceTab === "RAIO_X"))) && (
+                    {isManual && manualSection === "WALLS" && effectiveAssetView !== "WDO" && (
                         <BovaOptionsContextBar
                             apiBase={API_BASE}
                             authFetch={authFetch}
                             winPrice={liveWinSpot}
-                            onOpenRadar={() => (isManual ? setManualSection("OPTIONS_RADAR") : setWorkspaceTab("OPTIONS_RADAR"))}
+                            onOpenRadar={() => setManualSection("OPTIONS_RADAR")}
                             simpleMode={isSimpleMode}
                         />
                     )}
 
-                    {((isManual && manualSection === "WALLS") || (!isManual && (workspaceTab === "COCKPIT" || workspaceTab === "RAIO_X"))) && (
+                    {((isManual && manualSection === "WALLS") || (!isManual && workspaceTab === "COCKPIT")) && (
                         <IntradayCompassPanel
                             compassData={compassDataWithPortfolio}
                             mode={isManual ? "COCKPIT" : workspaceTab}
@@ -1326,7 +1340,10 @@ export default function App() {
                             selectedAssetProp={isManual ? effectiveAssetView : undefined}
                             onSelectAssetProp={isManual ? setAssetView : undefined}
                             dualLayout={canSplitDual ? dualLayout : "stacked"}
+                            onChangeDualLayout={setDualLayout}
+                            canSplitDual={canSplitDual}
                             simpleMode={isSimpleMode}
+                            rastroContext={rastroContext}
                         />
                     )}
 
@@ -1509,6 +1526,10 @@ export default function App() {
                             simpleMode={isSimpleMode}
                             onChangeSimpleMode={(isSimple) => handleSetPanelMode(isSimple ? "simple" : "pro")}
                         />
+                    )}
+
+                    {!isManual && workspaceTab === "GEX_V2" && (
+                        <GexV2LabPanel apiBase={API_BASE} authFetch={authFetch} />
                     )}
                 </div>
 

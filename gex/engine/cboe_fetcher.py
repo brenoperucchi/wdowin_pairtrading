@@ -316,7 +316,7 @@ def _fetch_yfinance_chain(
                         iv=iv,
                         default_iv=default_iv,
                         cboe_gamma=0.0,
-                        min_oi_for_default_iv=10.0,
+                        min_oi_for_default_iv=100.0,
                     )
                     if row is not None:
                         rows.append(row)

@@ -8,6 +8,7 @@ import sqlite3
 import hashlib
 import json
 import threading
+import urllib.request
 import numpy as np
 import MetaTrader5 as mt5
 from datetime import datetime
@@ -3306,6 +3307,179 @@ def delete_options_strategy_radar_journal_entry(pos_id: str):
         return JSONResponse(status_code=404, content={"ok": False, "error": str(ke)})
     except Exception as e:
         return JSONResponse(status_code=500, content={"ok": False, "error": str(e)})
+
+@app.get("/api/gex-v2-audit")
+def get_gex_v2_audit(date_str: str = None, force: int = 0):
+    """Auditoria paralela SOMENTE-LOCAL GEX v1 vs GEX v2 (Regra 5: MT5 continua em v1)."""
+    try:
+        from gex.engine.gex_v2_calculator import build_gex_v2_comparison_payload
+        res = build_gex_v2_comparison_payload(date_str=date_str, force=bool(force))
+        status_code = 200 if res.get("ok") else 404
+        return JSONResponse(status_code=status_code, content=res)
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return JSONResponse(status_code=500, content={"ok": False, "error": str(e)})
+
+
+_rastro_irado_cache = {"ts": 0.0, "payload": None}
+_rastro_irado_lock = threading.Lock()
+_rastro_irado_hist_cache: dict = {}
+_RASTRO_IRADO_ROOT = r"C:\Users\ryzen\Downloads\Antigravity\rastro_irado"
+_RASTRO_IRADO_DB = r"C:\Users\ryzen\Downloads\Antigravity\rastro_irado\data\irai_live.db"
+
+
+def _slim_rastro_flow(data: dict) -> dict:
+    """Extrai apenas clima global + direcao/timeline WIN e WDO para manter resposta leve."""
+    if not isinstance(data, dict):
+        return {}
+    direction = data.get("direction") or {}
+    g_root = direction.get("global") or {}
+    t_root = direction.get("targets") or {}
+    slim_targets = {}
+    for sym in ("WIN$N", "WDO$N"):
+        td = t_root.get(sym)
+        if isinstance(td, dict):
+            slim_targets[sym] = td
+    return {
+        "engine_version": data.get("engine_version"),
+        "as_of_broker": data.get("as_of_broker"),
+        "as_of_brt": data.get("as_of_brt"),
+        "clock_label": data.get("clock_label"),
+        "in_b3_session": bool(data.get("in_b3_session")),
+        "last_b3_session": data.get("last_b3_session"),
+        "risk": data.get("risk"),
+        "dollar": data.get("dollar"),
+        "direction": {
+            "global": {
+                "risk": g_root.get("risk"),
+                "dollar": g_root.get("dollar"),
+            },
+            "targets": slim_targets,
+        },
+    }
+
+
+def _compute_rastro_historical(session_date: str):
+    """Consulta somente-leitura do DB do Rastro Irado para a sessao historica informada."""
+    if not session_date or not os.path.exists(_RASTRO_IRADO_DB):
+        return None
+    with _rastro_irado_lock:
+        cached = _rastro_irado_hist_cache.get(session_date)
+    if cached is not None:
+        return cached
+    try:
+        import sys
+        import pandas as pd
+        if _RASTRO_IRADO_ROOT not in sys.path:
+            sys.path.insert(0, _RASTRO_IRADO_ROOT)
+        from backend.irai.flow import compute_flow, b3_close_broker
+
+        ts = b3_close_broker(session_date) - pd.Timedelta(minutes=5)
+        con = sqlite3.connect(f"file:{_RASTRO_IRADO_DB}?mode=ro", uri=True)
+        try:
+            raw = compute_flow(
+                con,
+                db_path=_RASTRO_IRADO_DB,
+                as_of=ts.strftime("%Y-%m-%dT%H:%M:%S"),
+                live=False,
+            )
+        finally:
+            con.close()
+        slim = _slim_rastro_flow(raw)
+        if not slim.get("engine_version"):
+            return None
+        with _rastro_irado_lock:
+            if len(_rastro_irado_hist_cache) >= 40:
+                oldest = next(iter(_rastro_irado_hist_cache))
+                _rastro_irado_hist_cache.pop(oldest, None)
+            _rastro_irado_hist_cache[session_date] = slim
+        return slim
+    except Exception as e:
+        print(f"[AVISO] Erro ao consultar Rastro Irado historico ({session_date}): {e}")
+        return None
+
+
+@app.get("/api/rastro-irado/context")
+def get_rastro_irado_context(date: str = None, force: int = 0):
+    """Proxy local somente-leitura do Rastro Irado (Clima Global + Direcao WIN/WDO, ao vivo e historico)."""
+    today_str = datetime.now().strftime("%Y-%m-%d")
+    req_date = (date or "").strip()[:10]
+    if req_date and req_date < today_str:
+        hist_flow = _compute_rastro_historical(req_date)
+        if hist_flow:
+            return JSONResponse(
+                status_code=200,
+                content={
+                    "ok": True,
+                    "mode": "historical",
+                    "session_date": req_date,
+                    "source": "rastro_irado_db_ro",
+                    "fetched_at": datetime.now().isoformat(timespec="seconds"),
+                    "flow": hist_flow,
+                },
+            )
+        return JSONResponse(
+            status_code=200,
+            content={
+                "ok": False,
+                "mode": "historical",
+                "session_date": req_date,
+                "source": "rastro_irado_db_ro",
+                "error": f"Sem dados Rastro Irado para {req_date}",
+            },
+        )
+
+    now = time.time()
+    cached = _rastro_irado_cache.get("payload")
+    if not force and cached is not None and (now - _rastro_irado_cache.get("ts", 0.0)) < 10.0:
+        return JSONResponse(status_code=200, content=cached)
+    try:
+        req = urllib.request.Request(
+            "http://127.0.0.1:8888/api/flow/global",
+            headers={"Accept": "application/json"},
+        )
+        with urllib.request.urlopen(req, timeout=3.0) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        if isinstance(data, dict) and (data.get("engine_version") or data.get("direction")):
+            slim = _slim_rastro_flow(data)
+            targets = (slim.get("direction") or {}).get("targets") or {}
+            win_tl = (targets.get("WIN$N") or {}).get("timeline") or []
+            prev_timelines = None
+            last_sess = str(slim.get("last_b3_session") or "")[:10]
+            if last_sess and (not slim.get("in_b3_session") or len(win_tl) == 0):
+                prev_flow = _compute_rastro_historical(last_sess)
+                if prev_flow:
+                    pt = (prev_flow.get("direction") or {}).get("targets") or {}
+                    pg = (prev_flow.get("direction") or {}).get("global") or {}
+                    prev_timelines = {
+                        "session_date": last_sess,
+                        "WIN": (pt.get("WIN$N") or {}).get("timeline") or [],
+                        "WDO": (pt.get("WDO$N") or {}).get("timeline") or [],
+                        "risk": (pg.get("risk") or {}).get("timeline") or [],
+                    }
+            payload = {
+                "ok": True,
+                "mode": "live",
+                "session_date": today_str,
+                "source": "rastro_irado_local_8888",
+                "fetched_at": datetime.now().isoformat(timespec="seconds"),
+                "flow": slim,
+                "prev_timelines": prev_timelines,
+            }
+            _rastro_irado_cache["ts"] = now
+            _rastro_irado_cache["payload"] = payload
+            return JSONResponse(status_code=200, content=payload)
+        return JSONResponse(
+            status_code=200,
+            content={"ok": False, "mode": "live", "source": "rastro_irado_local_8888", "error": "Payload invalido do Rastro Irado"},
+        )
+    except Exception as e:
+        return JSONResponse(
+            status_code=200,
+            content={"ok": False, "mode": "live", "source": "rastro_irado_local_8888", "error": str(e)},
+        )
+
 
 if __name__ == "__main__":
     import uvicorn
