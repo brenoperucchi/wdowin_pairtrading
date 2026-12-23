@@ -460,8 +460,8 @@ def run_dol_gex_pipeline():
         except Exception as e:
             print(f"      Aviso: Não foi possível obter IV dinâmico ({e}). Usando padrão 12%.")
             
-        # 6. Agrupar strikes na escala do contrato ativo (de 10 em 10 pts originais ajustados pelo carry) e calcular GEX
-        print(f"\n[3/5] Calculando GEX por Strike DOL (Escala {active_contract})...")
+        # 6. Agrupar strikes na escala do contrato ativo (de 10 em 10 pts originais ajustados pelo carry) e calcular GEX v2
+        print(f"\n[3/5] Calculando GEX v2 por Strike DOL (Escala {active_contract})...")
         # Mantém agrupamento de 10 em 10 pts validado no backtest OOS (evita micro-walls 25/75)
         df_front['strike_base_10'] = (df_front['strike'] / 10.0).round() * 10.0
         df_front['strike_round'] = ((df_front['strike_base_10'] * df_front['carry_ratio']) * 2).round() / 2
@@ -474,8 +474,8 @@ def run_dol_gex_pipeline():
             base_strike_rep = int(round(float(group['strike_base_10'].iloc[0])))
             
             for _, row in group.iterrows():
-                gamma = black76_gamma(F=current_wdo, K=float(row['strike_wdo']), T=float(row['T_opt']), sigma=iv)
-                gex_contrib = row['oi'] * gamma * (current_wdo ** 2) * 0.01 * multiplier
+                gamma = black76_gamma(F=current_wdo, K=float(row['strike_wdo']), T=float(row['T_opt']), sigma=iv, r=r)
+                gex_contrib = float(row['oi']) * gamma * (float(current_wdo) ** 2) * 0.01 * multiplier
                 if row['type'] == 'PUT':
                     gex_contrib = -gex_contrib
                 gex_net += gex_contrib
@@ -498,15 +498,14 @@ def run_dol_gex_pipeline():
         
         selected_strikes = all_strikes[start_idx:end_idx]
         
-        # Classificar Width por GEX
-        strike_gex_list = [(s, gex_per_strike[s]) for s in selected_strikes]
-        sorted_by_gex = sorted(strike_gex_list, key=lambda x: x[1]['abs_gex'], reverse=True)
-        
+        # Classificar Width por magnitude real de |GEX| em toda a cadeia (GEX v2)
+        max_abs_chain = max((info['abs_gex'] for info in gex_per_strike.values()), default=0.0)
         width_map = {}
-        for rank, (strike, _) in enumerate(sorted_by_gex):
-            if rank == 0:
+        for strike in selected_strikes:
+            ratio = (gex_per_strike[strike]['abs_gex'] / max_abs_chain) if max_abs_chain > 0.0 else 0.0
+            if ratio >= 0.65:
                 width_map[strike] = 3
-            elif rank <= 2:
+            elif ratio >= 0.25:
                 width_map[strike] = 2
             else:
                 width_map[strike] = 1
@@ -539,24 +538,16 @@ def run_dol_gex_pipeline():
                     "gex": 0.0
                 })
                 
-        # 7. Calcular Market Gamma Curve na Janela Operacional Local (selected_strikes)
-        df_local = df_front[df_front['strike_round'].isin(selected_strikes)].copy()
-        if df_local.empty:
-            df_local = df_front
+        # 7. Market Gamma Curve GEX v2 na cadeia inteira `df_front` (sweep amplo, sem truncar em 16 strikes)
+        strikes_all = df_front['strike_wdo'].to_numpy(dtype=float)
+        t_all = df_front['T_opt'].to_numpy(dtype=float)
+        oi_all = df_front['oi'].to_numpy(dtype=float)
+        signs_all = np.where(df_front['type'].to_numpy() == 'PUT', -1.0, 1.0)
 
-        def _compute_gamma_curve(df_src, prices_arr):
-            curve_vals = np.empty(len(prices_arr), dtype=float)
-            strikes_arr = df_src['strike_wdo'].to_numpy(dtype=float)
-            t_arr = df_src['T_opt'].to_numpy(dtype=float)
-            oi_arr = df_src['oi'].to_numpy(dtype=float)
-            signs_arr = np.where(df_src['type'].to_numpy() == 'PUT', -1.0, 1.0)
-            for idx_p, s_hyp in enumerate(prices_arr):
-                gex_total = 0.0
-                for k_val, t_val, oi_val, sgn in zip(strikes_arr, t_arr, oi_arr, signs_arr):
-                    gamma = black76_gamma(F=float(s_hyp), K=float(k_val), T=float(t_val), sigma=iv)
-                    gex_total += sgn * oi_val * gamma * (float(s_hyp) ** 2) * 0.01 * multiplier
-                curve_vals[idx_p] = gex_total
-            return curve_vals
+        def _compute_gamma_curve(prices_arr):
+            p_mat = np.asarray(prices_arr, dtype=float)[:, None]
+            gam_mat = black76_gamma(p_mat, strikes_all[None, :], t_all[None, :], iv, r=r)
+            return np.sum(signs_all[None, :] * oi_all[None, :] * gam_mat * (p_mat ** 2) * 0.01 * multiplier, axis=1)
 
         def _find_nearest_zero_cross(p_arr, g_arr):
             cross_price = None
@@ -574,57 +565,27 @@ def run_dol_gex_pipeline():
 
         min_wall_wdo = float(min(selected_strikes))
         max_wall_wdo = float(max(selected_strikes))
-        f_low = max(current_wdo * 0.96, min_wall_wdo)
-        f_high = min(current_wdo * 1.04, max_wall_wdo)
-        if f_low >= f_high:
-            f_low = current_wdo * 0.97
-            f_high = current_wdo * 1.03
+        w_low = min(float(current_wdo) * 0.88, float(strikes_all.min()))
+        w_high = max(float(current_wdo) * 1.12, float(strikes_all.max()))
+        if w_low >= w_high:
+            w_low = float(current_wdo) * 0.88
+            w_high = float(current_wdo) * 1.12
 
-        prices = np.linspace(f_low, f_high, 200)
-        gex_values = _compute_gamma_curve(df_local, prices)
+        prices = np.linspace(w_low, w_high, 601)
+        gex_values = _compute_gamma_curve(prices)
 
         max_gamma_idx = int(np.argmax(gex_values))
         max_gamma_dol = float(prices[max_gamma_idx])
         max_gamma_val = float(gex_values[max_gamma_idx])
 
+        min_gamma_idx = int(np.argmin(gex_values))
+        min_gamma_dol = float(prices[min_gamma_idx])
+        min_gamma_val = float(gex_values[min_gamma_idx])
+
         flip_dol = _find_nearest_zero_cross(prices, gex_values)
-        need_wide = (
-            flip_dol is None
-            or float(np.min(gex_values)) >= 0.0
-            or float(np.max(gex_values)) <= 0.0
-        )
-
-        prices_wide = None
-        gex_wide = None
-        if need_wide:
-            wide_low = float(df_front['strike_wdo'].min())
-            wide_high = float(df_front['strike_wdo'].max())
-            if wide_low < wide_high:
-                prices_wide = np.linspace(wide_low, wide_high, 600)
-                gex_wide = _compute_gamma_curve(df_front, prices_wide)
-
-        if flip_dol is None and gex_wide is not None:
-            flip_dol = _find_nearest_zero_cross(prices_wide, gex_wide)
-
         if flip_dol is None:
-            gex_spot = float(_compute_gamma_curve(df_front, [current_wdo])[0])
+            gex_spot = float(_compute_gamma_curve([current_wdo])[0])
             flip_dol = min_wall_wdo if gex_spot >= 0.0 else max_wall_wdo
-
-        if float(np.min(gex_values)) < 0.0:
-            min_gamma_idx = int(np.argmin(gex_values))
-            min_gamma_dol = float(prices[min_gamma_idx])
-            min_gamma_val = float(gex_values[min_gamma_idx])
-        elif gex_wide is not None and float(np.min(gex_wide)) < 0.0:
-            min_wide_idx = int(np.argmin(gex_wide))
-            min_gamma_dol = float(prices_wide[min_wide_idx])
-            min_gamma_val = float(gex_wide[min_wide_idx])
-        else:
-            below_mask = prices <= max_gamma_dol
-            sub_prices = prices[below_mask] if np.any(below_mask) else prices
-            sub_gex = gex_values[below_mask] if np.any(below_mask) else gex_values
-            sub_idx = int(np.argmin(sub_gex))
-            min_gamma_dol = float(sub_prices[sub_idx])
-            min_gamma_val = float(sub_gex[sub_idx])
 
         # Adicionar níveis especiais
         walls.append({

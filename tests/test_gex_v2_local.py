@@ -7,16 +7,20 @@ import os
 import unittest
 from datetime import date
 
+import pandas as pd
 from fastapi.testclient import TestClient
 
 import server
 from gex.engine import cboe_fetcher
+from gex.engine.black76 import black76_gamma, invert_iv_brentq
 from gex.engine.gex_v2_calculator import (
+    _g76_discounted,
     compute_wdo_gex_v2,
     compute_win_gex_v2,
     parse_ibov_and_dol_from_csv,
 )
 from gex.engine.mt5_prices import count_b3_business_days, get_b3_wdo_expiry_date
+from gex.engine.walls_calculator import calculate_gex_profile
 
 
 class TestGexV2Local(unittest.TestCase):
@@ -99,6 +103,32 @@ class TestGexV2Local(unittest.TestCase):
         self.assertGreaterEqual(wdo_res["v2"]["gamma_flip"], 5350.0)
         self.assertLessEqual(wdo_res["v2"]["gamma_flip"], 5395.0)
         self.assertTrue(wdo_res["iv_is_default"])
+
+        # Motor oficial (`walls_calculator.calculate_gex_profile` + `black76.py`) deve reproduzir GEX v2
+        iv_v2_used = float(win_res["v2"]["iv_pct"]) / 100.0
+        g_scal = black76_gamma(165257.0 * (1.13652 ** (15 / 252.0)), 166000.0, 15 / 252.0, iv_v2_used, r=0.13652)
+        g_ref = float(_g76_discounted(165257.0 * (1.13652 ** (15 / 252.0)), 166000.0, 15 / 252.0, iv_v2_used, 0.13652))
+        self.assertAlmostEqual(g_scal, g_ref, places=10)
+        self.assertIsNotNone(invert_iv_brentq("CALL", 1000.0, 166000.0, 166000.0, 15 / 252.0, 0.13652))
+
+        walls_official = calculate_gex_profile(
+            options_df=pd.DataFrame(ibov_opts),
+            current_win=168300.0,
+            current_ibov=165257.0,
+            iv=iv_v2_used,
+            expiry_days=15,
+            r=0.13652,
+            use_anchored_factor=True,
+            ref_date=date(2026, 12, 17),
+        )
+        by_type = {w["type"]: w["price"] for w in walls_official if w["type"] in ("GammaFlip", "MaxGamma", "MinGamma")}
+        self.assertAlmostEqual(by_type["GammaFlip"], win_res["v2"]["gamma_flip"], delta=5.0)
+        self.assertLessEqual(abs(by_type["GammaFlip"] - 170807.0), 100.0)
+        self.assertAlmostEqual(by_type["MaxGamma"], win_res["v2"]["max_gamma"], delta=5.0)
+        self.assertGreater(abs(abs(by_type["MaxGamma"] / 168300.0 - 1.0) - 0.045), 0.005)
+        official_widths = {w["strike_ibov"]: w["width"] for w in walls_official if w["type"] == "Wall"}
+        v2_widths = {w["strike"]: w["width"] for w in win_res["v2"]["all_walls"] if w["strike"] in official_widths}
+        self.assertEqual(official_widths, v2_widths)
 
     def test_api_gex_v2_audit_endpoint(self):
         client = TestClient(server.app)

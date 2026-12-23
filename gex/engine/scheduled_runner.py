@@ -215,7 +215,6 @@ def run_full_gex_pipeline():
         ("[14/15] China 50 / FXI (China)", "gex.engine.main_china"),
         ("[15/15] Dollar Index / DXY (EUA)", "gex.engine.main_dxy"),
         ("[16/16] Auditoria EOD Walls (Placar 20 Toques)", "core.eod_walls_audit"),
-        ("[extra] Histórico Gamma Flip v1 x v2 (não vai para os robôs)", "gex.engine.gex_v2_daily_log"),
     ]
     
     for name, mod in steps:

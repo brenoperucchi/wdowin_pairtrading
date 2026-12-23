@@ -6,21 +6,29 @@ from .mt5_prices import count_b3_business_days, get_b3_expected_win_contract
 
 def calculate_gex_profile(options_df, current_win, current_ibov, iv=0.20, expiry_days=27, r=0.1425, use_anchored_factor=True, ref_date=None):
     """
-    Calcula o perfil GEX completo e gera as Magic Walls Walls.
-    
-    Se use_anchored_factor=True: usa o fator sincronizado do contrato WIN ativo (current_win / current_ibov),
-    ajustando perfeitamente o carry real até o vencimento do contrato futuro ativo (inclusive nos dias de rolagem).
-    Se use_anchored_factor=False: usa o fator teórico dinâmico até o vencimento do contrato WIN.
+    Calcula o perfil GEX v2 oficial e gera as Magic Walls:
+    - Black-76 descontado `e^(-rT)` sobre o Forward IBOV até o vencimento `F_e = S_IBOV * (1 + r)^T`
+    - Curva Gamma avaliada em toda a cadeia do vencimento da frente (sweep amplo ±15%, sem truncar em 20 strikes)
+    - Width (1/2/3) classificado por magnitude real de |GEX| em relação ao maior strike
     """
     if ref_date is None:
         ref_date = datetime.date.today()
     elif isinstance(ref_date, datetime.datetime):
         ref_date = ref_date.date()
 
-    # Filtrar apenas o Vencimento Mais Proximo (Front-Month) com liquidez minima
+    # Filtrar apenas o Vencimento Mensal Mais Proximo (Front-Month) com liquidez minima
     MIN_CONTRACTS = 5
     MIN_STRIKES = 3
     options_df = options_df.copy()
+    if "monthly" in options_df.columns:
+        monthly_only = options_df[options_df["monthly"].astype(bool)]
+        if not monthly_only.empty:
+            options_df = monthly_only.copy()
+    ref_iso = ref_date.isoformat()
+    future_only = options_df[options_df["expiry"].astype(str).str[:10] > ref_iso]
+    if not future_only.empty:
+        options_df = future_only.copy()
+
     all_expiries = sorted(options_df['expiry'].unique())
     
     front_month = None
@@ -40,7 +48,7 @@ def calculate_gex_profile(options_df, current_win, current_ibov, iv=0.20, expiry
         print(f"  [Fallback] Nenhum vencimento atingiu o minimo. Usando {front_month} (maior OI).")
     
     options_df = options_df[options_df['expiry'] == front_month].copy()
-    print(f"  Front-Month Selecionado: {front_month} ({len(options_df)} contratos, {options_df['strike'].nunique()} strikes)")
+    print(f"  Front-Month Selecionado (GEX v2): {front_month} ({len(options_df)} contratos, {options_df['strike'].nunique()} strikes)")
     
     # --- 1. Fator de conversao IBOV -> WIN (Sincronizado com o Contrato Ativo) ---
     expected_win, _, win_expiry_date = get_b3_expected_win_contract(ref_date)
@@ -62,22 +70,20 @@ def calculate_gex_profile(options_df, current_win, current_ibov, iv=0.20, expiry
     print(f"  Fator IBOV->WIN Aplicado: {factor:.6f} (MT5 Real: {mt5_factor:.6f} | Teorico {win_expiry_days}d: {theo_win_factor:.6f})")
     print(f"  T Opcoes (anos): {T:.4f} ({expiry_days}d uteis), IV: {iv:.4f}")
     
-    # --- 2. Calcular GEX por strike IBOV (1000 em 1000) ---
-    # Agrupar OI por strike arredondado para o 1000 mais proximo
+    # --- 2. Calcular GEX v2 por strike IBOV (1000 em 1000) com Forward + Black-76 descontado ---
     options_df['strike_round'] = (options_df['strike'] / 1000).round() * 1000
+    f_front_ibov = float(current_ibov) * ((1.0 + float(r)) ** T)
     
-    # GEX por strike IBOV
     gex_per_strike = {}
-    
     for strike_ibov, group in options_df.groupby('strike_round'):
         strike_win = strike_ibov * factor
         gex_net = 0.0
         
         for _, row in group.iterrows():
-            gamma = black76_gamma(F=current_win, K=strike_win, T=T, sigma=iv)
-            gex_contribution = row['oi'] * gamma * (current_win ** 2) * 0.01
+            gamma = black76_gamma(F=f_front_ibov, K=float(row['strike']), T=T, sigma=iv, r=r)
+            gex_contribution = float(row['oi']) * gamma * (float(current_ibov) ** 2) * 0.01
             
-            if row['type'].upper() == 'PUT':
+            if str(row['type']).upper() == 'PUT':
                 gex_contribution = -gex_contribution
                 
             gex_net += gex_contribution
@@ -88,14 +94,12 @@ def calculate_gex_profile(options_df, current_win, current_ibov, iv=0.20, expiry
             'abs_gex': abs(gex_net)
         }
     
-    # --- 3. Selecionar os 20 strikes mais proximos do ATM ---
+    # --- 3. Selecionar os 20 strikes mais proximos do ATM para plotagem ---
     all_strikes = sorted(gex_per_strike.keys())
     
-    # Encontrar o strike ATM (mais proximo do IBOV spot)
     atm_strike = min(all_strikes, key=lambda s: abs(s - current_ibov))
     atm_idx = all_strikes.index(atm_strike)
     
-    # Pegar 10 abaixo e 10 acima (20 total) para cobertura ampla
     num_walls = 20
     start_idx = max(0, atm_idx - num_walls // 2)
     end_idx = min(len(all_strikes), start_idx + num_walls)
@@ -105,18 +109,17 @@ def calculate_gex_profile(options_df, current_win, current_ibov, iv=0.20, expiry
     
     print(f"  ATM strike: {atm_strike} | Selected: {selected_strikes[0]}-{selected_strikes[-1]}")
     
-    # --- 4. Classificar Width por GEX ---
-    strike_gex_list = [(s, gex_per_strike[s]) for s in selected_strikes]
-    sorted_by_gex = sorted(strike_gex_list, key=lambda x: x[1]['abs_gex'], reverse=True)
-    
+    # --- 4. Classificar Width por magnitude real de |GEX| em toda a cadeia ---
+    max_abs_chain = max((info['abs_gex'] for info in gex_per_strike.values()), default=0.0)
     width_map = {}
-    for rank, (strike, _) in enumerate(sorted_by_gex):
-        if rank == 0:
-            width_map[strike] = 3   # Principal
-        elif rank <= 2:
-            width_map[strike] = 2   # Secundaria
+    for strike in selected_strikes:
+        ratio = (gex_per_strike[strike]['abs_gex'] / max_abs_chain) if max_abs_chain > 0.0 else 0.0
+        if ratio >= 0.65:
+            width_map[strike] = 3
+        elif ratio >= 0.25:
+            width_map[strike] = 2
         else:
-            width_map[strike] = 1   # Terciaria
+            width_map[strike] = 1
     
     # --- 5. Montar Walls ---
     walls = []
@@ -126,7 +129,7 @@ def calculate_gex_profile(options_df, current_win, current_ibov, iv=0.20, expiry
         walls.append({
             "price": round(info['strike_win'], 3),
             "type": "Wall",
-            "color": "#ffffff",  # White
+            "color": "#ffffff",  # White (legacy field preserved)
             "width": width_map.get(strike_ibov, 1),
             "style": 0,
             "strike_ibov": int(strike_ibov),
@@ -145,27 +148,17 @@ def calculate_gex_profile(options_df, current_win, current_ibov, iv=0.20, expiry
             "gex": 0
         })
     
-    # --- 7. Market Gamma Curve (Janela Operacional Local ±4.5%): MaxGamma, MinGamma, GammaFlip ---
-    # Restringe a curva Gamma aos strikes dentro da janela operacional ativa (selected_strikes)
-    # e expande a varredura sob demanda para evitar artefatos de borda quando não há mudança de sinal local.
-    options_local = options_df[options_df['strike_round'].isin(selected_strikes)].copy()
-    if options_local.empty:
-        options_local = options_df
+    # --- 7. Market Gamma Curve GEX v2 (Cadeia inteira + Carry Forward + Sweep amplo ±15%) ---
+    k_all = options_df['strike'].to_numpy(dtype=float)
+    oi_all = options_df['oi'].to_numpy(dtype=float)
+    sg_all = np.where(options_df['type'].str.upper().to_numpy() == 'PUT', -1.0, 1.0)
+    carry_mult = (1.0 + float(r)) ** T
 
-    def _eval_curve(df_src, p_arr):
-        F_sw = p_arr[:, None]
-        k_arr = (df_src['strike'].to_numpy(dtype=float) * factor)[None, :]
-        oi_arr = df_src['oi'].to_numpy(dtype=float)
-        type_arr = df_src['type'].str.upper().to_numpy()
-        is_put = (type_arr == 'PUT')
-
-        d1 = (np.log(F_sw / k_arr) + 0.5 * (iv ** 2) * T) / (iv * np.sqrt(T))
-        gamma_mat = np.exp(-0.5 * d1 ** 2) / (np.sqrt(2 * np.pi) * F_sw * iv * np.sqrt(T))
-        contrib_mat = oi_arr[None, :] * gamma_mat * (F_sw ** 2) * 0.01
-
-        call_gex = np.sum(contrib_mat * (~is_put[None, :]), axis=1)
-        put_gex = np.sum(contrib_mat * is_put[None, :], axis=1)
-        return call_gex - put_gex
+    def _eval_v2_curve(p_arr):
+        s_sw = p_arr[:, None] / float(factor)
+        f_sw = s_sw * carry_mult
+        gam_mat = black76_gamma(f_sw, k_all[None, :], T, iv, r=r)
+        return np.sum(sg_all[None, :] * oi_all[None, :] * gam_mat * (s_sw ** 2) * 0.01, axis=1)
 
     def _nearest_zero_cross(p_arr, g_arr, spot):
         cross_price = None
@@ -183,72 +176,33 @@ def calculate_gex_profile(options_df, current_win, current_ibov, iv=0.20, expiry
 
     min_wall_win = min(gex_per_strike[s]['strike_win'] for s in selected_strikes)
     max_wall_win = max(gex_per_strike[s]['strike_win'] for s in selected_strikes)
-    f_low = max(current_win * 0.955, min_wall_win)
-    f_high = min(current_win * 1.045, max_wall_win)
-    if f_low >= f_high:
-        f_low = current_win * 0.96
-        f_high = current_win * 1.04
+    atm_win = float(current_win)
 
-    prices = np.linspace(f_low, f_high, 200)
-    gex_values = _eval_curve(options_local, prices)
-    atm_win = current_win
+    prices = np.linspace(atm_win * 0.85, atm_win * 1.15, 601)
+    gex_values = _eval_v2_curve(prices)
 
     flip_price = _nearest_zero_cross(prices, gex_values, atm_win)
-    need_wide = (
-        flip_price is None
-        or float(np.min(gex_values)) >= 0.0
-        or float(np.max(gex_values)) <= 0.0
-    )
-
-    prices_wide = None
-    gex_wide = None
-    if need_wide:
-        w_low = min(float(options_df['strike'].min() * factor), current_win * 0.85)
-        w_high = max(float(options_df['strike'].max() * factor), current_win * 1.15)
+    if flip_price is None:
+        w_low = min(float(k_all.min() * factor), atm_win * 0.75)
+        w_high = max(float(k_all.max() * factor), atm_win * 1.25)
         if w_low < w_high:
-            prices_wide = np.linspace(w_low, w_high, 600)
-            gex_wide = _eval_curve(options_df, prices_wide)
-
-    if flip_price is None and gex_wide is not None:
-        flip_price = _nearest_zero_cross(prices_wide, gex_wide, atm_win)
+            prices_ext = np.linspace(w_low, w_high, 801)
+            gex_ext = _eval_v2_curve(prices_ext)
+            flip_price = _nearest_zero_cross(prices_ext, gex_ext, atm_win)
+            if flip_price is not None:
+                prices, gex_values = prices_ext, gex_ext
 
     if flip_price is None:
-        g_spot = float(_eval_curve(options_df, np.array([atm_win], dtype=float))[0])
+        g_spot = float(_eval_v2_curve(np.array([atm_win], dtype=float))[0])
         flip_price = float(min_wall_win if g_spot >= 0.0 else max_wall_win)
 
-    # MaxGamma: pico positivo real (local -> expandido -> acima do flip)
-    if float(np.max(gex_values)) > 0.0:
-        max_gamma_idx = int(np.argmax(gex_values))
-        max_gamma_price = float(prices[max_gamma_idx])
-        max_gamma_val = float(gex_values[max_gamma_idx])
-    elif gex_wide is not None and float(np.max(gex_wide)) > 0.0:
-        max_wide_idx = int(np.argmax(gex_wide))
-        max_gamma_price = float(prices_wide[max_wide_idx])
-        max_gamma_val = float(gex_wide[max_wide_idx])
-    else:
-        above_mask = prices >= flip_price
-        sub_p = prices[above_mask] if np.any(above_mask) else prices
-        sub_g = gex_values[above_mask] if np.any(above_mask) else gex_values
-        sub_idx = int(np.argmax(sub_g))
-        max_gamma_price = float(sub_p[sub_idx])
-        max_gamma_val = float(sub_g[sub_idx])
+    max_gamma_idx = int(np.argmax(gex_values))
+    max_gamma_price = float(prices[max_gamma_idx])
+    max_gamma_val = float(gex_values[max_gamma_idx])
 
-    # MinGamma: vale negativo real (local -> expandido -> abaixo do MaxGamma)
-    if float(np.min(gex_values)) < 0.0:
-        min_gamma_idx = int(np.argmin(gex_values))
-        min_gamma_price = float(prices[min_gamma_idx])
-        min_gamma_val = float(gex_values[min_gamma_idx])
-    elif gex_wide is not None and float(np.min(gex_wide)) < 0.0:
-        min_wide_idx = int(np.argmin(gex_wide))
-        min_gamma_price = float(prices_wide[min_wide_idx])
-        min_gamma_val = float(gex_wide[min_wide_idx])
-    else:
-        below_mask = prices <= max_gamma_price
-        sub_p = prices[below_mask] if np.any(below_mask) else prices
-        sub_g = gex_values[below_mask] if np.any(below_mask) else gex_values
-        sub_idx = int(np.argmin(sub_g))
-        min_gamma_price = float(sub_p[sub_idx])
-        min_gamma_val = float(sub_g[sub_idx])
+    min_gamma_idx = int(np.argmin(gex_values))
+    min_gamma_price = float(prices[min_gamma_idx])
+    min_gamma_val = float(gex_values[min_gamma_idx])
     
     # Adicionar niveis especiais
     walls.append({

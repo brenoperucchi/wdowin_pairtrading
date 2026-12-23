@@ -6,25 +6,58 @@ import numpy as np
 from .b3_parser import get_b3_options_data
 from .walls_calculator import calculate_gex_profile
 from .firebase_publisher import push_walls_to_firebase
-from .mt5_prices import count_b3_business_days, get_mt5_prices, get_option_price
-from .black76 import black76_call_price, black76_put_price, implied_volatility_newton_raphson
+from .mt5_prices import _is_b3_business_day, count_b3_business_days, get_mt5_prices, get_option_price, init_mt5_robust
+from .black76 import black76_call_price, black76_put_price, implied_volatility_newton_raphson, invert_iv_brentq
+
+
+def _get_di_rate_from_mt5(default_r=0.1400):
+    """Lê a taxa DI anual mais próxima disponível no MT5, com fallback seguro."""
+    try:
+        import MetaTrader5 as mt5
+        term_info = mt5.terminal_info()
+        opened_here = False
+        if term_info is None or not getattr(term_info, "connected", False):
+            if not init_mt5_robust():
+                return default_r
+            opened_here = True
+        try:
+            for sym in ("DI1F27", "DI1F28", "DI1N27"):
+                mt5.symbol_select(sym, True)
+                tick = mt5.symbol_info_tick(sym)
+                px = float(tick.last) if tick and getattr(tick, "last", 0.0) > 0 else None
+                if not px:
+                    rates = mt5.copy_rates_from_pos(sym, mt5.TIMEFRAME_D1, 0, 5)
+                    if rates is not None and len(rates) > 0:
+                        px = float(rates[-1]["close"])
+                if px and 2.0 < px < 30.0:
+                    return px / 100.0
+        finally:
+            if opened_here:
+                mt5.shutdown()
+    except Exception:
+        pass
+    return default_r
 
 
 def _estimate_robust_atm_iv(df_front, current_win, current_ibov, factor, T, r, trading_date):
     """
-    Estima a IV ATM de forma robusta usando mediana ponderada por OI de múltiplos
-    strikes líquidos (Calls + Puts) negociados na própria `trading_date`.
+    Estima a IV ATM no padrão GEX v2 (G-5):
+    - Usa Forward do IBOV (`F_front = S_IBOV * (1 + r)^T`) vs strike real das opções IBOV
+    - Inversão robusta via `invert_iv_brentq`
+    - Prioriza opções OTM dentro de ±2.5% do Forward, mediana ponderada por OI.
     """
-    atm_band = max(2500.0, current_ibov * 0.025)
+    if current_ibov <= 0 or T <= 0:
+        return None, []
+    f_front = float(current_ibov) * ((1.0 + float(r)) ** T)
+    atm_band = max(2500.0, f_front * 0.035)
     atm_pool = df_front[
-        (df_front['oi'] > 0) & ((df_front['strike'] - current_ibov).abs() <= atm_band)
+        (df_front['oi'] > 0) & ((df_front['strike'] - f_front).abs() <= atm_band)
     ].copy()
 
     if atm_pool.empty:
         return None, []
 
-    atm_pool['dist'] = (atm_pool['strike'] - current_ibov).abs()
-    atm_pool = atm_pool.sort_values(by=['dist', 'oi'], ascending=[True, False]).head(12)
+    atm_pool = atm_pool.sort_values(by='oi', ascending=False).head(16)
 
     samples = []
     for _, row in atm_pool.iterrows():
@@ -32,52 +65,51 @@ def _estimate_robust_atm_iv(df_front, current_win, current_ibov, factor, T, r, t
         opt_type = str(row['type']).upper()
         strike = float(row['strike'])
         oi = float(row['oi'])
-        is_call = (opt_type == 'CALL')
 
         c_market = get_option_price(ticker, ref_date=trading_date, allow_stale=False)
         if not c_market or c_market <= 0:
             continue
 
-        k_win = strike * factor
-        iv_i = float(implied_volatility_newton_raphson(
-            C_market=c_market,
-            F=current_win,
-            K=k_win,
-            T=T,
-            r=r,
-            is_call=is_call,
-        ))
-        if not (0.08 <= iv_i <= 0.60):
+        iv_i = invert_iv_brentq(opt_type, c_market, f_front, strike, T, r)
+        if iv_i is None or not (0.08 <= iv_i <= 0.60):
             continue
 
+        is_call = (opt_type == 'CALL')
         calc_px = float(
-            black76_call_price(current_win, k_win, T, iv_i, r)
+            black76_call_price(f_front, strike, T, iv_i, r)
             if is_call
-            else black76_put_price(current_win, k_win, T, iv_i, r)
+            else black76_put_price(f_front, strike, T, iv_i, r)
         )
         if abs(calc_px - c_market) > max(50.0, c_market * 0.05):
             continue
 
+        is_otm = (opt_type == 'PUT' and strike < f_front) or (opt_type == 'CALL' and strike >= f_front)
         samples.append({
             'ticker': ticker,
             'type': opt_type,
             'strike': strike,
             'oi': oi,
             'price': float(c_market),
-            'iv': iv_i,
+            'iv': float(iv_i),
+            'is_otm': is_otm,
         })
 
     if not samples:
         return None, []
 
-    samples_sorted = sorted(samples, key=lambda s: s['iv'])
-    total_oi = sum(s['oi'] for s in samples_sorted)
+    otm_near = [s for s in samples if s['is_otm'] and abs(s['strike'] / f_front - 1.0) <= 0.025]
+    pool = otm_near if len(otm_near) >= 2 else [s for s in samples if abs(s['strike'] / f_front - 1.0) <= 0.025]
+    if not pool:
+        pool = [s for s in samples if s['is_otm']] or samples
+
+    pool_sorted = sorted(pool, key=lambda s: s['iv'])
+    total_oi = sum(s['oi'] for s in pool_sorted)
     if total_oi <= 0:
-        median_iv = float(np.median([s['iv'] for s in samples_sorted]))
+        median_iv = float(np.median([s['iv'] for s in pool_sorted]))
     else:
         cum_oi = 0.0
-        median_iv = samples_sorted[-1]['iv']
-        for s in samples_sorted:
+        median_iv = pool_sorted[-1]['iv']
+        for s in pool_sorted:
             cum_oi += s['oi']
             if cum_oi >= 0.5 * total_oi:
                 median_iv = s['iv']
@@ -118,12 +150,10 @@ BR_HOLIDAYS_FIXED = {
 }
 
 def is_b3_trading_day(d):
-    """Retorna True se d for dia de semana e não for feriado nacional."""
-    if d.weekday() >= 5: # 5 = Saturday, 6 = Sunday
-        return False
-    if (d.month, d.day) in BR_HOLIDAYS_FIXED:
-        return False
-    return True
+    """Retorna True se d for dia útil oficial B3 (inclui feriados móveis, 24/12 e 31/12)."""
+    if isinstance(d, datetime.datetime):
+        d = d.date()
+    return _is_b3_business_day(d)
 
 def get_previous_trading_day(ref_date=None):
     """
@@ -298,11 +328,12 @@ def run_gex_pipeline(current_win, current_ibov, mt5_date=None):
     
     print(f"      {len(df_options)} contratos de opcoes carregados.\n")
     
-    # 2. Dynamic Implied Volatility via Newton-Raphson
-    print("[2/6] Calculando Volatilidade Implicita (Newton-Raphson)...")
+    # 2. Dynamic Implied Volatility (GEX v2: Forward IBOV + Brentq OTM)
+    print("[2/6] Calculando Volatilidade Implicita GEX v2 (OTM + Forward IBOV)...")
     dynamic_iv = 0.20
-    r_anchored = 0.1400  # Selic do início do ciclo (novo ciclo Out/26 = 14.00%)
-    r_current = 0.1400   # Selic atual pós-COPOM (para o recálculo dinâmico)
+    r_di = _get_di_rate_from_mt5(default_r=0.1400)
+    r_anchored = r_di
+    r_current = r_di
     r = r_anchored
     
     # Calcula data de hoje ou extrai da data do CSV
@@ -378,9 +409,10 @@ def run_gex_pipeline(current_win, current_ibov, mt5_date=None):
         print(f"      IV Multi-Strike ATM ({len(iv_samples)} amostras em {trading_date_str}): {sample_desc}")
         print(f"      IV Consolidada (Mediana Ponderada por OI): {dynamic_iv*100:.2f}%")
     else:
-        # Fallback legado: CALL ATM única (permitindo vela mais recente)
+        # Fallback legado usando Forward IBOV + Brentq/Newton-Raphson
         all_strikes = df_front['strike'].unique()
-        atm_strike = min(all_strikes, key=lambda s: abs(s - current_ibov))
+        f_front_ibov = float(current_ibov) * ((1.0 + float(r)) ** T)
+        atm_strike = min(all_strikes, key=lambda s: abs(s - f_front_ibov))
         atm_calls = df_front[(df_front['strike'] == atm_strike) & (df_front['type'] == 'CALL')]
         if not atm_calls.empty:
             atm_calls = atm_calls.sort_values(by='oi', ascending=False)
@@ -389,17 +421,18 @@ def run_gex_pipeline(current_win, current_ibov, mt5_date=None):
 
             c_market = get_option_price(atm_ticker, ref_date=trading_date, allow_stale=True)
             if c_market and c_market > 0:
-                k_win = atm_strike * factor_iv
-                raw_iv = implied_volatility_newton_raphson(
-                    C_market=c_market,
-                    F=current_win,
-                    K=k_win,
-                    T=T,
-                    r=r,
-                    is_call=True
-                )
+                raw_iv = invert_iv_brentq('CALL', c_market, f_front_ibov, float(atm_strike), T, r)
+                if raw_iv is None:
+                    raw_iv = implied_volatility_newton_raphson(
+                        C_market=c_market,
+                        F=f_front_ibov,
+                        K=float(atm_strike),
+                        T=T,
+                        r=r,
+                        is_call=True
+                    )
                 dynamic_iv = float(np.clip(raw_iv, 0.10, 0.50))
-                print(f"      Preco MT5: R$ {c_market:.2f} -> IV Fallback: {dynamic_iv*100:.2f}%")
+                print(f"      Preco MT5: R$ {c_market:.2f} -> IV Fallback (Forward): {dynamic_iv*100:.2f}%")
             else:
                 print(f"      Falha ao obter preco de {atm_ticker} no MT5. Usando IV fixo de 20%.")
         else:

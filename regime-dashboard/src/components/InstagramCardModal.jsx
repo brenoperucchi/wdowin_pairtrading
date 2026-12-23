@@ -466,10 +466,10 @@ function CleanChartSection({
                                 y1={yW}
                                 x2={plotRight}
                                 y2={yW}
-                                stroke={isFlip ? INK.flip : isMid ? "rgba(238, 240, 245, 0.22)" : "rgba(238, 240, 245, 0.42)"}
+                                stroke={isFlip ? INK.flip : isMid ? "rgba(14, 165, 233, 0.52)" : "#38bdf8"}
                                 strokeWidth={isFlip ? "1.6" : isMid ? "1.0" : "1.35"}
                                 strokeDasharray={isFlip ? "5,4" : isMid ? "4,4" : "none"}
-                                strokeOpacity={isFlip ? "0.92" : "1"}
+                                strokeOpacity={isFlip ? "0.92" : "0.75"}
                             />
                         );
                     })}

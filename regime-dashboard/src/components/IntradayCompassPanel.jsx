@@ -239,142 +239,6 @@ function fetchEodWallsAudit(force = false) {
     return p;
 }
 
-function isLocalhostRuntime() {
-    if (typeof window === "undefined") return false;
-    const h = String(window.location.hostname || "").toLowerCase();
-    return h === "localhost" || h === "127.0.0.1";
-}
-
-const _GEX_V2_CACHE = {};
-const _GEX_V2_INFLIGHT = {};
-function fetchGexV2Audit(dateStr = "", force = false) {
-    const key = String(dateStr || "LATEST").trim() || "LATEST";
-    const hit = _GEX_V2_CACHE[key];
-    if (!force && hit && (Date.now() - (hit._fetchedAt || 0)) < 60 * 1000) {
-        return Promise.resolve(hit);
-    }
-    if (!force && _GEX_V2_INFLIGHT[key]) {
-        return _GEX_V2_INFLIGHT[key];
-    }
-    const qs = [];
-    if (dateStr) qs.push(`date_str=${encodeURIComponent(dateStr)}`);
-    if (force) qs.push("force=1");
-    const url = `${API_BASE}/api/gex-v2-audit${qs.length ? `?${qs.join("&")}` : ""}`;
-    const p = authFetch(url, { cache: "no-store" })
-        .then((r) => r.json())
-        .then((data) => {
-            delete _GEX_V2_INFLIGHT[key];
-            if (data && data.ok) {
-                data._fetchedAt = Date.now();
-                _GEX_V2_CACHE[key] = data;
-            }
-            return data;
-        })
-        .catch((err) => {
-            delete _GEX_V2_INFLIGHT[key];
-            throw err;
-        });
-    _GEX_V2_INFLIGHT[key] = p;
-    return p;
-}
-
-function applyGexV2ToWalls(v1Walls, v2Asset, symKey) {
-    if (!Array.isArray(v1Walls) || !v2Asset?.ok || !v2Asset?.v2) {
-        return v1Walls;
-    }
-    const v2 = v2Asset.v2;
-    const isWinSym = symKey === "WIN";
-    const tol = isWinSym ? 80.0 : 2.0;
-    const v2List = Array.isArray(v2.all_walls) && v2.all_walls.length > 0 ? v2.all_walls : (v2.top_walls || []);
-    const callPx = v2.call_wall?.price != null ? Number(v2.call_wall.price) : null;
-    const putPx = v2.put_wall?.price != null ? Number(v2.put_wall.price) : null;
-
-    const findNearestV2 = (price) => {
-        let best = null;
-        let bestDist = Infinity;
-        for (let i = 0; i < v2List.length; i += 1) {
-            const item = v2List[i];
-            if (!item || item.price == null) continue;
-            const d = Math.abs(Number(item.price) - price);
-            if (d <= tol && d < bestDist) {
-                bestDist = d;
-                best = item;
-            }
-        }
-        return best;
-    };
-
-    let hasFlip = false;
-    let hasMax = false;
-    let hasMin = false;
-
-    const nextWalls = v1Walls.map((w) => {
-        if (!w) return w;
-        const wType = String(w.type || "Wall");
-        const isFlip = wType === "GammaFlip" || /flip/i.test(String(w.label || ""));
-        if (isFlip && v2.gamma_flip != null) {
-            hasFlip = true;
-            return {
-                ...w,
-                price: Number(v2.gamma_flip),
-                label: "GammaFlip v2",
-                source: "gex_v2_local",
-            };
-        }
-        if (wType === "MaxGamma" && v2.max_gamma != null) {
-            hasMax = true;
-            return {
-                ...w,
-                price: Number(v2.max_gamma),
-                label: "MaxGamma v2",
-                source: "gex_v2_local",
-            };
-        }
-        if (wType === "MinGamma" && v2.min_gamma != null) {
-            hasMin = true;
-            return {
-                ...w,
-                price: Number(v2.min_gamma),
-                label: "MinGamma v2",
-                source: "gex_v2_local",
-            };
-        }
-        if (wType === "Wall" && w.price != null) {
-            const match = findNearestV2(Number(w.price));
-            if (match) {
-                const gRaw = Number(match.gex || 0);
-                const wWidth = Math.max(1, Math.min(3, Number(match.width || w.width || 1)));
-                const isCallW = callPx !== null && Math.abs(Number(w.price) - callPx) <= tol && gRaw >= 0;
-                const isPutW = putPx !== null && Math.abs(Number(w.price) - putPx) <= tol;
-                const tier = (wWidth >= 3 || isCallW || isPutW) ? "PRIMARY" : (wWidth === 2 ? "SECONDARY" : "STANDARD");
-                return {
-                    ...w,
-                    gex: gRaw,
-                    gex_raw: gRaw,
-                    gex_formatted: isWinSym ? `${(gRaw / 1e9).toFixed(1)}B` : `${(gRaw / 1e6).toFixed(0)}M`,
-                    gex_side: match.gex_side || (gRaw >= 0 ? "CALL" : "PUT"),
-                    width: wWidth,
-                    is_local_call_wall: isCallW,
-                    is_local_put_wall: isPutW,
-                    local_wall_tier: tier,
-                };
-            }
-        }
-        return w;
-    });
-
-    if (!hasFlip && v2.gamma_flip != null) {
-        nextWalls.push({ type: "GammaFlip", price: Number(v2.gamma_flip), width: 2, label: "GammaFlip v2", color: "#ffff00", style: "solid" });
-    }
-    if (!hasMax && v2.max_gamma != null) {
-        nextWalls.push({ type: "MaxGamma", price: Number(v2.max_gamma), width: 3, label: "MaxGamma v2", color: "#00ff00", style: "solid" });
-    }
-    if (!hasMin && v2.min_gamma != null) {
-        nextWalls.push({ type: "MinGamma", price: Number(v2.min_gamma), width: 3, label: "MinGamma v2", color: "#ff0000", style: "solid" });
-    }
-    return nextWalls;
-}
-
 /* ══════════════════════════════════════════════════════════════════════════════
    1. GRÁFICO TRIPLO SINCRONIZADO ESTILO TRADINGVIEW ("FLUXO REAL + PINE GEX")
       - Visual Oficial TradingView Dark (#131722, grade #1e222d, Crosshair com tags de Preço/Hora)
@@ -406,10 +270,6 @@ function FluxoRealAsgChart({
     simpleMode = true,
     prevClose = 0,
     isPreMarket = false,
-    gexVersion = "v1",
-    onToggleGexVersion = null,
-    gexV2Status = "idle",
-    gexV2Asset = null,
     rastroContext = null,
 }) {
     const svgRef = useRef(null);
@@ -426,11 +286,11 @@ function FluxoRealAsgChart({
     const enableReversalZones = !isWallsHost || isManualChartMode();
     const [showMidleWalls, setShowMidleWalls] = useState(true);
     const [showReversalZones, setShowReversalZones] = useState(() => {
-        try { return window.localStorage.getItem("reversal_zones_v1") !== "0"; } catch (e) { return true; }
+        try { return window.localStorage.getItem("reversal_zones_v2") === "1"; } catch (e) { return false; }
     });
     const toggleReversalZones = () => {
         setShowReversalZones(v => {
-            try { window.localStorage.setItem("reversal_zones_v1", v ? "0" : "1"); } catch (e) { /* armazenamento indisponível */ }
+            try { window.localStorage.setItem("reversal_zones_v2", v ? "0" : "1"); } catch (e) { /* armazenamento indisponível */ }
             return !v;
         });
     };
@@ -481,11 +341,11 @@ function FluxoRealAsgChart({
         });
     };
     const [showDivLines, setShowDivLines] = useState(() => {
-        try { return window.localStorage.getItem("div_lines_5176") === "1"; } catch (e) { return false; }
+        try { return window.localStorage.getItem("div_lines_v2") !== "0"; } catch (e) { return true; }
     });
     const toggleDivLines = () => {
         setShowDivLines(v => {
-            try { window.localStorage.setItem("div_lines_5176", v ? "0" : "1"); } catch (e) { /* armazenamento indisponível */ }
+            try { window.localStorage.setItem("div_lines_v2", v ? "0" : "1"); } catch (e) { /* armazenamento indisponível */ }
             return !v;
         });
     };
@@ -505,24 +365,28 @@ function FluxoRealAsgChart({
         }
     });
     const [engineDivs, setEngineDivs] = useState({ key: "", list: [], status: "idle" });
-    const [candleColorMode, setCandleColorMode] = useState("COLORIDO"); // "COLORIDO" (verde/vermelho) | "MONO" (branco/cinza)
+    const [candleColorMode, setCandleColorMode] = useState("MONO"); // "COLORIDO" (verde/vermelho) | "MONO" (branco/cinza)
     const [rawFlowSubMode, setFlowSubMode] = useState(() => (isWallsFlowLocalhost() ? "SWING_DIVERGENCIA" : "JANELA_ASG"));
     const hasBrokerFeed = Boolean(compassData?.[symKey]?.brokers_available);
     const flowSubMode = (!hasBrokerFeed && (rawFlowSubMode === "CABO_GUERRA" || rawFlowSubMode === "OSC_DIVERGENCIA" || rawFlowSubMode === "CVD_4PLAYERS"))
         ? "SWING_DIVERGENCIA"
         : rawFlowSubMode;
-    const [smWinVisualMode, setSmWinVisualMode] = useState("HIST_LINE"); // "HIST_LINE" (Histograma + Linha) | "LINE" (Só Linha) | "HIST" (Só Histograma)
+    const [smWinVisualMode, setSmWinVisualMode] = useState("LINE"); // "HIST_LINE" (Histograma + Linha) | "LINE" (Só Linha) | "HIST" (Só Histograma)
     const [oscTf, setOscTf] = useState("5M");
     const [gexViewMode, setGexViewMode] = useState("OPCAO_1"); // Legado / reservado
-    const [dragState, setDragState] = useState(null); // { type: 'PAN_P1' | 'PAN_P3' | 'YSCALE_P1' | 'YSCALE_P3' | 'SPLITTER', ... }
+    const [dragState, setDragState] = useState(null); // { type: 'PAN_P1' | 'PAN_P3' | 'PAN_P4' | 'YSCALE_P1' | 'YSCALE_P3' | 'YSCALE_P4' | 'SPLITTER' | 'SPLITTER_P4', ... }
     const [priceYOffset, setPriceYOffset] = useState(0);
     const [priceAutoScale, setPriceAutoScale] = useState(true);
     const [flowYZoom, setFlowYZoom] = useState(1.0);
     const [flowYOffset, setFlowYOffset] = useState(0);
     const [flowAutoScale, setFlowAutoScale] = useState(true);
     const [flowPaneH, setFlowPaneH] = useState(() => (isWallsFlowLocalhost() ? 150 : 112));
+    const [macroYZoom, setMacroYZoom] = useState(1.0);
+    const [macroYOffset, setMacroYOffset] = useState(0);
+    const [macroAutoScale, setMacroAutoScale] = useState(true);
+    const [macroPaneHState, setMacroPaneHState] = useState(() => (isWallsFlowLocalhost() ? 0 : 88));
     const [isChartFocused, setIsChartFocused] = useState(false);
-    const [cursorZone, setCursorZone] = useState("PLOT"); // 'PLOT' | 'YAXIS' | 'SPLITTER'
+    const [cursorZone, setCursorZone] = useState("PLOT"); // 'PLOT' | 'YAXIS' | 'SPLITTER' | 'SPLITTER_P4'
     const [showInstaModal, setShowInstaModal] = useState(false);
     const [showMorningVideoModal, setShowMorningVideoModal] = useState(false);
     const [canUseMediaStudio, setCanUseMediaStudio] = useState(() => canAccessMediaStudio());
@@ -663,6 +527,7 @@ function FluxoRealAsgChart({
 
             const onPriceAxis = relX > m.padL + m.plotW && relY >= m.p1Top && relY <= m.p1Bot;
             const onFlowAxis = relX > m.padL + m.plotW && relY >= m.p3Top && relY <= m.p3Bot;
+            const onMacroAxis = m.showRastroPane && relX > m.padL + m.plotW && relY >= m.p4Top && relY <= m.p4Bot;
             const onTimeAxis = relY > (m.chartContentBot || m.p3Bot);
 
             if (onPriceAxis) {
@@ -675,6 +540,12 @@ function FluxoRealAsgChart({
                 e.preventDefault();
                 setFlowAutoScale(false);
                 setFlowYZoom((z) => +(Math.max(0.15, Math.min(6.0, z * (e.deltaY > 0 ? 1.14 : 0.88)))).toFixed(3));
+                return;
+            }
+            if (onMacroAxis) {
+                e.preventDefault();
+                setMacroAutoScale(false);
+                setMacroYZoom((z) => +(Math.max(0.15, Math.min(6.0, z * (e.deltaY > 0 ? 1.14 : 0.88)))).toFixed(3));
                 return;
             }
             if (onTimeAxis || m.isChartFocused || e.ctrlKey || e.shiftKey || e.altKey) {
@@ -769,23 +640,25 @@ function FluxoRealAsgChart({
 
     const isNarrow = !isSideBySide && viewport.narrow;
     const width = Math.max(320, Math.round(viewport.boxW || (wideMode ? 1240 : 900)));
+    const bottomAxisH = 26;
+    const splitterGap = 12;
     const showRastroPane = !isWallsHost;
-    const rastroPaneH = showRastroPane ? (isSideBySide ? 66 : (isNarrow ? 62 : 76)) : 0;
-    const rastroGap = showRastroPane ? 8 : 0;
+    const rastroPaneH = showRastroPane
+        ? Math.max(isNarrow ? 64 : 68, Math.min(isSideBySide ? 160 : 200, macroPaneHState || (isSideBySide ? 86 : 96)))
+        : 0;
+    const rastroGap = showRastroPane ? splitterGap : 0;
     const height = isSideBySide
-        ? (showRastroPane ? 534 : 460)
+        ? (showRastroPane ? 560 : 460)
         : isNarrow
-            ? (showRastroPane ? 458 : 390)
-            : (isWallsHost ? 510 : (showRastroPane ? 628 : 544));
+            ? (showRastroPane ? 476 : 390)
+            : (isWallsHost ? 510 : (showRastroPane ? 656 : 544));
     const padL = isNarrow ? 8 : 12;
     const padR = isNarrow ? 74 : (isSideBySide ? 78 : 94);
 
     // Layout Dinâmico estilo TradingView em Painéis Verticais Sincronizados:
-    const bottomAxisH = 26;
-    const splitterGap = 12;
-    const clampedFlowH = Math.max(isNarrow ? 104 : 86, Math.min(height - (showRastroPane ? 290 : 210), flowPaneH));
+    const clampedFlowH = Math.max(isNarrow ? 94 : 82, Math.min(height - (showRastroPane ? 220 + rastroPaneH + rastroGap : 210), flowPaneH));
     const p1Top = 24;
-    const p1H = Math.max(isNarrow ? 190 : 180, height - p1Top - bottomAxisH - splitterGap - clampedFlowH - rastroGap - rastroPaneH);
+    const p1H = Math.max(isNarrow ? 180 : 180, height - p1Top - bottomAxisH - splitterGap - clampedFlowH - rastroGap - rastroPaneH);
     const p1Bot = p1Top + p1H;
     const p2Top = 0, p2H = 0, p2Bot = 0; // Removido (Fluxo CVD)
     const pGexTop = 0, pGexH = 0, pGexBot = 0; // Removido (Hedge Makers GEX)
@@ -796,6 +669,7 @@ function FluxoRealAsgChart({
     const p4Bot = p4Top + rastroPaneH;
     const chartContentBot = showRastroPane ? p4Bot : p3Bot;
     const splitterMidY = (p1Bot + p3Top) / 2;
+    const splitterMidY4 = showRastroPane ? (p3Bot + p4Top) / 2 : 0;
     const plotW = width - padL - padR;
 
     const isPreMarketChart = Boolean(isPreMarket || (series.length > 0 && series.every((pt) => pt?.is_prev_day)));
@@ -1722,6 +1596,101 @@ function FluxoRealAsgChart({
         return arr;
     })();
 
+    // ── Série e Escala Y Dinâmica (Zoom/Pan/Auto) da Direção Macro (Painel 4) ──
+    const rastroTargetKey = symKey === "WDO" ? "WDO$N" : "WIN$N";
+    const rastroDir = showRastroPane ? (rastroContext?.flow?.direction?.targets?.[rastroTargetKey] || null) : null;
+    const mainTl = Array.isArray(rastroDir?.timeline) ? rastroDir.timeline : [];
+    const prevTl = Array.isArray(rastroContext?.prev_timelines?.[symKey]) ? rastroContext.prev_timelines[symKey] : [];
+    const rastroPlotPts = [];
+    const rastroSlopes = [];
+    const rastroTurnPts = [];
+    if (showRastroPane) {
+        const mainMap = new Map();
+        mainTl.forEach((p) => {
+            if (p && p.t && p.s !== null && p.s !== undefined) mainMap.set(String(p.t).slice(0, 5), Number(p.s));
+        });
+        const prevMap = new Map();
+        prevTl.forEach((p) => {
+            if (p && p.t && p.s !== null && p.s !== undefined) prevMap.set(String(p.t).slice(0, 5), Number(p.s));
+        });
+        const usePrevForToday = mainTl.length === 0 && rastroContext?.prev_timelines?.session_date === sessionDate;
+        series.forEach((pt, idx) => {
+            const tKey = String(pt?.time || "").slice(0, 5);
+            if (!tKey) return;
+            let val;
+            if (pt.is_prev_day) {
+                val = prevMap.get(tKey);
+                if (val === undefined && isPreMarketChart) val = mainMap.get(tKey);
+            } else {
+                val = mainMap.get(tKey);
+                if (val === undefined && usePrevForToday) val = prevMap.get(tKey);
+            }
+            if (val !== undefined && Number.isFinite(val)) {
+                rastroPlotPts.push({ idx, x: toX(idx), t: tKey, v: val, isPrev: Boolean(pt.is_prev_day) });
+            }
+        });
+
+        // Inclinação suavizada EMA(3) com delta de 3 barras (15 min) e banda neutra ±0,08
+        const rastroEma = [];
+        for (let i = 0; i < rastroPlotPts.length; i += 1) {
+            rastroEma.push(i === 0 ? rastroPlotPts[i].v : 0.5 * rastroPlotPts[i].v + 0.5 * rastroEma[i - 1]);
+        }
+        const rSlopeThr = 0.08;
+        let prevActiveDir = 0;
+        for (let i = 0; i < rastroPlotPts.length; i += 1) {
+            const delta = i >= 3 ? rastroEma[i] - rastroEma[i - 3] : (i >= 1 ? rastroEma[i] - rastroEma[0] : 0);
+            const dir = delta >= rSlopeThr ? 1 : (delta <= -rSlopeThr ? -1 : 0);
+            rastroSlopes.push({ delta, dir });
+            if (dir !== 0) {
+                if (prevActiveDir !== 0 && dir !== prevActiveDir) {
+                    rastroTurnPts.push({ ...rastroPlotPts[i], dir, delta });
+                }
+                prevActiveDir = dir;
+            }
+        }
+    }
+
+    let rawMinMacro = 0;
+    let rawMaxMacro = 0;
+    if (rastroPlotPts.length > 0) {
+        rastroPlotPts.forEach((p) => {
+            if (p.v < rawMinMacro) rawMinMacro = p.v;
+            if (p.v > rawMaxMacro) rawMaxMacro = p.v;
+        });
+    } else {
+        rawMinMacro = -0.6;
+        rawMaxMacro = 0.6;
+    }
+    const baseMidMacro = (rawMaxMacro + rawMinMacro) / 2;
+    const rawHalfMacro = Math.max(0.35, (rawMaxMacro - rawMinMacro) / 2);
+    const effMacroOffset = macroAutoScale ? 0 : macroYOffset;
+    const effHalfMacro = rawHalfMacro * 1.25 * macroYZoom;
+    const minMacro = (baseMidMacro + effMacroOffset) - effHalfMacro;
+    const maxMacro = (baseMidMacro + effMacroOffset) + effHalfMacro;
+    const rangeMacro = Math.max(1e-4, maxMacro - minMacro);
+    const rPlotTop = p4Top + 17;
+    const rPlotBot = p4Bot - 6;
+    const rPlotH = Math.max(24, rPlotBot - rPlotTop);
+    const toYMacro = (val) => rPlotBot - ((Number(val || 0) - minMacro) / rangeMacro) * rPlotH;
+    const fromYMacro = (y) => minMacro + ((rPlotBot - y) / rPlotH) * rangeMacro;
+    const yZeroR = toYMacro(0);
+
+    const macroAxisTicks = (() => {
+        const rawStep = rangeMacro / Math.max(3, Math.round(rPlotH / 22));
+        const niceSteps = [0.05, 0.1, 0.2, 0.25, 0.5, 1.0, 2.0];
+        const step = niceSteps.find((s) => s >= rawStep) || Math.ceil(rawStep);
+        const firstT = Math.ceil(minMacro / step) * step;
+        const arr = [];
+        for (let val = firstT; val <= maxMacro + 1e-6 && arr.length < 10; val += step) {
+            const rounded = Math.round(val * 1000) / 1000;
+            const y = toYMacro(rounded);
+            if (y >= rPlotTop + 4 && y <= rPlotBot - 4) {
+                arr.push({ val: rounded, y });
+            }
+        }
+        return arr;
+    })();
+
     tvMetricsRef.current = {
         width,
         height,
@@ -1731,6 +1700,9 @@ function FluxoRealAsgChart({
         p1Bot,
         p3Top,
         p3Bot,
+        p4Top,
+        p4Bot,
+        showRastroPane,
         chartContentBot,
         totalBase,
         effCount,
@@ -2095,6 +2067,8 @@ function FluxoRealAsgChart({
         || yZoomFactor !== 1.0
         || !flowAutoScale
         || flowYZoom !== 1.0
+        || !macroAutoScale
+        || macroYZoom !== 1.0
         || viewMode === "CUSTOM"
         || rightGapPx !== 28;
 
@@ -2280,35 +2254,6 @@ function FluxoRealAsgChart({
                                 </>
                             );
                         })()}
-                        {isLocalhostRuntime() && typeof onToggleGexVersion === "function" && (() => {
-                            const isV2 = gexVersion === "v2";
-                            const isBusy = isV2 && gexV2Status === "loading";
-                            const isErr = isV2 && gexV2Status === "error";
-                            const v1Flip = gexV2Asset?.v1?.gamma_flip;
-                            const v2Flip = gexV2Asset?.v2?.gamma_flip;
-                            const diffTxt = (v1Flip != null && v2Flip != null)
-                                ? ` · Flip ${fmtNum(v1Flip, symKey === "WDO" ? 1 : 0)} → ${fmtNum(v2Flip, symKey === "WDO" ? 1 : 0)}`
-                                : "";
-                            return (
-                                <button
-                                    type="button"
-                                    className="mw-btn"
-                                    data-active={isV2 ? "true" : "false"}
-                                    onClick={onToggleGexVersion}
-                                    style={isErr ? { color: "var(--mw-neg)" } : (isV2 ? { borderColor: "rgba(56, 189, 248, 0.55)", color: "#38bdf8" } : undefined)}
-                                    title={`Alternar linhas do gráfico entre GEX v1 (publicado/MT5) e GEX v2 (somente local; robôs MT5 seguem em v1)${diffTxt}`}
-                                >
-                                    <span style={{
-                                        width: 6,
-                                        height: 6,
-                                        borderRadius: 999,
-                                        background: isV2 ? "#38bdf8" : "#64748b",
-                                        display: "inline-block",
-                                    }} />
-                                    <span>{isBusy ? "GEX v2…" : isErr ? "GEX v2 (erro)" : (isV2 ? "GEX v2" : "GEX v1")}</span>
-                                </button>
-                            );
-                        })()}
                         {simpleMode && (
                             <button
                                 type="button"
@@ -2333,6 +2278,9 @@ function FluxoRealAsgChart({
                                 setFlowAutoScale(true);
                                 setFlowYZoom(1.0);
                                 setFlowYOffset(0);
+                                setMacroAutoScale(true);
+                                setMacroYZoom(1.0);
+                                setMacroYOffset(0);
                                 setRightGapPx(28);
                                 setPanOffsetRight(0);
                                 setViewMode("HOJE");
@@ -2516,12 +2464,12 @@ function FluxoRealAsgChart({
                     display: "block",
                     userSelect: "none",
                     cursor: dragState
-                        ? (dragState.type === "SPLITTER"
+                        ? ((dragState.type === "SPLITTER" || dragState.type === "SPLITTER_P4")
                             ? "row-resize"
-                            : (dragState.type === "YSCALE_P1" || dragState.type === "YSCALE_P3")
+                            : (dragState.type === "YSCALE_P1" || dragState.type === "YSCALE_P3" || dragState.type === "YSCALE_P4")
                                 ? "ns-resize"
                                 : "grabbing")
-                        : cursorZone === "SPLITTER"
+                        : (cursorZone === "SPLITTER" || cursorZone === "SPLITTER_P4")
                             ? "row-resize"
                             : cursorZone === "YAXIS"
                                 ? "ns-resize"
@@ -2542,6 +2490,13 @@ function FluxoRealAsgChart({
                             rectH: rect.height,
                             startFlowH: clampedFlowH,
                         });
+                    } else if (showRastroPane && Math.abs(relY - splitterMidY4) <= 7 && relX <= padL + plotW) {
+                        setDragState({
+                            type: "SPLITTER_P4",
+                            startY: e.clientY,
+                            rectH: rect.height,
+                            startMacroH: rastroPaneH,
+                        });
                     } else if (relX > padL + plotW) {
                         if (relY <= p1Bot) {
                             setPriceAutoScale(false);
@@ -2557,11 +2512,19 @@ function FluxoRealAsgChart({
                                 startY: e.clientY,
                                 startYZoom: flowYZoom,
                             });
+                        } else if (showRastroPane && relY >= p4Top && relY <= p4Bot) {
+                            setMacroAutoScale(false);
+                            setDragState({
+                                type: "YSCALE_P4",
+                                startY: e.clientY,
+                                startYZoom: macroYZoom,
+                            });
                         }
                     } else {
                         const isFlowPane = relY >= p3Top && relY <= p3Bot;
+                        const isMacroPane = showRastroPane && relY >= p4Top && relY <= p4Bot;
                         setDragState({
-                            type: isFlowPane ? "PAN_P3" : "PAN_P1",
+                            type: isMacroPane ? "PAN_P4" : (isFlowPane ? "PAN_P3" : "PAN_P1"),
                             startX: e.clientX,
                             startY: e.clientY,
                             rectW: rect.width,
@@ -2570,8 +2533,10 @@ function FluxoRealAsgChart({
                             startRightGap: rightGapPx,
                             startPriceOffset: priceAutoScale ? 0 : priceYOffset,
                             startFlowOffset: flowAutoScale ? 0 : flowYOffset,
+                            startMacroOffset: macroAutoScale ? 0 : macroYOffset,
                             startRangeP: rangeP,
                             startRangeWave: rangeWave,
+                            startRangeMacro: rangeMacro,
                         });
                     }
                 }}
@@ -2583,7 +2548,9 @@ function FluxoRealAsgChart({
                     if (!dragState) {
                         if (Math.abs(relY - splitterMidY) <= 7 && relX <= padL + plotW) {
                             if (cursorZone !== "SPLITTER") setCursorZone("SPLITTER");
-                        } else if (relX > padL + plotW && relY >= p1Top && relY <= p3Bot) {
+                        } else if (showRastroPane && Math.abs(relY - splitterMidY4) <= 7 && relX <= padL + plotW) {
+                            if (cursorZone !== "SPLITTER_P4") setCursorZone("SPLITTER_P4");
+                        } else if (relX > padL + plotW && relY >= p1Top && relY <= chartContentBot) {
                             if (cursorZone !== "YAXIS") setCursorZone("YAXIS");
                         } else if (cursorZone !== "PLOT") {
                             setCursorZone("PLOT");
@@ -2595,15 +2562,21 @@ function FluxoRealAsgChart({
                         const dySvg = (dyPx / Math.max(1, dragState.rectH || rect.height)) * height;
 
                         if (dragState.type === "SPLITTER") {
-                            const nextFlowH = Math.round(Math.max(82, Math.min(height - (showRastroPane ? 290 : 210), dragState.startFlowH - dySvg)));
+                            const nextFlowH = Math.round(Math.max(82, Math.min(height - (showRastroPane ? 220 + rastroPaneH + rastroGap : 210), dragState.startFlowH - dySvg)));
                             setFlowPaneH(nextFlowH);
+                        } else if (dragState.type === "SPLITTER_P4") {
+                            const nextMacroH = Math.round(Math.max(64, Math.min(isSideBySide ? 160 : 200, dragState.startMacroH - dySvg)));
+                            setMacroPaneHState(nextMacroH);
                         } else if (dragState.type === "YSCALE_P1") {
                             const factor = Math.max(0.15, Math.min(6.0, dragState.startYZoom * Math.exp(dyPx * 0.0055)));
                             setYZoomFactor(+factor.toFixed(3));
                         } else if (dragState.type === "YSCALE_P3") {
                             const factor = Math.max(0.15, Math.min(6.0, dragState.startYZoom * Math.exp(dyPx * 0.0055)));
                             setFlowYZoom(+factor.toFixed(3));
-                        } else if (dragState.type === "PAN_P1" || dragState.type === "PAN_P3") {
+                        } else if (dragState.type === "YSCALE_P4") {
+                            const factor = Math.max(0.15, Math.min(6.0, dragState.startYZoom * Math.exp(dyPx * 0.0055)));
+                            setMacroYZoom(+factor.toFixed(3));
+                        } else if (dragState.type === "PAN_P1" || dragState.type === "PAN_P3" || dragState.type === "PAN_P4") {
                             const dxPx = e.clientX - dragState.startX;
                             const dxSvg = (dxPx / Math.max(1, dragState.rectW || rect.width)) * width;
 
@@ -2629,6 +2602,10 @@ function FluxoRealAsgChart({
                                 if (e.shiftKey && flowAutoScale) setFlowAutoScale(false);
                                 const nextOffW = dragState.startFlowOffset + (dySvg / Math.max(1, flowPlotH)) * dragState.startRangeWave;
                                 setFlowYOffset(nextOffW);
+                            } else if (dragState.type === "PAN_P4" && (!macroAutoScale || e.shiftKey)) {
+                                if (e.shiftKey && macroAutoScale) setMacroAutoScale(false);
+                                const nextOffM = dragState.startMacroOffset + (dySvg / Math.max(1, rPlotH)) * dragState.startRangeMacro;
+                                setMacroYOffset(nextOffM);
                             }
                         }
                     }
@@ -2658,10 +2635,14 @@ function FluxoRealAsgChart({
                         setPriceAutoScale(true);
                         setYZoomFactor(1.0);
                         setPriceYOffset(0);
-                    } else if (relX > padL + plotW && relY >= p3Top) {
+                    } else if (relX > padL + plotW && relY >= p3Top && relY <= p3Bot) {
                         setFlowAutoScale(true);
                         setFlowYZoom(1.0);
                         setFlowYOffset(0);
+                    } else if (showRastroPane && relX > padL + plotW && relY >= p4Top && relY <= p4Bot) {
+                        setMacroAutoScale(true);
+                        setMacroYZoom(1.0);
+                        setMacroYOffset(0);
                     } else {
                         setPriceAutoScale(true);
                         setYZoomFactor(1.0);
@@ -2669,6 +2650,9 @@ function FluxoRealAsgChart({
                         setFlowAutoScale(true);
                         setFlowYZoom(1.0);
                         setFlowYOffset(0);
+                        setMacroAutoScale(true);
+                        setMacroYZoom(1.0);
+                        setMacroYOffset(0);
                         setRightGapPx(28);
                         setPanOffsetRight(0);
                         setViewMode("HOJE");
@@ -2685,11 +2669,17 @@ function FluxoRealAsgChart({
                     <clipPath id={`clip-p3-band-${symKey}`}>
                         <rect x="0" y={p3Top + 15} width={width} height={Math.max(10, p3H - 15)} />
                     </clipPath>
+                    {showRastroPane && (
+                        <clipPath id={`clip-p4-band-${symKey}`}>
+                            <rect x="0" y={p4Top + 15} width={width} height={Math.max(10, rastroPaneH - 15)} />
+                        </clipPath>
+                    )}
                 </defs>
 
-                {/* Fundos dos 2 Painéis Unificados Ink Azul (#0e1118) */}
+                {/* Fundos dos Painéis Unificados Ink Azul (#0e1118) */}
                 <rect x={padL} y={p1Top} width={plotW} height={p1H} fill="#0e1118" />
                 <rect x={padL} y={p3Top} width={plotW} height={p3H} fill="#0e1118" />
+                {showRastroPane && <rect x={padL} y={p4Top} width={plotW} height={rastroPaneH} fill="#0e1118" />}
 
                 {/* Escala de Preço no Eixo Y (sem grade horizontal cruzando os candles) */}
                 {priceAxisTicks.map((tk, tIdx) => {
@@ -2741,6 +2731,27 @@ function FluxoRealAsgChart({
                     rx="1.5"
                     fill={cursorZone === "SPLITTER" || dragState?.type === "SPLITTER" ? "#38bdf8" : "rgba(238, 240, 245, 0.16)"}
                 />
+                {showRastroPane && (
+                    <>
+                        <line x1={padL} y1={p3Bot} x2={width} y2={p3Bot} stroke={cursorZone === "SPLITTER_P4" || dragState?.type === "SPLITTER_P4" ? "rgba(56, 189, 248, 0.55)" : "rgba(238, 240, 245, 0.08)"} strokeWidth="1" />
+                        <line x1={padL} y1={p4Top} x2={width} y2={p4Top} stroke={cursorZone === "SPLITTER_P4" || dragState?.type === "SPLITTER_P4" ? "rgba(56, 189, 248, 0.55)" : "rgba(238, 240, 245, 0.08)"} strokeWidth="1" />
+                        <rect
+                            x={padL}
+                            y={p3Bot}
+                            width={plotW}
+                            height={rastroGap}
+                            fill={cursorZone === "SPLITTER_P4" || dragState?.type === "SPLITTER_P4" ? "rgba(56, 189, 248, 0.08)" : "#0a0c12"}
+                        />
+                        <rect
+                            x={padL + plotW / 2 - 18}
+                            y={splitterMidY4 - 1.5}
+                            width={36}
+                            height={3}
+                            rx="1.5"
+                            fill={cursorZone === "SPLITTER_P4" || dragState?.type === "SPLITTER_P4" ? "#38bdf8" : "rgba(238, 240, 245, 0.16)"}
+                        />
+                    </>
+                )}
                 <line x1={padL} y1={chartContentBot} x2={width} y2={chartContentBot} stroke="rgba(238, 240, 245, 0.08)" strokeWidth="1" />
                 <line x1={padL + plotW} y1={0} x2={padL + plotW} y2={chartContentBot} stroke="rgba(238, 240, 245, 0.08)" strokeWidth="1" />
 
@@ -2754,14 +2765,14 @@ function FluxoRealAsgChart({
                     const showAvwapLegend = showAvwap && (legX + 295 <= padL + plotW);
                     return (
                         <g fontSize="10.5" fontFamily="var(--sans)" fill="#848da2">
-                            <line x1={legX} y1="12" x2={legX + 14} y2="12" stroke="rgba(238, 240, 245, 0.88)" strokeWidth="2.6" />
-                            <text x={legX + 18} y="15.5" fill="#d8dee9">Call/Put Wall</text>
-                            <line x1={legX + 86} y1="12" x2={legX + 100} y2="12" stroke="rgba(238, 240, 245, 0.34)" strokeWidth="1.0" />
-                            <text x={legX + 104} y="15.5">Wall</text>
-                            <line x1={legX + 134} y1="12" x2={legX + 148} y2="12" stroke="rgba(238, 240, 245, 0.24)" strokeWidth="1.0" strokeDasharray="3 2" />
-                            <text x={legX + 152} y="15.5">Mid</text>
+                            <line x1={legX} y1="12" x2={legX + 14} y2="12" stroke="#38bdf8" strokeWidth="2.6" />
+                            <text x={legX + 18} y="15.5" fill="#e0f2fe">Call/Put Wall</text>
+                            <line x1={legX + 86} y1="12" x2={legX + 100} y2="12" stroke="rgba(56, 189, 248, 0.78)" strokeWidth="1.3" />
+                            <text x={legX + 104} y="15.5" fill="#bae6fd">Wall</text>
+                            <line x1={legX + 134} y1="12" x2={legX + 148} y2="12" stroke="rgba(14, 165, 233, 0.52)" strokeWidth="1.0" strokeDasharray="3 2" />
+                            <text x={legX + 152} y="15.5" fill="#7dd3fc">Mid</text>
                             <line x1={legX + 178} y1="12" x2={legX + 192} y2="12" stroke="#d4a259" strokeWidth="2.0" />
-                            <text x={legX + 196} y="15.5" fill="#d4a259">{gexVersion === "v2" ? "Flip v2" : "Flip"}</text>
+                            <text x={legX + 196} y="15.5" fill="#d4a259">Flip</text>
                             {showAvwapLegend && (
                                 <>
                                     <line x1={legX + 224} y1="12" x2={legX + 238} y2="12" stroke="#7dd3fc" strokeWidth="1.7" />
@@ -3083,7 +3094,6 @@ function FluxoRealAsgChart({
                         if (!isMainWall && !isMid) return;
 
                         const isDomCallOrPut = isMainWall && (zoneCallPrices.has(Number(w.price)) || zonePutPrices.has(Number(w.price)));
-                        if (isWallsHost && !isDomCallOrPut) return;
 
                         const isNeutral = w.smart_bias === "NEUTRAL";
                         const isSell = w.smart_bias === "SELL";
@@ -3101,14 +3111,15 @@ function FluxoRealAsgChart({
                                     : "FRACA"
                         );
 
-                        if (!isWallsHost && tier === "FRACA" && !isNearestActive && isNeutral) return;
+                        if (tier === "FRACA" && !isNearestActive && isNeutral) return;
 
                         const isStrong = isDomCallOrPut
                             || w.smart_stage === "FORTE"
                             || (tier === "FORTE" && (!isMid || defLots > 0 || isNearestActive));
-                        const scaleFactor = isWallsHost ? 0.62 : (isStrong ? (isMid ? 0.44 : 0.58) : (isMid ? 0.26 : 0.35));
+                        const scaleFactor = isStrong ? (isMid ? 0.44 : 0.58) : (isMid ? 0.26 : 0.35);
                         const halfW = baseBandPts * scaleFactor;
 
+                        const wZoneWidth = Math.max(1, Math.min(3, Number(w.width || 1)));
                         zonesToRender.push({
                             key: `wall-zone-${idx}`,
                             topP: w.price + halfW,
@@ -3117,18 +3128,25 @@ function FluxoRealAsgChart({
                             isSell,
                             isStrong,
                             isMid,
+                            wWidth: wZoneWidth,
                         });
                     });
 
                     return zonesToRender.map((z) => {
-                        if (z.isMid) return null;
                         if (z.topP < minP || z.botP > maxP) return null;
                         const yTop = Math.max(p1Top, toY1(Math.min(maxP, z.topP)));
                         const yBot = Math.min(p1Bot, toY1(Math.max(minP, z.botP)));
                         const hBand = Math.max(5, yBot - yTop);
+                        const bandFill = z.isMid
+                            ? "rgba(14, 165, 233, 0.035)"
+                            : (z.wWidth >= 3 || z.isStrong)
+                                ? "rgba(56, 189, 248, 0.12)"
+                                : z.wWidth === 2
+                                    ? "rgba(56, 189, 248, 0.075)"
+                                    : "rgba(56, 189, 248, 0.045)";
                         return (
                             <g key={z.key}>
-                                <rect x={padL} y={yTop} width={plotW} height={hBand} fill="rgba(241, 245, 249, 0.075)" />
+                                <rect x={padL} y={yTop} width={plotW} height={hBand} fill={bandFill} />
                             </g>
                         );
                     });
@@ -3436,32 +3454,17 @@ function FluxoRealAsgChart({
                     const isPrimaryWall = !isMid && !isGammaFlip && (wWidth >= 3 || isLocalCall || isLocalPut || localTier === "PRIMARY");
                     const isSecondaryWall = !isMid && !isGammaFlip && !isPrimaryWall && (wWidth === 2 || isStrikeFlip || localTier === "SECONDARY");
 
-                    const structLineCol = isGammaFlip
-                        ? "#d4a259"
-                        : isMid
-                            ? "rgba(238, 240, 245, 0.18)"
-                            : isPrimaryWall
-                                ? "rgba(238, 240, 245, 0.88)"
-                                : isSecondaryWall
-                                    ? "rgba(238, 240, 245, 0.50)"
-                                    : "rgba(238, 240, 245, 0.24)";
-                    const structTagCol = isGammaFlip
-                        ? "#d4a259"
-                        : isMid
-                            ? "#9aa5b6"
-                            : isPrimaryWall
-                                ? "#ffffff"
-                                : isSecondaryWall
-                                    ? "#dce3ef"
-                                    : "#9aa5b6";
-                    const structTagBg = isGammaFlip ? "#211d17" : "#131720";
-                    const structTagBorder = isGammaFlip
-                        ? "rgba(212, 162, 89, 0.60)"
-                        : isPrimaryWall
-                            ? "rgba(238, 240, 245, 0.58)"
-                            : isSecondaryWall
-                                ? "rgba(238, 240, 245, 0.34)"
-                                : "rgba(238, 240, 245, 0.16)";
+                    const wallTier = isMid ? "MID" : (isPrimaryWall ? "PRIMARY" : (isSecondaryWall ? "SECONDARY" : "BASE"));
+                    const wallPalette = {
+                        MID:       { line: "rgba(14, 165, 233, 0.52)", tag: "#7dd3fc", bg: "#0a1520", border: "rgba(14, 165, 233, 0.25)", glowCol: "#0ea5e9", glowW: 3,   glowOp: 0.06 },
+                        PRIMARY:   { line: "#38bdf8",                  tag: "#e0f2fe", bg: "#0b1c2c", border: "rgba(56, 189, 248, 0.72)", glowCol: "#38bdf8", glowW: 10,  glowOp: 0.16 },
+                        SECONDARY: { line: "rgba(56, 189, 248, 0.78)", tag: "#bae6fd", bg: "#0a1724", border: "rgba(56, 189, 248, 0.45)", glowCol: "#38bdf8", glowW: 6,   glowOp: 0.11 },
+                        BASE:      { line: "rgba(14, 165, 233, 0.55)", tag: "#7dd3fc", bg: "#0a1520", border: "rgba(14, 165, 233, 0.30)", glowCol: "#0ea5e9", glowW: 3.5, glowOp: 0.07 },
+                    }[wallTier];
+                    const structLineCol = isGammaFlip ? "#d4a259" : wallPalette.line;
+                    const structTagCol = isGammaFlip ? "#d4a259" : wallPalette.tag;
+                    const structTagBg = isGammaFlip ? "#211d17" : wallPalette.bg;
+                    const structTagBorder = isGammaFlip ? "rgba(212, 162, 89, 0.60)" : wallPalette.border;
 
                     const strokeW = isGammaFlip
                         ? 2.0
@@ -3483,15 +3486,15 @@ function FluxoRealAsgChart({
                     return (
                         <g key={`pine-wall-${i}`}>
                             <title>{`${structTitle} @ ${fmtNum(w.price, dec)}`}</title>
-                            {(isLocalCall || isLocalPut) && (
+                            {!isGammaFlip && (
                                 <line
                                     x1={padL}
                                     y1={yW}
                                     x2={padL + plotW}
                                     y2={yW}
-                                    stroke="rgba(241, 245, 249, 0.5)"
-                                    strokeWidth="6"
-                                    opacity="0.12"
+                                    stroke={wallPalette.glowCol}
+                                    strokeWidth={wallPalette.glowW}
+                                    opacity={wallPalette.glowOp}
                                 />
                             )}
                             <line
@@ -3524,7 +3527,7 @@ function FluxoRealAsgChart({
                                             y1={yW}
                                             x2={padL + plotW + 4}
                                             y2={yW}
-                                            stroke="rgba(238, 240, 245, 0.28)"
+                                            stroke="rgba(56, 189, 248, 0.48)"
                                             strokeWidth="1"
                                         />
                                     )}
@@ -5411,62 +5414,9 @@ function FluxoRealAsgChart({
                     );
                 })()}
 
-                {/* ── PAINEL 4 (SINCRONIZADO NO EIXO X): LINHA DO TEMPO RASTRO IRADO (WIN / WDO) ── */}
+                {/* ── PAINEL 4 (SINCRONIZADO NO EIXO X): DIREÇÃO MACRO ESTILO JANELA DE FLUXO SMART MONEY ── */}
                 {showRastroPane && (() => {
-                    const rastroTargetKey = symKey === "WDO" ? "WDO$N" : "WIN$N";
-                    const rastroDir = rastroContext?.flow?.direction?.targets?.[rastroTargetKey] || null;
-                    const mainTl = Array.isArray(rastroDir?.timeline) ? rastroDir.timeline : [];
-                    const prevTl = Array.isArray(rastroContext?.prev_timelines?.[symKey]) ? rastroContext.prev_timelines[symKey] : [];
-                    const mainMap = new Map();
-                    mainTl.forEach((p) => {
-                        if (p && p.t && p.s !== null && p.s !== undefined) mainMap.set(String(p.t).slice(0, 5), Number(p.s));
-                    });
-                    const prevMap = new Map();
-                    prevTl.forEach((p) => {
-                        if (p && p.t && p.s !== null && p.s !== undefined) prevMap.set(String(p.t).slice(0, 5), Number(p.s));
-                    });
-
                     const isHistSession = rastroContext?.mode === "historical";
-                    const usePrevForToday = mainTl.length === 0 && rastroContext?.prev_timelines?.session_date === sessionDate;
-                    const rastroPlotPts = [];
-                    series.forEach((pt, idx) => {
-                        const tKey = String(pt?.time || "").slice(0, 5);
-                        if (!tKey) return;
-                        let val;
-                        if (pt.is_prev_day) {
-                            val = prevMap.get(tKey);
-                            if (val === undefined && isPreMarketChart) val = mainMap.get(tKey);
-                        } else {
-                            val = mainMap.get(tKey);
-                            if (val === undefined && usePrevForToday) val = prevMap.get(tKey);
-                        }
-                        if (val !== undefined && Number.isFinite(val)) {
-                            rastroPlotPts.push({ idx, x: toX(idx), t: tKey, v: val, isPrev: Boolean(pt.is_prev_day) });
-                        }
-                    });
-
-                    // Inclinação suavizada EMA(3) com delta de 3 barras (15 min) e banda neutra ±0,08
-                    const rastroEma = [];
-                    for (let i = 0; i < rastroPlotPts.length; i += 1) {
-                        rastroEma.push(i === 0 ? rastroPlotPts[i].v : 0.5 * rastroPlotPts[i].v + 0.5 * rastroEma[i - 1]);
-                    }
-                    const rSlopeThr = 0.08;
-                    const rastroSlopes = rastroPlotPts.map((_, i) => {
-                        const delta = i >= 3 ? rastroEma[i] - rastroEma[i - 3] : (i >= 1 ? rastroEma[i] - rastroEma[0] : 0);
-                        const dir = delta >= rSlopeThr ? 1 : (delta <= -rSlopeThr ? -1 : 0);
-                        return { delta, dir };
-                    });
-                    const rastroTurnPts = [];
-                    let prevActiveDir = 0;
-                    for (let i = 0; i < rastroPlotPts.length; i += 1) {
-                        const d = rastroSlopes[i].dir;
-                        if (d !== 0) {
-                            if (prevActiveDir !== 0 && d !== prevActiveDir) {
-                                rastroTurnPts.push({ ...rastroPlotPts[i], dir: d, delta: rastroSlopes[i].delta });
-                            }
-                            prevActiveDir = d;
-                        }
-                    }
                     const slopeMeta = (dir, levelVal) => {
                         if (dir > 0) {
                             return { arrow: "▲", color: "#4cc38a", note: (levelVal !== null && levelVal < 0) ? " · recuperando" : "" };
@@ -5477,21 +5427,8 @@ function FluxoRealAsgChart({
                         return { arrow: "→", color: "#94a3b8", note: "" };
                     };
 
-                    const peakVal = rastroPlotPts.reduce((acc, p) => Math.max(acc, Math.abs(p.v)), 1.0);
-                    const rMaxAbs = Math.min(3.5, Math.max(1.5, Math.ceil(peakVal * 2) / 2));
-                    const rPlotTop = p4Top + 15;
-                    const rPlotBot = p4Bot - 5;
-                    const rPlotH = Math.max(20, rPlotBot - rPlotTop);
-                    const toYRastro = (val) => rPlotBot - ((Math.max(-rMaxAbs, Math.min(rMaxAbs, Number(val))) + rMaxAbs) / (2 * rMaxAbs)) * rPlotH;
-                    const yZeroR = toYRastro(0);
-                    const yUp05 = toYRastro(0.5);
-                    const yDn05 = toYRastro(-0.5);
-
                     const rLinePath = rastroPlotPts.length >= 2
-                        ? rastroPlotPts.map((p, i) => `${i === 0 ? "M" : "L"} ${p.x.toFixed(1)} ${toYRastro(p.v).toFixed(1)}`).join(" ")
-                        : "";
-                    const rAreaPath = rastroPlotPts.length >= 2
-                        ? `${rLinePath} L ${rastroPlotPts[rastroPlotPts.length - 1].x.toFixed(1)} ${yZeroR.toFixed(1)} L ${rastroPlotPts[0].x.toFixed(1)} ${yZeroR.toFixed(1)} Z`
+                        ? rastroPlotPts.map((p, i) => `${i === 0 ? "M" : "L"} ${p.x.toFixed(1)} ${toYMacro(p.v).toFixed(1)}`).join(" ")
                         : "";
 
                     const hoverRastroPt = hoverPos ? rastroPlotPts.find((p) => p.idx === hoverPos.idx) : null;
@@ -5511,52 +5448,60 @@ function FluxoRealAsgChart({
                             ? `Overnight · ${dispBadge.shortLabel} (${fmtSigned(fallbackOvernightScore, 2)})`
                             : (rastroContext?.ok === false ? "Macro offline (8888)" : "Sem série Macro"));
                     const lastColor = (lastRastroPt ? lastRastroPt.v : 0) >= 0 ? "#4cc38a" : "#e5484d";
-                    const tagValY = lastRastroPt ? Math.max(rPlotTop + 6, Math.min(rPlotBot - 6, toYRastro(lastRastroPt.v))) : yZeroR;
+                    const lastMacroY = lastRastroPt ? toYMacro(lastRastroPt.v) : yZeroR;
+                    const clampedTagY = Math.max(rPlotTop + 7, Math.min(rPlotBot - 7, lastMacroY));
+                    const isMAuto = macroAutoScale && macroYZoom === 1.0 && macroYOffset === 0;
 
                     return (
                         <g>
-                            <defs>
-                                <clipPath id={`clip-rastro-up-${symKey}`}>
-                                    <rect x={padL} y={p4Top} width={plotW} height={Math.max(0, yZeroR - p4Top)} />
-                                </clipPath>
-                                <clipPath id={`clip-rastro-dn-${symKey}`}>
-                                    <rect x={padL} y={yZeroR} width={plotW} height={Math.max(0, p4Bot - yZeroR)} />
-                                </clipPath>
-                                <linearGradient id={`grad-rastro-up-${symKey}`} x1="0" y1="0" x2="0" y2="1">
-                                    <stop offset="0%" stopColor="#4cc38a" stopOpacity="0.28" />
-                                    <stop offset="100%" stopColor="#4cc38a" stopOpacity="0.03" />
-                                </linearGradient>
-                                <linearGradient id={`grad-rastro-dn-${symKey}`} x1="0" y1="0" x2="0" y2="1">
-                                    <stop offset="0%" stopColor="#e5484d" stopOpacity="0.03" />
-                                    <stop offset="100%" stopColor="#e5484d" stopOpacity="0.28" />
-                                </linearGradient>
-                            </defs>
+                            {/* Grade e Marcações Dinâmicas da Escala Y (mesmo estilo da Janela de Fluxo Smart Money) */}
+                            {macroAxisTicks.map((tk, mIdx) => {
+                                const isZeroTick = Math.abs(tk.val) < 1e-4;
+                                const nearCur = lastRastroPt && Math.abs(tk.y - clampedTagY) < 11;
+                                const nearAuto = tk.y > p4Bot - 19;
+                                return (
+                                    <g key={`tv-macro-tick-${mIdx}`}>
+                                        <line
+                                            x1={padL}
+                                            y1={tk.y}
+                                            x2={padL + plotW}
+                                            y2={tk.y}
+                                            stroke={isZeroTick ? "#243444" : "#131d27"}
+                                            strokeWidth={isZeroTick ? "1.1" : "0.8"}
+                                            strokeDasharray={isZeroTick ? "3,3" : "none"}
+                                        />
+                                        {!nearCur && !nearAuto && (
+                                            <text
+                                                x={padL + plotW + 6}
+                                                y={tk.y + 3}
+                                                fill={isZeroTick ? "#8ca5b8" : "#51687c"}
+                                                fontSize="7.8"
+                                                fontWeight={isZeroTick ? "bold" : "normal"}
+                                                fontFamily="monospace"
+                                            >
+                                                {isZeroTick ? "ZERO" : fmtSigned(tk.val, 2)}
+                                            </text>
+                                        )}
+                                    </g>
+                                );
+                            })}
+                            {yZeroR >= rPlotTop + 4 && yZeroR <= rPlotBot - 4 && !macroAxisTicks.some((t) => Math.abs(t.val) < 1e-4) && (
+                                <g>
+                                    <line x1={padL} y1={yZeroR} x2={padL + plotW} y2={yZeroR} stroke="#243444" strokeWidth="1.1" strokeDasharray="3,3" />
+                                    {(!lastRastroPt || Math.abs(yZeroR - clampedTagY) >= 11) && yZeroR <= p4Bot - 19 && (
+                                        <text x={padL + plotW + 6} y={yZeroR + 3} fill="#8ca5b8" fontSize="7.8" fontWeight="bold" fontFamily="monospace">
+                                            ZERO
+                                        </text>
+                                    )}
+                                </g>
+                            )}
 
-                            <rect
-                                x={padL}
-                                y={p4Top}
-                                width={plotW}
-                                height={rastroPaneH}
-                                fill="rgba(9, 13, 20, 0.72)"
-                                stroke="#1e293b"
-                                strokeWidth="1"
-                            />
-
-                            {/* Guias +0,5 / 0 / -0,5 */}
-                            <line x1={padL} y1={yUp05} x2={padL + plotW} y2={yUp05} stroke="rgba(76, 195, 138, 0.20)" strokeWidth="0.9" strokeDasharray="3,4" />
-                            <line x1={padL} y1={yDn05} x2={padL + plotW} y2={yDn05} stroke="rgba(229, 72, 77, 0.20)" strokeWidth="0.9" strokeDasharray="3,4" />
-                            <line x1={padL} y1={yZeroR} x2={padL + plotW} y2={yZeroR} stroke="#334155" strokeWidth="1" strokeDasharray="4,4" />
-
-                            <text x={padL + plotW + 6} y={yUp05 + 3} fill="rgba(76, 195, 138, 0.65)" fontSize="7.4" fontFamily="monospace">+0,5</text>
-                            <text x={padL + plotW + 6} y={yZeroR + 3} fill="#64748b" fontSize="7.4" fontFamily="monospace">0</text>
-                            <text x={padL + plotW + 6} y={yDn05 + 3} fill="rgba(229, 72, 77, 0.65)" fontSize="7.4" fontFamily="monospace">-0,5</text>
-
-                            {/* Cabeçalho interno discreto */}
-                            <text x={padL + 6} y={p4Top + 11} fill="#848da2" fontSize="8.8" fontWeight="600" fontFamily="var(--sans)">
+                            {/* Cabeçalho interno discreto igual ao da Janela de Fluxo Smart Money */}
+                            <text x={padL + 4} y={p4Top + 12} fill="#a3a9b8" fontSize="11" fontWeight="500" fontFamily="var(--sans)">
                                 Direção Macro · {symKey}
                                 {isHistSession && rastroContext?.session_date ? ` (${fmtDateShort(rastroContext.session_date)})` : ""}
                             </text>
-                            <text x={padL + plotW - 6} y={p4Top + 11} textAnchor="end" fill={dispBadge.color} fontSize="8.6" fontWeight="700" fontFamily="var(--mono)">
+                            <text x={padL + plotW - 6} y={p4Top + 11.5} textAnchor="end" fill={dispBadge.color} fontSize="8.8" fontWeight="700" fontFamily="var(--mono)">
                                 {headerReadout}
                                 {dispPt && (
                                     <tspan fill={dispSlopeMeta.color}>
@@ -5565,96 +5510,148 @@ function FluxoRealAsgChart({
                                 )}
                             </text>
 
-                            {rastroPlotPts.length >= 2 && (
-                                <>
-                                    <path
-                                        d={rLinePath}
-                                        fill="none"
-                                        stroke="#f8fafc"
-                                        strokeWidth="1.7"
-                                        strokeLinejoin="round"
-                                        strokeLinecap="round"
-                                    />
-                                    {rastroTurnPts.map((tp) => {
-                                        const yCurve = toYRastro(tp.v);
-                                        const isUp = tp.dir > 0;
-                                        const cy = isUp ? Math.min(rPlotBot - 4, yCurve + 7) : Math.max(rPlotTop + 5, yCurve - 7);
-                                        const ptsAttr = isUp
-                                            ? `${tp.x.toFixed(1)},${(cy - 3.6).toFixed(1)} ${(tp.x - 3.1).toFixed(1)},${(cy + 2.0).toFixed(1)} ${(tp.x + 3.1).toFixed(1)},${(cy + 2.0).toFixed(1)}`
-                                            : `${tp.x.toFixed(1)},${(cy + 3.6).toFixed(1)} ${(tp.x - 3.1).toFixed(1)},${(cy - 2.0).toFixed(1)} ${(tp.x + 3.1).toFixed(1)},${(cy - 2.0).toFixed(1)}`;
-                                        const col = isUp ? "#4cc38a" : "#e5484d";
-                                        return (
-                                            <polygon
-                                                key={`rturn-${tp.idx}-${tp.dir}`}
-                                                points={ptsAttr}
-                                                fill={col}
-                                                fillOpacity="0.92"
-                                                stroke="#09090b"
-                                                strokeWidth="0.6"
-                                            >
-                                                <title>{`${tp.t} · Virada p/ ${isUp ? "alta" : "baixa"} (${fmtSigned(tp.v, 2)} | Δ15m ${fmtSigned(tp.delta, 2)})`}</title>
-                                            </polygon>
-                                        );
-                                    })}
-                                </>
-                            )}
+                            <g clipPath={`url(#clip-p4-band-${symKey})`}>
+                                {rastroPlotPts.length >= 2 && (
+                                    <>
+                                        <path
+                                            d={rLinePath}
+                                            fill="none"
+                                            stroke="#0a0c12"
+                                            strokeWidth="3.2"
+                                            strokeLinejoin="round"
+                                            strokeLinecap="round"
+                                            opacity="0.75"
+                                        />
+                                        <path
+                                            d={rLinePath}
+                                            fill="none"
+                                            stroke="#38bdf8"
+                                            strokeWidth="1.9"
+                                            strokeLinejoin="round"
+                                            strokeLinecap="round"
+                                        />
+                                        {rastroTurnPts.map((tp) => {
+                                            const yCurve = toYMacro(tp.v);
+                                            const isUp = tp.dir > 0;
+                                            const cy = isUp ? Math.min(rPlotBot - 4, yCurve + 7) : Math.max(rPlotTop + 5, yCurve - 7);
+                                            const ptsAttr = isUp
+                                                ? `${tp.x.toFixed(1)},${(cy - 3.6).toFixed(1)} ${(tp.x - 3.1).toFixed(1)},${(cy + 2.0).toFixed(1)} ${(tp.x + 3.1).toFixed(1)},${(cy + 2.0).toFixed(1)}`
+                                                : `${tp.x.toFixed(1)},${(cy + 3.6).toFixed(1)} ${(tp.x - 3.1).toFixed(1)},${(cy - 2.0).toFixed(1)} ${(tp.x + 3.1).toFixed(1)},${(cy - 2.0).toFixed(1)}`;
+                                            const col = isUp ? "#4cc38a" : "#e5484d";
+                                            return (
+                                                <polygon
+                                                    key={`rturn-${tp.idx}-${tp.dir}`}
+                                                    points={ptsAttr}
+                                                    fill={col}
+                                                    fillOpacity="0.92"
+                                                    stroke="#09090b"
+                                                    strokeWidth="0.6"
+                                                >
+                                                    <title>{`${tp.t} · Virada p/ ${isUp ? "alta" : "baixa"} (${fmtSigned(tp.v, 2)} | Δ15m ${fmtSigned(tp.delta, 2)})`}</title>
+                                                </polygon>
+                                            );
+                                        })}
+                                    </>
+                                )}
 
-                            {rastroPlotPts.length === 0 && (
-                                <text
-                                    x={padL + plotW / 2}
-                                    y={p4Top + rastroPaneH / 2 + 5}
-                                    textAnchor="middle"
-                                    fill="#64748b"
-                                    fontSize="9.2"
-                                    fontFamily="var(--mono)"
-                                >
-                                    {rastroContext?.ok === false
-                                        ? "Sem dados de Direção Macro para esta sessão"
-                                        : (rastroContext?.flow?.in_b3_session === false
-                                            ? "Pregão B3 fechado · aguardando barras do dia"
-                                            : "Aguardando série histórica Direção Macro")}
-                                </text>
-                            )}
-
-                            {lastRastroPt && (
-                                <g>
-                                    <circle cx={lastRastroPt.x} cy={toYRastro(lastRastroPt.v)} r="4.5" fill={`${lastColor}28`} />
-                                    <circle cx={lastRastroPt.x} cy={toYRastro(lastRastroPt.v)} r="2.6" fill={lastColor} stroke="#09090b" strokeWidth="1" />
-                                    <rect
-                                        x={padL + plotW + 1}
-                                        y={tagValY - 7}
-                                        width={padR - 6}
-                                        height={14}
-                                        rx="3"
-                                        fill="#131720"
-                                        stroke={lastColor}
-                                        strokeWidth="0.9"
-                                    />
+                                {rastroPlotPts.length === 0 && (
                                     <text
-                                        x={padL + plotW + 1 + (padR - 6) / 2}
-                                        y={tagValY + 3}
+                                        x={padL + plotW / 2}
+                                        y={p4Top + rastroPaneH / 2 + 5}
                                         textAnchor="middle"
-                                        fill={lastColor}
-                                        fontSize="7.4"
-                                        fontWeight="700"
+                                        fill="#64748b"
+                                        fontSize="9.2"
                                         fontFamily="var(--mono)"
                                     >
-                                        {fmtSigned(lastRastroPt.v, 2)}
-                                        <tspan fill={lastSlopeMeta.color}>{` ${lastSlopeMeta.arrow}`}</tspan>
+                                        {rastroContext?.ok === false
+                                            ? "Sem dados de Direção Macro para esta sessão"
+                                            : (rastroContext?.flow?.in_b3_session === false
+                                                ? "Pregão B3 fechado · aguardando barras do dia"
+                                                : "Aguardando série histórica Direção Macro")}
                                     </text>
-                                </g>
-                            )}
+                                )}
 
-                            {hoverRastroPt && (
-                                <circle
-                                    cx={hoverRastroPt.x}
-                                    cy={toYRastro(hoverRastroPt.v)}
-                                    r="3.6"
-                                    fill={hoverRastroPt.v >= 0 ? "#4cc38a" : "#e5484d"}
-                                    stroke="#f8fafc"
-                                    strokeWidth="1.2"
+                                {lastRastroPt && (
+                                    <g>
+                                        <line x1={lastRastroPt.x} y1={clampedTagY} x2={padL + plotW} y2={clampedTagY} stroke="rgba(56, 189, 248, 0.42)" strokeWidth="0.9" strokeDasharray="2,3" />
+                                        <circle cx={lastRastroPt.x} cy={lastMacroY} r="4.5" fill={`${lastColor}28`} />
+                                        <circle cx={lastRastroPt.x} cy={lastMacroY} r="2.7" fill={lastColor} stroke="#09090b" strokeWidth="1" />
+                                        <rect
+                                            x={padL + plotW + 1}
+                                            y={clampedTagY - 7.5}
+                                            width={padR - 6}
+                                            height={15}
+                                            rx="3"
+                                            fill="#131720"
+                                            stroke={lastColor}
+                                            strokeWidth="0.9"
+                                        />
+                                        <text
+                                            x={padL + plotW + 1 + (padR - 6) / 2}
+                                            y={clampedTagY + 3}
+                                            textAnchor="middle"
+                                            fill={lastColor}
+                                            fontSize="7.4"
+                                            fontWeight="700"
+                                            fontFamily="var(--mono)"
+                                        >
+                                            {fmtSigned(lastRastroPt.v, 2)}
+                                            <tspan fill={lastSlopeMeta.color}>{` ${lastSlopeMeta.arrow}`}</tspan>
+                                        </text>
+                                    </g>
+                                )}
+
+                                {hoverRastroPt && (
+                                    <circle
+                                        cx={hoverRastroPt.x}
+                                        cy={toYMacro(hoverRastroPt.v)}
+                                        r="3.6"
+                                        fill={hoverRastroPt.v >= 0 ? "#4cc38a" : "#e5484d"}
+                                        stroke="#f8fafc"
+                                        strokeWidth="1.2"
+                                    />
+                                )}
+                            </g>
+
+                            {/* Botão 'A' (Auto Escala) estilo TradingView no canto inferior direito da Direção Macro */}
+                            <g
+                                data-macro-auto="true"
+                                onMouseDown={(e) => e.stopPropagation()}
+                                onClick={(e) => {
+                                    e.stopPropagation();
+                                    if (isMAuto) {
+                                        setMacroAutoScale(false);
+                                    } else {
+                                        setMacroAutoScale(true);
+                                        setMacroYZoom(1.0);
+                                        setMacroYOffset(0);
+                                    }
+                                }}
+                                style={{ cursor: "pointer" }}
+                            >
+                                <title>{isMAuto ? "Escala da Direção Macro Automática ligada (clique para modo livre ou arraste/role a escala Y)" : "Clique para voltar a escala da Direção Macro ao modo Automático (A)"}</title>
+                                <rect
+                                    x={width - 21}
+                                    y={p4Bot - 16}
+                                    width={16}
+                                    height={13}
+                                    rx="2.5"
+                                    fill={isMAuto ? "rgba(56, 189, 248, 0.2)" : "#0c131e"}
+                                    stroke={isMAuto ? "#38bdf8" : "#334155"}
+                                    strokeWidth="0.9"
                                 />
-                            )}
+                                <text
+                                    x={width - 13}
+                                    y={p4Bot - 6.8}
+                                    fill={isMAuto ? "#7dd3fc" : "#64748b"}
+                                    fontSize="8"
+                                    fontWeight="bold"
+                                    fontFamily="var(--mono)"
+                                    textAnchor="middle"
+                                >
+                                    A
+                                </text>
+                            </g>
                         </g>
                     );
                 })()}
@@ -5778,6 +5775,43 @@ function FluxoRealAsgChart({
                                         fontFamily="var(--mono)"
                                     >
                                         {crossLbl}
+                                    </text>
+                                </>
+                            );
+                        })()}
+                        {showRastroPane && hoverPos.relY >= rPlotTop && hoverPos.relY <= rPlotBot && (() => {
+                            const mVal = fromYMacro(hoverPos.relY);
+                            return (
+                                <>
+                                    <line
+                                        x1={padL}
+                                        y1={hoverPos.relY}
+                                        x2={padL + plotW}
+                                        y2={hoverPos.relY}
+                                        stroke="rgba(238, 240, 245, 0.24)"
+                                        strokeWidth="1"
+                                        strokeDasharray="3,3"
+                                    />
+                                    <rect
+                                        x={padL + plotW + 4}
+                                        y={hoverPos.relY - 8.5}
+                                        width={padR - 8}
+                                        height={17}
+                                        rx="4"
+                                        fill="#1b212e"
+                                        stroke="rgba(56, 189, 248, 0.38)"
+                                        strokeWidth="1"
+                                    />
+                                    <text
+                                        x={padL + plotW + 4 + (padR - 8) / 2}
+                                        y={hoverPos.relY + 3.5}
+                                        textAnchor="middle"
+                                        fill="#eef0f5"
+                                        fontSize={isNarrow ? "9.5" : "10"}
+                                        fontWeight="500"
+                                        fontFamily="var(--mono)"
+                                    >
+                                        {fmtSigned(mVal, 2)}
                                     </text>
                                 </>
                             );
@@ -8197,58 +8231,8 @@ function SingleAssetCockpitView({ symKey, payload, manualMode = false, sessionDa
     const [selectedSigId, setSelectedSigId] = useState(null);
     const [showHistory, setShowHistory] = useState(false);
     const [isCapitalCollapsed, setIsCapitalCollapsed] = useState(() => isWallsFlowLocalhost());
-    const [gexVersion, setGexVersion] = useState(() => {
-        if (!isLocalhostRuntime()) return "v1";
-        try {
-            return window.localStorage.getItem("mw_gex_chart_version_v1") === "v2" ? "v2" : "v1";
-        } catch (e) {
-            return "v1";
-        }
-    });
-    const [gexV2State, setGexV2State] = useState({ status: "idle", data: null });
 
-    useEffect(() => {
-        const onSync = (ev) => {
-            const nxt = ev?.detail?.version === "v2" ? "v2" : "v1";
-            setGexVersion(nxt);
-        };
-        window.addEventListener("mw-gex-version-changed", onSync);
-        return () => window.removeEventListener("mw-gex-version-changed", onSync);
-    }, []);
-
-    const activeV2Date = sessionDateOverride || compassData?.selected_date || payload?.session_date || "";
-    useEffect(() => {
-        if (!isLocalhostRuntime() || gexVersion !== "v2") return undefined;
-        let cancelled = false;
-        setGexV2State((prev) => ({ status: prev.data ? "ready" : "loading", data: prev.data }));
-        fetchGexV2Audit(activeV2Date)
-            .then((data) => {
-                if (!cancelled) {
-                    setGexV2State(data && data.ok ? { status: "ready", data } : { status: "error", data: null });
-                }
-            })
-            .catch(() => {
-                if (!cancelled) setGexV2State({ status: "error", data: null });
-            });
-        return () => { cancelled = true; };
-    }, [gexVersion, activeV2Date]);
-
-    const handleToggleGexVersion = () => {
-        const nxt = gexVersion === "v2" ? "v1" : "v2";
-        try {
-            window.localStorage.setItem("mw_gex_chart_version_v1", nxt);
-        } catch (e) { /* armazenamento indisponível */ }
-        setGexVersion(nxt);
-        window.dispatchEvent(new CustomEvent("mw-gex-version-changed", { detail: { version: nxt } }));
-    };
-
-    const rawAllWalls = payload?.all_walls || [];
-    const gexV2Asset = (isLocalhostRuntime() && gexVersion === "v2") ? (gexV2State.data?.[symKey] || null) : null;
-    const isGexV2Active = Boolean(isLocalhostRuntime() && gexVersion === "v2" && gexV2Asset?.ok);
-    const allWalls = useMemo(
-        () => (isGexV2Active ? applyGexV2ToWalls(rawAllWalls, gexV2Asset, symKey) : rawAllWalls),
-        [isGexV2Active, rawAllWalls, gexV2Asset, symKey]
-    );
+    const allWalls = payload?.all_walls || [];
 
     if (!payload) return null;
 
@@ -8422,8 +8406,8 @@ function SingleAssetCockpitView({ symKey, payload, manualMode = false, sessionDa
                     )}
                     {flipWall && (
                         <span style={{ display: "inline-flex", alignItems: "center", gap: 5, color: "var(--mw-text-3)" }}>
-                            <span style={{ width: 7, height: 2, backgroundColor: isGexV2Active ? "#38bdf8" : "var(--mw-flip)", display: "inline-block" }} />
-                            {isGexV2Active ? "Flip v2" : (simpleMode ? "Flip" : "FlipWall")} <strong style={{ fontWeight: 500, color: isGexV2Active ? "#38bdf8" : "var(--mw-flip)" }}>{fmtNum(flipWall.price, dec)}</strong>
+                            <span style={{ width: 7, height: 2, backgroundColor: "var(--mw-flip)", display: "inline-block" }} />
+                            {simpleMode ? "Flip" : "FlipWall"} <strong style={{ fontWeight: 500, color: "var(--mw-flip)" }}>{fmtNum(flipWall.price, dec)}</strong>
                         </span>
                     )}
                     {!simpleMode && localCallWall && (!flipWall || Math.abs(Number(localCallWall.price) - Number(flipWall.price)) > (symKey === "WDO" ? 0.5 : 5)) && (
@@ -8601,8 +8585,8 @@ function SingleAssetCockpitView({ symKey, payload, manualMode = false, sessionDa
                         )}
                         {flipWall && (
                             <span style={{ display: "inline-flex", alignItems: "center", gap: 6, color: "var(--mw-text-3)" }}>
-                                <span style={{ width: 8, height: 2, backgroundColor: isGexV2Active ? "#38bdf8" : "var(--mw-flip)", display: "inline-block" }} />
-                                {isGexV2Active ? "Flip v2" : (simpleMode ? "Flip" : "FlipWall")} <strong style={{ fontWeight: 500, color: isGexV2Active ? "#38bdf8" : "var(--mw-flip)" }}>{fmtNum(flipWall.price, dec)}</strong>
+                                <span style={{ width: 8, height: 2, backgroundColor: "var(--mw-flip)", display: "inline-block" }} />
+                                {simpleMode ? "Flip" : "FlipWall"} <strong style={{ fontWeight: 500, color: "var(--mw-flip)" }}>{fmtNum(flipWall.price, dec)}</strong>
                             </span>
                         )}
                         {!simpleMode && localCallWall && (!flipWall || Math.abs(Number(localCallWall.price) - Number(flipWall.price)) > (symKey === "WDO" ? 0.5 : 5)) && (
@@ -8700,10 +8684,6 @@ function SingleAssetCockpitView({ symKey, payload, manualMode = false, sessionDa
                     simpleMode={simpleMode}
                     prevClose={Number(payload.prev_close || 0)}
                     isPreMarket={isPreMarket}
-                    gexVersion={isLocalhostRuntime() ? gexVersion : "v1"}
-                    onToggleGexVersion={handleToggleGexVersion}
-                    gexV2Status={gexV2State.status}
-                    gexV2Asset={gexV2State.data?.[symKey] || null}
                     rastroContext={rastroContext}
                     capitalDrawerInfo={!manualMode && isWallsFlow ? {
                         isCollapsed: isCapitalCollapsed,

@@ -14,7 +14,6 @@ import MagicWallsMark from "./components/MagicWallsMark";
 import OptionsStrategyRadarPanel from "./components/OptionsStrategyRadarPanel";
 import BovaOptionsContextBar from "./components/BovaOptionsContextBar";
 import { RastroSentimentPointer } from "./components/RastroIradoContextBar";
-import GexV2LabPanel from "./components/GexV2LabPanel";
 import { API_BASE, isManualChartMode, isWallsFlowMode } from "./apiBase";
 import { authFetch, canAccessMediaStudio, isSaasAuthEnabled } from "./utils/saasAuth";
 import { isFirebaseMirrorEnabled, subscribeFirebaseCompass } from "./utils/firebaseMirror";
@@ -161,7 +160,7 @@ export default function App() {
     const histogramChartRef = useRef(null);
     const indexChartRef = useRef(null);
     const flowAccelerationChartRef = useRef(null);
-    const [workspaceTab, setWorkspaceTab] = useState("COCKPIT"); // "COCKPIT" | "OPTIONS_RADAR" | "GEX_V2"
+    const [workspaceTab, setWorkspaceTab] = useState("COCKPIT"); // "COCKPIT" | "OPTIONS_RADAR"
     const [manualSection, setManualSection] = useState("WALLS"); // "WALLS" | "OPTIONS_RADAR"
     const [compassData, setCompassData] = useState(null);
     const [compassError, setCompassError] = useState(null);
@@ -177,7 +176,7 @@ export default function App() {
     const [gexWalls, setGexWalls] = useState([]);
     const [rastroContext, setRastroContext] = useState(null);
     const [assetView, setAssetView] = useState(() => (typeof window !== "undefined" && window.innerWidth < 760 ? "WIN" : "DUAL"));
-    const [dualLayout, setDualLayout] = useState("stacked"); // "stacked" | "split"
+    const [dualLayout, setDualLayout] = useState("split"); // "stacked" | "split"
     const [winWidth, setWinWidth] = useState(() => (typeof window !== "undefined" ? window.innerWidth : 1440));
     const [panelMode, setPanelMode] = useState(() => {
         try {
@@ -1135,7 +1134,6 @@ export default function App() {
                                 {[
                                     { id: "COCKPIT", label: "Cockpit" },
                                     { id: "OPTIONS_RADAR", label: "Radar Opções" },
-                                    { id: "GEX_V2", label: "GEX v2 (Lab)" },
                                 ].map((tab) => (
                                     <button
                                         key={tab.id}
@@ -1526,10 +1524,6 @@ export default function App() {
                             simpleMode={isSimpleMode}
                             onChangeSimpleMode={(isSimple) => handleSetPanelMode(isSimple ? "simple" : "pro")}
                         />
-                    )}
-
-                    {!isManual && workspaceTab === "GEX_V2" && (
-                        <GexV2LabPanel apiBase={API_BASE} authFetch={authFetch} />
                     )}
                 </div>
 
