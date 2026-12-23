@@ -1,52 +1,49 @@
 =================================================================
   RELATORIO DIARIO DE TENDENCIA E MAGIC WALLS WALLS - NASDAQ 100 / USTEC (CBOE)
-  Vencimento de Referencia: 2026-12-22 (Multi-Exp: 24 vencs, Top OI: 2027-01-15) | Data Ref: 22/12/2026
+  Vencimento de Referencia: 2026-12-23 (Multi-Exp: 24 vencs, Top OI: 2027-01-15) | Data Ref: 23/12/2026
 =================================================================
 
 [+] STATUS DO MERCADO (REGIME GEX):
-    USTEC Atual:       27570.93  (NDX: 27897.92 | QQQ: $670.00)
-    Gamma Flip Point:  27483.57
+    USTEC Atual:       27545.33  (NDX: 27528.26 | QQQ: $669.60)
+    Gamma Flip Point:  27251.47
     Regime de Gamma:   POSITIVE GAMMA (Zona de Baixa Volatilidade / Hedge Comprado)
     Vies do Dia:       ALTA / LATERALIZACAO
     Dinamica de MM:    Os Market Makers estao comprados em Gamma. Eles amortecem os movimentos de preco comprando nas quedas e vendendo nas altas.
 
 [+] NIVEIS CRITICOS DA CURVA GAMMA:
-    [-] MIN GAMMA (Piso de Queda Livre)   : NQ 26223.36
-    [o] GAMMA FLIP (Divisor/Pivot do Dia)  : NQ 27483.57
-    [+] MAX GAMMA (Teto Gravitacional)    : NQ 28553.93
+    [-] MIN GAMMA (Piso de Queda Livre)   : NQ 26217.35
+    [o] GAMMA FLIP (Divisor/Pivot do Dia)  : NQ 27251.47
+    [+] MAX GAMMA (Teto Gravitacional)    : NQ 28181.33
 
 [+] MAGIC WALLS WALLS DETECTADAS (Strikes Proximos):
 -----------------------------------------------------------------
   TIPO       | STRIKE QQQ   | EQUIVALENTE NQ   | GEX NET ($ Milhoes)    | LARGURA
 -----------------------------------------------------------------
-  WALL *     | $692.00      | NQ 28801.72     | $             239.72M | Width 1
-  WALL *     | $689.00      | NQ 28701.71     | $             263.92M | Width 1
-  WALL *     | $687.00      | NQ 28601.71     | $             180.85M | Width 1
-  WALL *     | $684.00      | NQ 28501.70     | $             636.76M | Width 1
-  WALL *     | $682.00      | NQ 28401.69     | $             417.88M | Width 1
-  WALL **    | $680.00      | NQ 28301.69     | $             714.84M | Width 2
-  WALL *     | $677.00      | NQ 28201.68     | $             467.49M | Width 1
-  WALL **    | $675.00      | NQ 28101.68     | $             713.91M | Width 2
-  WALL *     | $672.00      | NQ 28001.67     | $             370.09M | Width 1
-  WALL ***   | $670.00      | NQ 27901.66     | $             729.25M | Width 3
-  WALL *     | $668.00      | NQ 27801.66     | $             244.92M | Width 1
-  WALL *     | $665.00      | NQ 27701.65     | $            -299.25M | Width 1
-  WALL *     | $663.00      | NQ 27601.65     | $             468.57M | Width 1
-  WALL *     | $660.00      | NQ 27501.64     | $             -78.96M | Width 1
-  WALL *     | $658.00      | NQ 27401.63     | $              44.46M | Width 1
-  WALL *     | $656.00      | NQ 27301.63     | $             -38.47M | Width 1
-  WALL *     | $653.00      | NQ 27201.62     | $             -76.75M | Width 1
-  WALL *     | $651.00      | NQ 27101.62     | $            -254.24M | Width 1
-  WALL *     | $648.00      | NQ 27001.61     | $            -193.02M | Width 1
-  WALL *     | $646.00      | NQ 26901.60     | $             -73.02M | Width 1
-  WALL *     | $644.00      | NQ 26801.60     | $             -23.27M | Width 1
-  WALL *     | $641.00      | NQ 26701.59     | $             -36.18M | Width 1
-  WALL *     | $639.00      | NQ 26601.59     | $            -318.29M | Width 1
-  WALL *     | $636.00      | NQ 26501.58     | $             -42.04M | Width 1
-  WALL *     | $634.00      | NQ 26401.57     | $            -136.41M | Width 1
-  WALL *     | $632.00      | NQ 26301.57     | $             -17.70M | Width 1
-  WALL *     | $629.00      | NQ 26201.56     | $            -223.29M | Width 1
-  WALL *     | $627.00      | NQ 26101.56     | $              -8.78M | Width 1
+  WALL *     | $693.00      | NQ 28507.52     | $             376.64M | Width 1
+  WALL *     | $691.00      | NQ 28407.49     | $             384.39M | Width 1
+  WALL *     | $688.00      | NQ 28307.47     | $             105.87M | Width 1
+  WALL *     | $686.00      | NQ 28207.44     | $             534.64M | Width 1
+  WALL *     | $684.00      | NQ 28107.41     | $             259.04M | Width 1
+  WALL **    | $681.00      | NQ 28007.39     | $             993.19M | Width 2
+  WALL *     | $679.00      | NQ 27907.36     | $             780.47M | Width 1
+  WALL **    | $676.00      | NQ 27807.34     | $             908.47M | Width 2
+  WALL *     | $674.00      | NQ 27707.31     | $             227.08M | Width 1
+  WALL ***   | $671.00      | NQ 27607.28     | $            1071.70M | Width 3
+  WALL *     | $669.00      | NQ 27507.26     | $             884.11M | Width 1
+  WALL *     | $666.00      | NQ 27407.23     | $             -35.86M | Width 1
+  WALL *     | $664.00      | NQ 27307.20     | $            -491.00M | Width 1
+  WALL *     | $662.00      | NQ 27207.18     | $            -164.79M | Width 1
+  WALL *     | $659.00      | NQ 27107.15     | $            -511.11M | Width 1
+  WALL *     | $657.00      | NQ 27007.12     | $            -300.87M | Width 1
+  WALL *     | $654.00      | NQ 26907.10     | $            -150.56M | Width 1
+  WALL *     | $652.00      | NQ 26807.07     | $             -89.35M | Width 1
+  WALL *     | $649.00      | NQ 26707.05     | $            -268.30M | Width 1
+  WALL *     | $647.00      | NQ 26607.02     | $            -153.45M | Width 1
+  WALL *     | $645.00      | NQ 26506.99     | $             -83.84M | Width 1
+  WALL *     | $642.00      | NQ 26406.97     | $             -81.17M | Width 1
+  WALL *     | $640.00      | NQ 26306.94     | $            -222.62M | Width 1
+  WALL *     | $637.00      | NQ 26206.91     | $             -38.04M | Width 1
+  WALL *     | $635.00      | NQ 26106.89     | $            -102.99M | Width 1
 -----------------------------------------------------------------
 Nota: As Magic Walls Walls acima mapeiam o Open Interest consolidado da CBOE (_NDX + QQQ).
 Zonas com largura 3 (***) sao os maiores imas gravitacionais e fortes suportes/resistencias.

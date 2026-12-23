@@ -1,22 +1,61 @@
 ============================================================
-  CALENDARIO ECONOMICO (BRASIL & EUA) - 22/12/2026
+  CALENDARIO ECONOMICO (BRASIL & EUA) - 23/12/2026
   Fuso Horario: Brasilia (GMT-3) | Fonte: Investing.com
 ============================================================
 
  [!] ALTO IMPACTO (Volatilidade Maxima / Foco Operacional):
-   - [12:00] [USD] Confiança do Consumidor CB (Dec) [Prev: 103,3]
+   - [09:00] [BRL] IPCA-15 (Mensal) (Dec) [Prev: 0,22%]
+   - [09:00] [BRL] IPCA-15 Acumulado 12 meses (Anual) (Dec) [Prev: 4,64%]
+   - [10:30] [USD] Núcleo do Índice de Preços PCE (Anual) (Nov) [Prev: 3,3%]
+   - [10:30] [USD] Núcleo do Índice de Preços PCE (Mensal) (Nov) [Prev: 0,3%]
+   - [10:30] [USD] Pedidos Iniciais por Seguro-Desemprego [Prev: 181K]
+   - [10:30] [USD] PIB dos EUA (Trimestral) (Q3) [Prev: 4,3% | Proj: 4,3%]
+   - [12:00] [USD] Venda de Casas Novas (Nov) [Prev: 701K]
+   - [12:30] [USD] Estoques de Petróleo Bruto [Prev: -2,074M]
 
  [*] MEDIO IMPACTO:
-   - [08:00] [BRL] Confiança do Consumidor FGV (Dec) [Prev: 83,5]
-   - [10:15] [USD] Variação semanal de empregos da ADP
-   - [18:30] [USD] Estoques de Petróleo Bruto Semanal API [Prev: -1,432M]
+   - [10:00] [USD] Licenças de Construção (Nov) [Prev: 1,191M]
+   - [10:30] [USD] Gastos Pessoais (Mensal) (Nov) [Prev: 0,3%]
+   - [10:30] [USD] Núcleo de Pedidos de Bens Duráveis (Mensal) (Nov) [Prev: 0,5%]
+   - [10:30] [USD] Núcleo de Preços PCE (Q3) [Prev: 2,50% | Proj: 2,50%]
+   - [10:30] [USD] Pedidos Contínuos por Seguro-Desemprego [Prev: 1.683K]
+   - [10:30] [USD] Pedidos de Bens Duravéis (Mensal) (Nov) [Prev: 0,2%]
+   - [10:30] [USD] Índice de Preços do PIB (Trimestral) (Q3) [Prev: 1,8% | Proj: 1,8%]
+   - [10:30] [USD] Índice de Preços PCE (Mensal) (Nov) [Prev: 0,3%]
+   - [10:30] [USD] Índice de Preços PCE (Anual) (Nov) [Prev: 3,8%]
+   - [12:00] [USD] Vendas de Casas Novas (Mensal) (Nov) [Prev: 14,2%]
+   - [12:30] [USD] Estoques de Petróleo em Cushing [Prev: -0,257M]
+   - [13:30] [USD] GDPNow do Fed de Atlanta (Q4)
+   - [14:30] [BRL] Fluxo Cambial Estrangeiro [Prev: -1,515B]
+   - [15:00] [USD] Contagem de Sondas Baker Hughes
+   - [15:00] [USD] Contagem Total de Sondas dos EUA por Baker Hughes
+   - [15:00] [USD] Leilão TIPS a 5 anos [Prev: 2,367%]
 
  [-] BAIXO IMPACTO / CFTC:
-   - [10:55] [USD] Índice Redbook (Anual) [Prev: 9,8%]
-   - [12:00] [USD] Índice de Embarques do Setor Industrial Richmond (Dec) [Prev: 2]
-   - [12:00] [USD] Índice de Manufatura Fed Richmond (Dec) [Prev: 3]
-   - [12:00] [USD] Índice do Setor de Serviços Richmond (Dec) [Prev: -7]
-   - [13:30] [USD] Leilão Americano Bill a 52 semanas [Prev: 4,365%]
-   - [15:00] [USD] Massa Monetária (Agregado M2) (Mensal) (Nov) [Prev: 23,53T]
+   - [09:00] [USD] Juros de Hipotecas de 30 anos MBA [Prev: 7,32%]
+   - [09:00] [USD] Pedidos de Hipotecas MBA (Semanal) [Prev: -0,9%]
+   - [09:00] [USD] Pedidos de Refinanciamento Hipotecário [Prev: 502,7]
+   - [09:00] [USD] Índice de Compras MBA [Prev: 148,7]
+   - [09:00] [USD] Índice do Mercado Hipotecário [Prev: 200,9]
+   - [10:00] [USD] Licenças de Construção (Mensal) (Nov) [Prev: -8,2%]
+   - [10:30] [USD] Consumo Pessoal Real (Mensal) (Nov) [Prev: 0,0%]
+   - [10:30] [USD] Gasto dos Consumidores (Q3) [Prev: 4,2% | Proj: 4,2%]
+   - [10:30] [USD] Lucros Corporativos (Trimestral) (Q3) [Prev: 3,8% | Proj: 3,8%]
+   - [10:30] [USD] Média de Pedidos de Seguro-Desemprego (4 Semanas) [Prev: 187,00K]
+   - [10:30] [USD] Núcleo de Encomendas de Bens de Capital (Mensal) (Nov) [Prev: 1,2%]
+   - [10:30] [USD] Pedidos de Bens Duráveis ​​Excl. Defesa (Mensal) (Nov) [Prev: 0,4%]
+   - [10:30] [USD] PIB - Vendas (Q3) [Prev: 2,6% | Proj: 2,6%]
+   - [10:30] [USD] Preços do PCE (Q3) [Prev: 2,1% | Proj: 2,1%]
+   - [10:30] [USD] Renda Pessoal (Mensal) (Nov) [Prev: 0,7%]
+   - [12:00] [USD] Despesas de Consumo Pessoal (PCE) - Fed Dallas (Nov) [Prev: 2,80%]
+   - [12:30] [USD] Atividade das refinarias de Petróleo pela EIA (Semanal) [Prev: -0,272M]
+   - [12:30] [USD] EIA - Taxas semanais de utilização de refinarias (Semanal) [Prev: -0,8%]
+   - [12:30] [USD] Estoques de Gasolina [Prev: 3,109M]
+   - [12:30] [USD] Estoques de Óleo para Aquecimento [Prev: 0,159M]
+   - [12:30] [USD] Importações de Petróleo Bruto [Prev: -1,690M]
+   - [12:30] [USD] Produção de Combustível Destilado [Prev: 0,024M]
+   - [12:30] [USD] Produção de Gasolina [Prev: -0,022M]
+   - [12:30] [USD] Relatório Semanal EIA de Estoques de Destilados [Prev: 0,637M]
+   - [14:00] [USD] Estoque de Gás Natural [Prev: -55B]
 
 ============================================================
