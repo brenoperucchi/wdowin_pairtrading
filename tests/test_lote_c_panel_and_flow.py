@@ -158,6 +158,7 @@ class TestLoteCPanelAndWatchdog(unittest.TestCase):
         spawned_cmds = []
         with (
             patch.object(keep_dashboards_alive, "kill_port_processes"),
+            patch.object(keep_dashboards_alive, "_write_backend_start_stamp"),  # não mexer na carência do vigia real
             patch.object(
                 keep_dashboards_alive,
                 "_spawn_detached",
