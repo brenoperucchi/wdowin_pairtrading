@@ -184,7 +184,8 @@ def get_wdo_price(ref_date=None, extra_symbols=None, expected_date=None, strict_
                 prices = {sym: got.close}
                 for other in (extra_symbols or ()):
                     o = (other or "").strip().upper()
-                    if o and o != sym and re.match(r'^WDO[A-Z]\d{2}$', o):
+                    if (o and o != sym and re.match(r'^WDO[A-Z]\d{2}$', o)
+                            and not is_mt5_symbol_expired(o, ref_date=ref_date)):
                         got_o = d1_price.stored_offline(o, exp_day)
                         if got_o:
                             prices[o] = got_o.close

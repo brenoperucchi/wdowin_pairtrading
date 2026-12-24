@@ -233,3 +233,22 @@ def test_wdo_com_mt5_fechado_usa_a_gravacao_da_noite(monkeypatch):
     monkeypatch.setattr(main_dol, "get_b3_expected_wdo_contract", lambda *a, **k: ("WDOF27", "WDOZ26"))
     price, sym, prices = main_dol.get_wdo_price(datetime.date(2026, 11, 30), expected_date=D1, strict_expected_date=True)
     assert (price, sym) == (5550.5, "WDOF27") and prices == {"WDOF27": 5550.5}
+
+
+def test_wdo_com_mt5_fechado_ignora_contrato_extra_vencido(monkeypatch):
+    pytest.importorskip("pandas")
+    # ressalva do Miqueias na issue #7: com o terminal aberto o contrato vencido já era pulado; fechado, não
+    from gex.engine import main_dol
+
+    closes = {"WDOF27": 5400.0, "WDOZ26": 5380.0, "WDOG27": 5420.0}
+    monkeypatch.setattr(main_dol, "init_mt5_robust", lambda *_: False)
+    monkeypatch.setattr(main_dol, "get_b3_expected_wdo_contract", lambda *a, **k: ("WDOF27", "WDOZ26"))
+    monkeypatch.setattr(main_dol.d1_price, "stored_offline",
+                        lambda sym, day, path=None: d1_price.D1Close(sym, day, closes[sym], 0, "gravado"))
+
+    def contratos(ref):
+        return set(main_dol.get_wdo_price(ref, extra_symbols=["WDOZ26", "WDOG27"], expected_date=D1,
+                                          strict_expected_date=True)[2])
+
+    assert contratos(datetime.date(2026, 12, 2)) == {"WDOF27", "WDOG27"}  # WDOZ26 venceu em 01/12
+    assert contratos(datetime.date(2026, 11, 30)) == {"WDOF27", "WDOZ26", "WDOG27"}  # ainda valia
