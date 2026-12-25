@@ -324,6 +324,48 @@ def _next_b3_business_day(d):
     return nxt
 
 
+def _coerce_b3_date(val):
+    if isinstance(val, datetime):
+        return val.date()
+    if hasattr(val, "year") and hasattr(val, "month") and hasattr(val, "day"):
+        return val
+    return datetime.fromisoformat(str(val).strip()[:10]).date()
+
+
+def get_b3_holiday_dates(start_year: int, end_year: int):
+    """Lista ordenada de datas sem pregão B3 no intervalo de anos [start_year, end_year] (G-3)."""
+    y0 = min(int(start_year), int(end_year))
+    y1 = max(int(start_year), int(end_year))
+    out = set()
+    for yr in range(y0, y1 + 1):
+        for mo, dy in _BR_HOLIDAYS_FIXED:
+            out.add(datetime(yr, mo, dy).date())
+        easter = _easter_date(yr)
+        out.add(easter - timedelta(days=48))
+        out.add(easter - timedelta(days=47))
+        out.add(easter - timedelta(days=2))
+        out.add(easter + timedelta(days=60))
+    return sorted(out)
+
+
+def count_b3_business_days(start_date, end_date) -> int:
+    """
+    Conta pregões B3 no intervalo semi-aberto (start_date, end_date], usando o calendário
+    oficial `_is_b3_business_day` (inclui feriados móveis, 24/12 e 31/12).
+    """
+    d0 = _coerce_b3_date(start_date)
+    d1 = _coerce_b3_date(end_date)
+    if d1 <= d0:
+        return 0
+    cnt = 0
+    cur = d0 + timedelta(days=1)
+    while cur <= d1:
+        if _is_b3_business_day(cur):
+            cnt += 1
+        cur += timedelta(days=1)
+    return cnt
+
+
 def get_b3_win_expiry_date(year, month):
     """
     Retorna a data de vencimento do contrato futuro de Índice (WIN/IND) na B3

@@ -26,14 +26,18 @@ def _norm_wall_type(raw_t):
     return str(raw_t)
 
 
-def export_to_mt5_common(walls, ref_date=None, session_date=None, current_win=None):
+def export_to_mt5_common(walls, ref_date=None, session_date=None, current_win=None, engine=None):
     """
     Exporta os níveis GEX Magic Walls do WIN para a pasta universal Common\\Files do MetaTrader 5:
       1. magicwalls_gex_win_daily.csv   -> Níveis ativos para o pregão de hoje (Operação ao Vivo / Demo)
       2. magicwalls_gex_win_history.csv -> Histórico completo sincronizado com irai_live.db + pregão atual
                                            (Permite rodar Backtest no Strategy Tester do MT5 e plotar histórico)
       3. magicwalls_gex_win_daily.json  -> Espelho JSON local do nó Firebase (/daily_levels/win_gex)
+
+    Com `engine` ("v1", "v2"...) grava os mesmos arquivos com o sufixo do motor (magicwalls_gex_win_daily_v2.csv). O
+    histórico do motor começa vazio: o histórico sem sufixo pode misturar motores e não serve de ponto de partida.
     """
+    sfx = f"_{engine}" if engine else ""
     common_dir = get_mt5_common_files_dir()
     project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     local_mt5_dir = os.path.join(project_root, "mt5", "Files")
@@ -64,7 +68,7 @@ def export_to_mt5_common(walls, ref_date=None, session_date=None, current_win=No
 
     daily_content = "\n".join(daily_lines) + "\n"
     for target_dir in (common_dir, local_mt5_dir):
-        daily_path = os.path.join(target_dir, "magicwalls_gex_win_daily.csv")
+        daily_path = os.path.join(target_dir, f"magicwalls_gex_win_daily{sfx}.csv")
         with open(daily_path, "w", encoding="ascii", errors="ignore") as f:
             f.write(daily_content)
 
@@ -77,7 +81,7 @@ def export_to_mt5_common(walls, ref_date=None, session_date=None, current_win=No
         "walls": walls,
     }
     for target_dir in (common_dir, local_mt5_dir):
-        json_path = os.path.join(target_dir, "magicwalls_gex_win_daily.json")
+        json_path = os.path.join(target_dir, f"magicwalls_gex_win_daily{sfx}.json")
         with open(json_path, "w", encoding="utf-8") as f:
             json.dump(json_payload, f, indent=2)
 
@@ -85,8 +89,8 @@ def export_to_mt5_common(walls, ref_date=None, session_date=None, current_win=No
     db_path = r"C:\Users\ryzen\Downloads\Antigravity\rastro_irado\data\irai_live.db"
     hist_map = {}  # session_date -> list of (type, price, width)
 
-    existing_hist = os.path.join(local_mt5_dir, "magicwalls_gex_win_history.csv")
-    if not os.path.exists(existing_hist):
+    existing_hist = os.path.join(local_mt5_dir, f"magicwalls_gex_win_history{sfx}.csv")
+    if not engine and not os.path.exists(existing_hist):
         existing_hist = os.path.join(local_mt5_dir, "jumba_gex_win_history.csv")
     if os.path.exists(existing_hist):
         with open(existing_hist, "r", encoding="utf-8", errors="ignore") as f:
@@ -98,7 +102,7 @@ def export_to_mt5_common(walls, ref_date=None, session_date=None, current_win=No
                     d = parts[0]
                     hist_map.setdefault(d, []).append((parts[1], float(parts[2]), int(parts[3])))
 
-    if os.path.exists(db_path):
+    if not engine and os.path.exists(db_path):
         try:
             conn = sqlite3.connect(db_path)
             cur = conn.cursor()
@@ -137,7 +141,7 @@ def export_to_mt5_common(walls, ref_date=None, session_date=None, current_win=No
 
     hist_content = "\n".join(hist_lines) + "\n"
     for target_dir in (common_dir, local_mt5_dir):
-        hist_path = os.path.join(target_dir, "magicwalls_gex_win_history.csv")
+        hist_path = os.path.join(target_dir, f"magicwalls_gex_win_history{sfx}.csv")
         with open(hist_path, "w", encoding="ascii", errors="ignore") as f:
             f.write(hist_content)
 
@@ -145,13 +149,16 @@ def export_to_mt5_common(walls, ref_date=None, session_date=None, current_win=No
     return common_dir
 
 
-def export_wdo_to_mt5_common(walls, ref_date=None, session_date=None, current_wdo=None):
+def export_wdo_to_mt5_common(walls, ref_date=None, session_date=None, current_wdo=None, engine=None):
     """
     Exporta os níveis GEX Magic Walls do WDO/DOL para Common\\Files e mt5\\Files:
       1. magicwalls_gex_wdo_daily.csv   -> Níveis ativos para o pregão atual
       2. magicwalls_gex_wdo_history.csv -> Histórico completo acumulado + pregão atual
       3. magicwalls_gex_wdo_daily.json  -> Espelho JSON local
+
+    `engine`: mesmos arquivos com o sufixo do motor, como em export_to_mt5_common.
     """
+    sfx = f"_{engine}" if engine else ""
     common_dir = get_mt5_common_files_dir()
     project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     local_mt5_dir = os.path.join(project_root, "mt5", "Files")
@@ -174,13 +181,13 @@ def export_wdo_to_mt5_common(walls, ref_date=None, session_date=None, current_wd
 
     daily_content = "\n".join(daily_lines) + "\n"
     for target_dir in (common_dir, local_mt5_dir):
-        with open(os.path.join(target_dir, "magicwalls_gex_wdo_daily.csv"), "w", encoding="ascii", errors="ignore") as f:
+        with open(os.path.join(target_dir, f"magicwalls_gex_wdo_daily{sfx}.csv"), "w", encoding="ascii", errors="ignore") as f:
             f.write(daily_content)
 
     # Atualiza magicwalls_gex_wdo_history.csv preservando datas anteriores
     hist_map = {}
-    existing_hist = os.path.join(local_mt5_dir, "magicwalls_gex_wdo_history.csv")
-    if not os.path.exists(existing_hist):
+    existing_hist = os.path.join(local_mt5_dir, f"magicwalls_gex_wdo_history{sfx}.csv")
+    if not engine and not os.path.exists(existing_hist):
         existing_hist = os.path.join(local_mt5_dir, "jumba_gex_wdo_history.csv")
     if os.path.exists(existing_hist):
         with open(existing_hist, "r", encoding="utf-8", errors="ignore") as f:
@@ -208,14 +215,14 @@ def export_wdo_to_mt5_common(walls, ref_date=None, session_date=None, current_wd
 
     hist_content = "\n".join(hist_lines) + "\n"
     for target_dir in (common_dir, local_mt5_dir):
-        with open(os.path.join(target_dir, "magicwalls_gex_wdo_history.csv"), "w", encoding="ascii", errors="ignore") as f:
+        with open(os.path.join(target_dir, f"magicwalls_gex_wdo_history{sfx}.csv"), "w", encoding="ascii", errors="ignore") as f:
             f.write(hist_content)
 
     try:
         import json
         gex_data_dir = os.path.join(project_root, "gex", "data")
         os.makedirs(gex_data_dir, exist_ok=True)
-        with open(os.path.join(gex_data_dir, "magicwalls_gex_wdo_daily.json"), "w", encoding="utf-8") as jf:
+        with open(os.path.join(gex_data_dir, f"magicwalls_gex_wdo_daily{sfx}.json"), "w", encoding="utf-8") as jf:
             json.dump({"session_date": session_date_str, "current_wdo": current_wdo, "walls": walls}, jf, indent=2)
     except Exception:
         pass
