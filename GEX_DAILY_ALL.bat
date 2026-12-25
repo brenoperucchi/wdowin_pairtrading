@@ -1,4 +1,6 @@
 @echo off
+rem Motor de GEX principal deste computador (o ks4 declara o dele em run_gex.sh)
+if not defined MW_GEX_ENGINE set MW_GEX_ENGINE=v2
 echo ==================================================
 echo   MAGIC WALLS GEX WALLS - ATUALIZACAO DIARIA (14 ATIVOS)
 echo ==================================================
@@ -123,7 +125,7 @@ echo [SYNC] Sincronizando GEX e Pine Script com IRAI + Firebase (rastromacro.web
 echo.
 
 echo Salvando relatorios e indicador consolidado no Git...
-git add -f "gex/data/*.csv" "gex/docs/magicwalls_neologica" "gex/docs/MagicWallManual.nts" "gex/docs/magicwalls_tradingview.pine" "gex/docs/DAILY_REPORT*.txt" "gex/docs/DAILY_ECONOMIC_CALENDAR.txt"
+git add -f "gex/data/b3_gex_history_2026.csv" "gex/docs/magicwalls_neologica" "gex/docs/MagicWallManual.nts" "gex/docs/magicwalls_tradingview.pine" "gex/docs/DAILY_REPORT*.txt" "gex/docs/DAILY_ECONOMIC_CALENDAR.txt"
 git commit -m "chore(gex): atualizacao consolidada de GEX para 15 ativos e relatorios diarios"
 
 echo.

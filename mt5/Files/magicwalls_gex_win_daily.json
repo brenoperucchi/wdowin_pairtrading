@@ -1,31 +1,17 @@
 {
-  "session_date": "2026-12-18",
-  "ref_oi_date": "2026-12-17",
-  "current_win": 168300.0,
-  "last_update": "2026-12-18T10:32:30.770761+00:00",
+  "session_date": "2026-12-23",
+  "ref_oi_date": "2026-12-22",
+  "current_win": 168430.0,
+  "last_update": "2026-12-23T20:51:42.905185+00:00",
   "walls": [
     {
-      "price": 157854.13,
-      "type": "Wall",
-      "color": "#ffffff",
-      "width": 1,
-      "style": 0,
-      "strike_ibov": 155000,
-      "gex": -2305994633.4825826,
-      "gex_side": "PUT",
-      "is_local_call_wall": false,
-      "is_local_put_wall": false,
-      "is_strike_flip": false,
-      "local_wall_tier": "STANDARD"
-    },
-    {
-      "price": 158872.544,
+      "price": 158477.415,
       "type": "Wall",
       "color": "#ffffff",
       "width": 1,
       "style": 0,
       "strike_ibov": 156000,
-      "gex": -69023421.41679221,
+      "gex": -55921239.082721196,
       "gex_side": "PUT",
       "is_local_call_wall": false,
       "is_local_put_wall": false,
@@ -33,13 +19,13 @@
       "local_wall_tier": "STANDARD"
     },
     {
-      "price": 159890.958,
+      "price": 159493.296,
       "type": "Wall",
       "color": "#ffffff",
       "width": 1,
       "style": 0,
       "strike_ibov": 157000,
-      "gex": -119825731.3453022,
+      "gex": -136161187.38974562,
       "gex_side": "PUT",
       "is_local_call_wall": false,
       "is_local_put_wall": false,
@@ -47,13 +33,13 @@
       "local_wall_tier": "STANDARD"
     },
     {
-      "price": 160909.371,
+      "price": 160509.177,
       "type": "Wall",
       "color": "#ffffff",
       "width": 1,
       "style": 0,
       "strike_ibov": 158000,
-      "gex": -2018250590.4514732,
+      "gex": -1656933305.2212572,
       "gex_side": "PUT",
       "is_local_call_wall": false,
       "is_local_put_wall": false,
@@ -61,13 +47,13 @@
       "local_wall_tier": "STANDARD"
     },
     {
-      "price": 161927.785,
+      "price": 161525.058,
       "type": "Wall",
       "color": "#ffffff",
       "width": 1,
       "style": 0,
       "strike_ibov": 159000,
-      "gex": -2684339278.229542,
+      "gex": -1954549180.651281,
       "gex_side": "PUT",
       "is_local_call_wall": false,
       "is_local_put_wall": false,
@@ -75,13 +61,13 @@
       "local_wall_tier": "STANDARD"
     },
     {
-      "price": 162946.199,
+      "price": 162540.939,
       "type": "Wall",
       "color": "#ffffff",
-      "width": 1,
+      "width": 2,
       "style": 0,
       "strike_ibov": 160000,
-      "gex": -3516899851.9788313,
+      "gex": -3845101512.0275607,
       "gex_side": "PUT",
       "is_local_call_wall": false,
       "is_local_put_wall": false,
@@ -89,13 +75,13 @@
       "local_wall_tier": "SECONDARY"
     },
     {
-      "price": 163964.613,
+      "price": 163556.819,
       "type": "Wall",
       "color": "#ffffff",
       "width": 1,
       "style": 0,
       "strike_ibov": 161000,
-      "gex": -1721476816.2648969,
+      "gex": -1556409831.0125647,
       "gex_side": "PUT",
       "is_local_call_wall": false,
       "is_local_put_wall": false,
@@ -103,13 +89,13 @@
       "local_wall_tier": "STANDARD"
     },
     {
-      "price": 164983.026,
+      "price": 164572.7,
       "type": "Wall",
       "color": "#ffffff",
       "width": 1,
       "style": 0,
       "strike_ibov": 162000,
-      "gex": -289720515.75866187,
+      "gex": -235409403.90119687,
       "gex_side": "PUT",
       "is_local_call_wall": false,
       "is_local_put_wall": false,
@@ -117,13 +103,13 @@
       "local_wall_tier": "STANDARD"
     },
     {
-      "price": 166001.44,
+      "price": 165588.581,
       "type": "Wall",
       "color": "#ffffff",
       "width": 1,
       "style": 0,
       "strike_ibov": 163000,
-      "gex": -1171169109.6416254,
+      "gex": -376652522.8273525,
       "gex_side": "PUT",
       "is_local_call_wall": false,
       "is_local_put_wall": false,
@@ -131,13 +117,13 @@
       "local_wall_tier": "STANDARD"
     },
     {
-      "price": 167019.854,
+      "price": 166604.462,
       "type": "Wall",
       "color": "#ffffff",
-      "width": 1,
+      "width": 2,
       "style": 0,
       "strike_ibov": 164000,
-      "gex": -3729548273.492584,
+      "gex": -3046470613.0649137,
       "gex_side": "PUT",
       "is_local_call_wall": false,
       "is_local_put_wall": false,
@@ -145,13 +131,13 @@
       "local_wall_tier": "SECONDARY"
     },
     {
-      "price": 168038.268,
+      "price": 167620.343,
       "type": "Wall",
       "color": "#ffffff",
       "width": 3,
       "style": 0,
       "strike_ibov": 165000,
-      "gex": -9369067738.71964,
+      "gex": -7325076669.147774,
       "gex_side": "PUT",
       "is_local_call_wall": false,
       "is_local_put_wall": true,
@@ -159,13 +145,13 @@
       "local_wall_tier": "PRIMARY"
     },
     {
-      "price": 169056.681,
+      "price": 168636.224,
       "type": "Wall",
       "color": "#ffffff",
       "width": 2,
       "style": 0,
       "strike_ibov": 166000,
-      "gex": -6288625355.5406885,
+      "gex": -4967651464.2972145,
       "gex_side": "PUT",
       "is_local_call_wall": false,
       "is_local_put_wall": false,
@@ -173,13 +159,13 @@
       "local_wall_tier": "SECONDARY"
     },
     {
-      "price": 170075.095,
+      "price": 169652.105,
       "type": "Wall",
       "color": "#ffffff",
       "width": 1,
       "style": 0,
       "strike_ibov": 167000,
-      "gex": -78226166.90279862,
+      "gex": -73497419.80471878,
       "gex_side": "PUT",
       "is_local_call_wall": false,
       "is_local_put_wall": false,
@@ -187,13 +173,13 @@
       "local_wall_tier": "STANDARD"
     },
     {
-      "price": 171093.509,
+      "price": 170667.986,
       "type": "Wall",
       "color": "#ffffff",
       "width": 1,
       "style": 0,
       "strike_ibov": 168000,
-      "gex": -800629431.6944268,
+      "gex": -1024693487.4039497,
       "gex_side": "PUT",
       "is_local_call_wall": false,
       "is_local_put_wall": false,
@@ -201,13 +187,13 @@
       "local_wall_tier": "STANDARD"
     },
     {
-      "price": 172111.923,
+      "price": 171683.866,
       "type": "Wall",
       "color": "#ffffff",
       "width": 1,
       "style": 0,
       "strike_ibov": 169000,
-      "gex": 67017891.184818625,
+      "gex": 430079746.0562418,
       "gex_side": "CALL",
       "is_local_call_wall": false,
       "is_local_put_wall": false,
@@ -215,13 +201,13 @@
       "local_wall_tier": "SECONDARY"
     },
     {
-      "price": 173130.336,
+      "price": 172699.747,
       "type": "Wall",
       "color": "#ffffff",
       "width": 1,
       "style": 0,
       "strike_ibov": 170000,
-      "gex": 1232072301.7577572,
+      "gex": 1772436967.0437245,
       "gex_side": "CALL",
       "is_local_call_wall": false,
       "is_local_put_wall": false,
@@ -229,13 +215,13 @@
       "local_wall_tier": "STANDARD"
     },
     {
-      "price": 174148.75,
+      "price": 173715.628,
       "type": "Wall",
       "color": "#ffffff",
       "width": 1,
       "style": 0,
       "strike_ibov": 171000,
-      "gex": 1351960718.6947024,
+      "gex": 1695136861.5382314,
       "gex_side": "CALL",
       "is_local_call_wall": false,
       "is_local_put_wall": false,
@@ -243,13 +229,13 @@
       "local_wall_tier": "STANDARD"
     },
     {
-      "price": 175167.164,
+      "price": 174731.509,
       "type": "Wall",
       "color": "#ffffff",
-      "width": 2,
+      "width": 3,
       "style": 0,
       "strike_ibov": 172000,
-      "gex": 5057494137.794629,
+      "gex": 8228023967.828058,
       "gex_side": "CALL",
       "is_local_call_wall": true,
       "is_local_put_wall": false,
@@ -257,13 +243,13 @@
       "local_wall_tier": "PRIMARY"
     },
     {
-      "price": 176185.578,
+      "price": 175747.39,
       "type": "Wall",
       "color": "#ffffff",
       "width": 1,
       "style": 0,
       "strike_ibov": 173000,
-      "gex": 1123890322.0936437,
+      "gex": 1315662294.1387992,
       "gex_side": "CALL",
       "is_local_call_wall": false,
       "is_local_put_wall": false,
@@ -271,13 +257,13 @@
       "local_wall_tier": "STANDARD"
     },
     {
-      "price": 177203.991,
+      "price": 176763.271,
       "type": "Wall",
       "color": "#ffffff",
       "width": 1,
       "style": 0,
       "strike_ibov": 174000,
-      "gex": 497936147.4314141,
+      "gex": 1393284612.3107839,
       "gex_side": "CALL",
       "is_local_call_wall": false,
       "is_local_put_wall": false,
@@ -285,7 +271,21 @@
       "local_wall_tier": "STANDARD"
     },
     {
-      "price": 158363.337,
+      "price": 177779.152,
+      "type": "Wall",
+      "color": "#ffffff",
+      "width": 1,
+      "style": 0,
+      "strike_ibov": 175000,
+      "gex": 848535272.0070295,
+      "gex_side": "CALL",
+      "is_local_call_wall": false,
+      "is_local_put_wall": false,
+      "is_strike_flip": false,
+      "local_wall_tier": "STANDARD"
+    },
+    {
+      "price": 158985.356,
       "type": "MidWall",
       "color": "#808080",
       "width": 1,
@@ -293,7 +293,7 @@
       "gex": 0
     },
     {
-      "price": 159381.751,
+      "price": 160001.236,
       "type": "MidWall",
       "color": "#808080",
       "width": 1,
@@ -301,7 +301,7 @@
       "gex": 0
     },
     {
-      "price": 160400.165,
+      "price": 161017.117,
       "type": "MidWall",
       "color": "#808080",
       "width": 1,
@@ -309,7 +309,7 @@
       "gex": 0
     },
     {
-      "price": 161418.578,
+      "price": 162032.998,
       "type": "MidWall",
       "color": "#808080",
       "width": 1,
@@ -317,7 +317,7 @@
       "gex": 0
     },
     {
-      "price": 162436.992,
+      "price": 163048.879,
       "type": "MidWall",
       "color": "#808080",
       "width": 1,
@@ -325,7 +325,7 @@
       "gex": 0
     },
     {
-      "price": 163455.406,
+      "price": 164064.759,
       "type": "MidWall",
       "color": "#808080",
       "width": 1,
@@ -333,7 +333,7 @@
       "gex": 0
     },
     {
-      "price": 164473.82,
+      "price": 165080.641,
       "type": "MidWall",
       "color": "#808080",
       "width": 1,
@@ -341,7 +341,7 @@
       "gex": 0
     },
     {
-      "price": 165492.233,
+      "price": 166096.522,
       "type": "MidWall",
       "color": "#808080",
       "width": 1,
@@ -349,7 +349,7 @@
       "gex": 0
     },
     {
-      "price": 166510.647,
+      "price": 167112.402,
       "type": "MidWall",
       "color": "#808080",
       "width": 1,
@@ -357,7 +357,7 @@
       "gex": 0
     },
     {
-      "price": 167529.061,
+      "price": 168128.283,
       "type": "MidWall",
       "color": "#808080",
       "width": 1,
@@ -365,7 +365,7 @@
       "gex": 0
     },
     {
-      "price": 168547.475,
+      "price": 169144.165,
       "type": "MidWall",
       "color": "#808080",
       "width": 1,
@@ -373,7 +373,7 @@
       "gex": 0
     },
     {
-      "price": 169565.888,
+      "price": 170160.046,
       "type": "MidWall",
       "color": "#808080",
       "width": 1,
@@ -381,7 +381,7 @@
       "gex": 0
     },
     {
-      "price": 170584.302,
+      "price": 171175.926,
       "type": "MidWall",
       "color": "#808080",
       "width": 1,
@@ -389,7 +389,7 @@
       "gex": 0
     },
     {
-      "price": 171602.716,
+      "price": 172191.807,
       "type": "MidWall",
       "color": "#808080",
       "width": 1,
@@ -397,7 +397,7 @@
       "gex": 0
     },
     {
-      "price": 172621.13,
+      "price": 173207.688,
       "type": "MidWall",
       "color": "#808080",
       "width": 1,
@@ -405,7 +405,7 @@
       "gex": 0
     },
     {
-      "price": 173639.543,
+      "price": 174223.568,
       "type": "MidWall",
       "color": "#808080",
       "width": 1,
@@ -413,7 +413,7 @@
       "gex": 0
     },
     {
-      "price": 174657.957,
+      "price": 175239.449,
       "type": "MidWall",
       "color": "#808080",
       "width": 1,
@@ -421,7 +421,7 @@
       "gex": 0
     },
     {
-      "price": 175676.371,
+      "price": 176255.331,
       "type": "MidWall",
       "color": "#808080",
       "width": 1,
@@ -429,7 +429,7 @@
       "gex": 0
     },
     {
-      "price": 176694.785,
+      "price": 177271.212,
       "type": "MidWall",
       "color": "#808080",
       "width": 1,
@@ -437,29 +437,29 @@
       "gex": 0
     },
     {
-      "price": 175873.5,
+      "price": 186030.935,
       "type": "MaxGamma",
       "color": "#00ff00",
       "width": 3,
       "style": 0,
-      "gex": 2254223750.318302
+      "gex": 50269236775.29524
     },
     {
-      "price": 163086.083,
+      "price": 159671.64,
       "type": "MinGamma",
       "color": "#ff0000",
       "width": 3,
       "style": 0,
-      "gex": -34543795041.55463
+      "gex": -30202193789.204464
     },
     {
-      "price": 174993.414,
+      "price": 169797.162,
       "type": "GammaFlip",
       "color": "#ffff00",
       "width": 2,
       "style": 0,
       "gex": 0,
-      "factor": 1.0184137434420326
+      "factor": 1.01588086636067
     }
   ]
 }

@@ -31,7 +31,7 @@ import pandas as pd
 from core.profit_wall_players_engine import _load_profit_min_index
 from gex.engine.b3_dol_parser import parse_b3_oi
 from gex.engine.b3_parser import _get_ibov_expiration
-from gex.engine.mt5_prices import get_b3_expected_win_contract
+from gex.engine.mt5_prices import count_b3_business_days, get_b3_expected_win_contract
 
 MT5_FILES_DIR = os.path.join(PROJECT_ROOT, "mt5", "Files")
 GEX_DATA_DIR = os.path.join(PROJECT_ROOT, "gex", "data")
@@ -393,7 +393,7 @@ def _infer_win_factor_from_walls(wall_prices: List[float], d_str: str) -> float:
     """Infere o fator IBOV->WIN embutido nas próprias Walls da sessão."""
     s_date = dt_date.fromisoformat(d_str)
     _, _, win_exp_dt = get_b3_expected_win_contract(s_date)
-    win_days = max(1, int(np.busday_count(d_str, win_exp_dt.isoformat())))
+    win_days = max(1, count_b3_business_days(d_str, win_exp_dt))
     theo_f = 1.14 ** (win_days / 252.0)
     wp = sorted({float(p) for p in wall_prices if p > 0})
     if len(wp) < 2:
@@ -505,7 +505,7 @@ def _build_recent_walls_gex_by_date(asset: str, df_walls: pd.DataFrame, max_date
 
         factor = _infer_win_factor_from_walls(prices, d_str)
         spot_est = float(np.median(prices))
-        T_val = max(1.0 / 252.0, int(np.busday_count(d_str, front_exp[:10])) / 252.0)
+        T_val = max(1.0 / 252.0, count_b3_business_days(d_str, front_exp[:10]) / 252.0)
         iv = 0.20
         sqT = math.sqrt(T_val)
 

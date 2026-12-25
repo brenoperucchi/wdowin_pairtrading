@@ -36,8 +36,8 @@ AUTO_RADAR_MAX_OPEN_PER_SYMBOL = 2
 
 
 def is_auto_radar_enabled() -> bool:
-    """Retorna True quando novas entradas automáticas (AUTO_RADAR, Cap-6) estão habilitadas (padrão: true)."""
-    return os.getenv("AUTO_RADAR_ENABLED", "true").strip().lower() in ("1", "true", "yes", "on")
+    """Retorna True quando novas entradas automáticas (AUTO_RADAR, Cap-6) estão habilitadas (padrão: false, desligado em 23/12/2026)."""
+    return os.getenv("AUTO_RADAR_ENABLED", "false").strip().lower() in ("1", "true", "yes", "on")
 
 
 def _safe_round(val: Optional[float], ndigits: int = 2) -> Optional[float]:

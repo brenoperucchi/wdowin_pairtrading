@@ -1,4 +1,6 @@
 @echo off
+rem Motor de GEX principal deste computador (o ks4 declara o dele em run_gex.sh)
+if not defined MW_GEX_ENGINE set MW_GEX_ENGINE=v2
 REM ============================================================
 REM  Wrapper para execucao agendada do GEX Daily Update (14 Ativos)
 REM  Gera log com data no nome do arquivo automaticamente

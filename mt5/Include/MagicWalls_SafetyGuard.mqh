@@ -36,6 +36,9 @@ private:
    ulong             m_last_stop_log_ms;
    bool              m_halted;
    string            m_reason;
+   double            m_halt_day;       // dia (yyyymmdd) da trava; 0 = erro de configuracao, nao expira
+   int               m_reject_streak;  // recusas seguidas da corretora
+   double            m_reject_day;     // dia em que o envio foi suspenso por recusas
    bool              m_license_enabled;
    string            m_kill_prefix;
    CMagicWallsLicenseGuard m_license;
@@ -78,6 +81,9 @@ public:
       m_last_stop_log_ms = 0;
       m_halted = false;
       m_reason = "";
+      m_halt_day = 0.0;
+      m_reject_streak = 0;
+      m_reject_day = 0.0;
       m_license_enabled = false;
       m_kill_prefix = "";
       ArrayResize(m_order_ms, 0);
@@ -95,6 +101,9 @@ public:
       m_last_stop_log_ms = 0;
       m_halted = false;
       m_reason = "";
+      m_halt_day = 0.0;
+      m_reject_streak = 0;
+      m_reject_day = 0.0;
       m_license_enabled = false;
       m_kill_prefix = "";
       ArrayResize(m_order_ms, 0);
@@ -150,6 +159,7 @@ public:
       if(m_halted)
          return;
       m_halted = true;
+      m_halt_day = TodayKey();
       m_reason = why;
       if(!MQLInfoInteger(MQL_TESTER))
          GlobalVariableSet(KillName(), TodayKey());
@@ -175,7 +185,16 @@ public:
    bool              CheckGlobalKill()
      {
       if(m_halted)
-         return true;
+        {
+         // Trava diaria expira na virada do dia; erro de configuracao (m_halt_day=0) permanece
+         if(MQLInfoInteger(MQL_TESTER) || m_halt_day <= 0.0 || TodayKey() < m_halt_day + 0.5)
+            return true;
+         PrintFormat("[%s KILL-SWITCH] %s | Trava de %.0f expirada na virada do dia (%s). Rearmado.", m_tag, _Symbol, m_halt_day, m_reason);
+         m_halted = false;
+         m_halt_day = 0.0;
+         m_reason = "";
+         ArrayResize(m_order_ms, 0);
+        }
       if(MQLInfoInteger(MQL_TESTER))
          return false;
       if(GlobalVariableCheck(KillName()))
@@ -200,6 +219,7 @@ public:
         {
          // Nao grava kill global: e erro de configuracao deste EA, nao loop de mercado
          m_halted = true;
+         m_halt_day = 0.0;
          m_reason = "Conta NETTING com EA individual: use o Portfolio Master (um unico EA por ativo)";
          string msg = StringFormat("[%s KILL-SWITCH] %s | %s", m_tag, _Symbol, m_reason);
          Print(msg);
@@ -207,11 +227,42 @@ public:
         }
      }
 
+   // Recusa da corretora (ex.: cadastro pendente): apos 3 seguidas, suspende novos envios ate amanha.
+   // Reiniciar o EA libera antes, para quando a causa ja foi resolvida.
+   void              NoteSendResult(const bool accepted, const uint retcode, const string comment)
+     {
+      if(MQLInfoInteger(MQL_TESTER))
+         return;
+      if(accepted)
+        {
+         m_reject_streak = 0;
+         return;
+        }
+      if(retcode != TRADE_RETCODE_REJECT && retcode != TRADE_RETCODE_TRADE_DISABLED)
+         return;
+      m_reject_streak++;
+      if(m_reject_streak < 3)
+         return;
+      m_reject_streak = 0;
+      m_reject_day = TodayKey();
+      string msg = StringFormat("[%s RECUSA] %s | 3 recusas seguidas da corretora (%u: %s). Envio suspenso ate amanha ou ate reiniciar o EA.",
+                                m_tag, _Symbol, retcode, comment);
+      Print(msg);
+      Alert(msg);
+     }
+
+   bool              IsRejectBlocked()
+     {
+      return (!MQLInfoInteger(MQL_TESTER) && m_reject_day > 0.0 && TodayKey() < m_reject_day + 0.5);
+     }
+
    // Gate obrigatorio antes de QUALQUER ordem que possa abrir/aumentar exposicao.
    // reduces_only=true: ordem que apenas reduz exposicao (fechamento) - liberada mesmo com teto bruto.
    bool              AllowOrder(double vol, bool reduces_only=false)
      {
       if(CheckGlobalKill())
+         return false;
+      if(!reduces_only && IsRejectBlocked())
          return false;
       if(!reduces_only && IsDailyStopActive())
         {
@@ -439,6 +490,17 @@ string MW_GetActiveB3WinSymbol(const datetime ref_t)
    return StringFormat("WIN%s%02d", code, active_y % 100);
   }
 
+// R-0.5/R-0.6: rolagem WDO antecipada, IGUAL a gex/engine/mt5_prices.py::_WDO_EARLY_ROLL_DATES.
+// Sem isto o MQL so troca no ultimo pregao do mes (30/12/2026) e o Python troca em 28/12/2026:
+// WDO-05/WDO-10 voltariam o grafico para WDOF27 em 28-29/12 com Walls ja na escala do WDOG27.
+// Ao mudar a tabela Python, mude aqui tambem (o teste test_wdo_roll_parity.py compara os dois).
+int MW_WdoEarlyRollDay(const int year, const int month)
+  {
+   if(year == 2026 && month == 12)
+      return 28;
+   return 0;
+  }
+
 string MW_GetActiveB3WdoSymbol(const datetime ref_t)
   {
    datetime use_t = (ref_t >= D'2025.01.01') ? ref_t : TimeLocal();
@@ -452,7 +514,9 @@ string MW_GetActiveB3WdoSymbol(const datetime ref_t)
    TimeToStruct(nxt_t, dt_nxt);
 
    int act_y = dt_eff.year;
-   int act_m = (dt_nxt.mon != dt_eff.mon) ? (dt_eff.mon + 2) : (dt_eff.mon + 1);
+   int early_d = MW_WdoEarlyRollDay(dt_eff.year, dt_eff.mon);
+   bool early_roll = (early_d > 0 && dt_eff.day >= early_d);
+   int act_m = (dt_nxt.mon != dt_eff.mon || early_roll) ? (dt_eff.mon + 2) : (dt_eff.mon + 1);
    if(act_m > 12)
      {
       act_m -= 12;

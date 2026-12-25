@@ -37,6 +37,7 @@ from gex.engine.mt5_prices import (
     init_mt5_robust,
     get_b3_expected_win_contract,
     get_b3_expected_wdo_contract,
+    count_b3_business_days,
 )
 from gex.engine.mt5_exporter import get_mt5_common_files_dir, _norm_wall_type
 
@@ -314,7 +315,7 @@ def calculate_dol_walls_official(df_dol: pd.DataFrame, current_wdo: float, ref_d
     for exp_val in selected_expiries:
         opt_wdo_sym = _wdo_symbol_for_expiry(exp_val)
         exp_dt = datetime.date.fromisoformat(exp_val[:10])
-        b_days = max(1, int(np.busday_count(ref_date_str, exp_dt.isoformat())))
+        b_days = max(1, count_b3_business_days(ref_date_str, exp_dt))
         t_val = max(1 / 252, b_days / 252)
         if opt_wdo_sym == active_contract:
             carry_ratio = 1.0
@@ -542,7 +543,7 @@ def backfill_b3_gex_history():
         r_selic = get_selic_for_date(session_str)
 
         _, _, win_expiry_date = get_b3_expected_win_contract(ref_obj)
-        win_expiry_days = max(1, int(np.busday_count(ref_obj.isoformat(), win_expiry_date.isoformat())))
+        win_expiry_days = max(1, count_b3_business_days(ref_obj, win_expiry_date))
         theo_win_factor = (1 + r_selic) ** (win_expiry_days / 252)
 
         f_win = prices_win.get(ref_str) or prices_win.get(session_str)
@@ -576,7 +577,7 @@ def backfill_b3_gex_history():
                     if not df_use_ib.empty:
                         front_exp_ib = sorted(df_use_ib["expiry"].unique())[0]
                         exp_dt_ib = datetime.date.fromisoformat(front_exp_ib[:10])
-                        exp_days_opt = max(1, int(np.busday_count(ref_str, exp_dt_ib.isoformat())))
+                        exp_days_opt = max(1, count_b3_business_days(ref_str, exp_dt_ib))
 
                     old_stdout = sys.stdout
                     sys.stdout = io.StringIO()

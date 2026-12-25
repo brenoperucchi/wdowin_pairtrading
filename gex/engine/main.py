@@ -5,7 +5,7 @@ import os
 from .b3_parser import get_b3_options_data
 from .gex_engines import run_all
 from .firebase_publisher import push_walls_to_firebase
-from .mt5_prices import get_mt5_prices
+from .mt5_prices import _is_b3_business_day, get_mt5_prices
 
 
 def get_yfinance_ibov_close(target_date):
@@ -40,12 +40,10 @@ BR_HOLIDAYS_FIXED = {
 }
 
 def is_b3_trading_day(d):
-    """Retorna True se d for dia de semana e não for feriado nacional."""
-    if d.weekday() >= 5: # 5 = Saturday, 6 = Sunday
-        return False
-    if (d.month, d.day) in BR_HOLIDAYS_FIXED:
-        return False
-    return True
+    """Retorna True se d for dia útil oficial B3 (inclui feriados móveis, 24/12 e 31/12)."""
+    if isinstance(d, datetime.datetime):
+        d = d.date()
+    return _is_b3_business_day(d)
 
 def get_previous_trading_day(ref_date=None):
     """

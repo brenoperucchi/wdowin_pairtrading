@@ -14,6 +14,7 @@ import MagicWallsMark from "./components/MagicWallsMark";
 import LiveDot from "./components/LiveDot";
 import OptionsStrategyRadarPanel from "./components/OptionsStrategyRadarPanel";
 import BovaOptionsContextBar from "./components/BovaOptionsContextBar";
+import { RastroSentimentPointer } from "./components/RastroIradoContextBar";
 import { API_BASE, COMPASS_BASE, isManualChartMode, isWallsFlowMode, userCan } from "./apiBase";
 import { authFetch, canAccessMediaStudio, isSaasAuthEnabled } from "./utils/saasAuth";
 import { decideDay } from "./utils/storedDays";
@@ -191,6 +192,7 @@ export default function App() {
     const portfolioEtagRef = useRef("");
     const compassEtagRef = useRef("");
     const [gexWalls, setGexWalls] = useState([]);
+    const [rastroContext, setRastroContext] = useState(null);
     const [assetParam, setAssetParam] = useUrlParam("asset");
     const assetView = parseEnum(assetParam, ["win", "wdo", "dual"], "dual").toUpperCase(); // tela estreita força WIN em effectiveAssetView
     const setAssetView = useCallback((v) => setAssetParam(String(v).toLowerCase()), [setAssetParam]);
@@ -227,6 +229,32 @@ export default function App() {
     const isManual = isManualChartMode();
     const isWallsFlow = isWallsFlowMode();
     const isViewingHistory = selectedDate !== "";
+
+    useEffect(() => {
+        if (isManual) return undefined;
+        let cancelled = false;
+        const rastroDate = selectedDate || "";
+        const qs = rastroDate ? `?date=${encodeURIComponent(rastroDate)}` : "";
+        const loadRastro = () => {
+            authFetch(`${API_BASE}/api/rastro-irado/context${qs}`)
+                .then((r) => (r.ok ? r.json() : null))
+                .then((json) => {
+                    if (!cancelled && json) setRastroContext(json);
+                })
+                .catch(() => {
+                    if (!cancelled) setRastroContext((prev) => prev || { ok: false, error: "Conexão indisponível" });
+                });
+        };
+        loadRastro();
+        if (rastroDate) {
+            return () => { cancelled = true; };
+        }
+        const timer = setInterval(loadRastro, 15000);
+        return () => {
+            cancelled = true;
+            clearInterval(timer);
+        };
+    }, [isManual, selectedDate]);
 
     // Listener or Fetcher for GEX Walls
     useEffect(() => {
@@ -1165,6 +1193,7 @@ export default function App() {
                     )}
 
                     <div className="topbar-right" style={{ gap: 10 }}>
+                        {!isManual && rastroContext?.flow && <RastroSentimentPointer rastroContext={rastroContext} selectedDate={selectedDate} />}
                         {/* Status verdadeiro do feed (estático, zero pulsar falso). Dia passado não tem selo: o dia já aparece
                             nos botões de data e no seletor (o antigo "Replay · dd/mm" não era replay, só outro pregão). */}
                         {!(isHistoricalCompass && !isClosedEmpty) && <div style={{
@@ -1261,6 +1290,7 @@ export default function App() {
                             dualLayout={canSplitDual ? dualLayout : "stacked"}
                             onChangeDualLayout={!isManual && canSplitDual ? setDualLayout : undefined}
                             simpleMode={isSimpleMode}
+                            rastroContext={rastroContext}
                         />
                     )}
 

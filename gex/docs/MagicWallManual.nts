@@ -1,8 +1,8 @@
 Input
-  GammaMax(178423.3);       // Valor do Max Gamma do dia
-  GammaMin(163442.8);       // Valor do Min Gamma do dia
-  GammaFlip(172224.9);      // Valor do Gamma Flip do dia
-  FatorConversao(1.018273); // Fator teorico (Ex: 1.002117 para WIN, ou 1.000 para DOL)
+  GammaMax(186030.9);       // Valor do Max Gamma do dia
+  GammaMin(159671.6);       // Valor do Min Gamma do dia
+  GammaFlip(169797.2);      // Valor do Gamma Flip do dia
+  FatorConversao(1.015881); // Fator teorico (Ex: 1.002117 para WIN, ou 1.000 para DOL)
   Espacamento(1000);        // Espaçamento dos strikes (Ex: 1000 para WIN, ou 10 para DOL)
   CentroPersonalizado(0.0); // Se > 0, força este valor como strike central (Ex: 175000) em vez de calcular do Flip
   CorWallsAlta(clLime);     // Cor das Walls acima do Flip (Call/GEX +)

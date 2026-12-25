@@ -187,3 +187,17 @@ def test_ks4_declares_its_engine_and_deploy_checks_the_engine_files():
     assert "MW_GEX_ENGINE=v1" in (root / "deploy/ks4/container/run_gex.sh").read_text(encoding="utf-8")
     for name in ("gex_engines", "gex_v1_win", "gex_v1_wdo", "gex_v2_win", "gex_v2_wdo", "wall_structure"):
         assert engine_drift._matches(f"gex/engine/{name}.py")
+
+
+def test_carnival_and_year_end_are_not_trading_days():
+    assert not main.is_b3_trading_day(datetime.date(2026, 2, 17))
+    assert not main.is_b3_trading_day(datetime.datetime(2026, 12, 31, 10))
+    assert main.is_b3_trading_day(datetime.date(2026, 12, 28))
+
+
+@pytest.mark.parametrize("name", ["GEX_DAILY.bat", "GEX_DAILY_ALL.bat", "GEX_DAILY_SCHEDULED.bat"])
+def test_windows_routines_keep_v2_as_primary(name):
+    """Sem isso o computador do Miqueias voltaria ao v1 sem aviso."""
+    import pathlib
+    text = (pathlib.Path(__file__).resolve().parents[1] / name).read_text(encoding="utf-8")
+    assert text.index("set MW_GEX_ENGINE=v2") < text.index("python.exe")
