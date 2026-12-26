@@ -6,7 +6,7 @@ import numpy as np
 from .b3_parser import get_b3_options_data
 from .walls_calculator import calculate_gex_profile
 from .firebase_publisher import push_walls_to_firebase
-from .mt5_prices import _is_b3_business_day, count_b3_business_days, get_mt5_prices, get_option_price
+from .mt5_prices import _is_b3_business_day, count_b3_business_days, get_mt5_prices, get_option_price, last_b3_session
 from .black76 import black76_call_price, black76_put_price, implied_volatility_newton_raphson
 
 
@@ -153,7 +153,7 @@ def get_expected_trading_day():
             if r_wd.status_code == 200:
                 raw_wd = r_wd.json().strip('"')
                 b3_date_str = raw_wd.split("T")[0]
-                return datetime.date.fromisoformat(b3_date_str)
+                return last_b3_session(datetime.date.fromisoformat(b3_date_str))
         except Exception:
             pass
 

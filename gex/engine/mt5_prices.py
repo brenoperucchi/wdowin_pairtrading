@@ -317,6 +317,13 @@ def _is_b3_business_day(d):
     return d not in movable
 
 
+def last_b3_session(d):
+    """O próprio dia, se teve pregão, ou o pregão anterior. A API de workday da B3 devolve dias sem pregão, como 24/12."""
+    while not _is_b3_business_day(d):
+        d -= timedelta(days=1)
+    return d
+
+
 def _next_b3_business_day(d):
     nxt = d + timedelta(days=1)
     while not _is_b3_business_day(nxt):

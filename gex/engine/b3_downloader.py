@@ -141,7 +141,8 @@ def download_b3_positions(target_date=None):
             r_wd = requests.get("https://arquivos.b3.com.br/bdi/table/workday?", timeout=10)
             if r_wd.status_code == 200:
                 raw_wd = r_wd.json().strip('"')
-                calc_date = raw_wd.split("T")[0]
+                from .mt5_prices import last_b3_session
+                calc_date = last_b3_session(datetime.fromisoformat(raw_wd.split("T")[0]).date()).isoformat()
         except Exception:
             pass
             
