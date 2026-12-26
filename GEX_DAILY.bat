@@ -1,6 +1,4 @@
 @echo off
-rem Motor de GEX principal deste computador (o ks4 declara o dele em run_gex.sh)
-if not defined MW_GEX_ENGINE set MW_GEX_ENGINE=v2
 echo ==================================================
 echo   GEX MAGIC WALLS WALLS - ATUALIZACAO DIARIA (17:00)
 echo ==================================================

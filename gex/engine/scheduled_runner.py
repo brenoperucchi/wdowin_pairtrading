@@ -238,7 +238,7 @@ def run_full_gex_pipeline():
     # Os CSVs brutos da B3 ("Posições em aberto") ficam só no disco, fora do Git.
     # O commit leva apenas estes caminhos: trabalho em andamento na pasta não entra junto.
     candidates = [
-        "gex/data/b3_gex_history_2026.csv", "gex/data/gamma_flip_v2_history.csv", "gex/data/*.json",
+        "gex/data/b3_gex_history_2026.csv", "gex/data/*.json",
         "gex/docs/magicwalls_neologica", "gex/docs/MagicWallManual.nts",
         "gex/docs/magicwalls_tradingview.pine", "gex/docs/DAILY_REPORT*.txt",
         "gex/docs/DAILY_ECONOMIC_CALENDAR.txt",

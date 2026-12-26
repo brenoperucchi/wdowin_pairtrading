@@ -6,8 +6,6 @@
 #   esperado esta completo (>1 MB); ate la o timer tenta de novo.
 export WINEPREFIX=/home/mt5/.mt5 WINEDEBUG=-all TZ=BRT3 PYTHONIOENCODING=utf-8
 export LC_ALL=C.UTF-8 LANG=C.UTF-8 GEX_SCHEDULED=1
-# Motor principal deste ambiente (painel e robôs). Os outros também rodam e gravam arquivos com o próprio sufixo.
-export MW_GEX_ENGINE=v1
 export MW_MT5_PATH="C:/MT5-a/terminal64.exe"
 cd /home/mt5/.mt5/drive_c/magicwalls || exit 1
 mkdir -p gex/docs gex/data gex/data/bak

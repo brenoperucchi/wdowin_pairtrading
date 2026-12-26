@@ -3325,19 +3325,6 @@ def delete_options_strategy_radar_journal_entry(pos_id: str):
     except Exception as e:
         return JSONResponse(status_code=500, content={"ok": False, "error": str(e)})
 
-@app.get("/api/gex-v2-audit")
-def get_gex_v2_audit(date_str: str = None, force: int = 0):
-    """Auditoria paralela SOMENTE-LOCAL GEX v1 vs GEX v2 (Regra 5: MT5 continua em v1)."""
-    try:
-        from gex.engine.gex_v2_calculator import build_gex_v2_comparison_payload
-        res = build_gex_v2_comparison_payload(date_str=date_str, force=bool(force))
-        status_code = 200 if res.get("ok") else 404
-        return JSONResponse(status_code=status_code, content=res)
-    except Exception as e:
-        import traceback
-        traceback.print_exc()
-        return JSONResponse(status_code=500, content={"ok": False, "error": str(e)})
-
 
 _rastro_irado_cache = {"ts": 0.0, "payload": None}
 _rastro_irado_lock = threading.Lock()

@@ -1,3 +1,0 @@
-session_date;asset;ref_oi_date;front_expiry;spot;gamma_flip_v1;gamma_flip_v2;gamma_flip_v2_45d;flip_diff_pts;regime_v1;regime_v2;du_b3;iv_v2_pct;mt5_connected;generated_at
-2026-12-23;WDO;2026-12-22;2027-01-04;5658.0;5381.57;5385.76;;4.19;POSITIVE_GAMMA;POSITIVE_GAMMA;5;12.0;True;2026-12-23 08:40:32
-2026-12-23;WIN;2026-12-22;2027-01-13;168430.0;172370.57;169659.92;169497.61;-2710.7;NEGATIVE_GAMMA;NEGATIVE_GAMMA;12;22.0;True;2026-12-23 08:40:32

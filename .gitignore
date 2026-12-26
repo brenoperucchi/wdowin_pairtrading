@@ -77,7 +77,3 @@ deploy/ks4/profit-rtd/*.tsv
 .codegraph/
 .codegraph-*/
 
-
-# Arquivos diários por motor de GEX (gerados)
-mt5/Files/magicwalls_gex_*_v[0-9]*
-gex/data/magicwalls_gex_*_v[0-9]*
