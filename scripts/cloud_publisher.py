@@ -32,6 +32,7 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 from cloud_saas.security import compute_push_signature, notify_admin_telegram
+from core.atomic_json import write_json_atomic
 from scripts.painel_publico import _sanitize_etapa1, _sanitize_etapa1_5176
 
 try:
@@ -322,6 +323,7 @@ class CloudPublisher:
         self._radar_mtime = 0.0
         self._radar_snaps: dict[str, Any] = {}
         self._radar_req_ts = 0.0
+        self._radar_reqs: Optional[list] = None  # últimos pedidos gravados em requests.json
 
     def _ops_calendar(self) -> Optional[dict[str, Any]]:
         """Calendário das operações, remontado só quando algum arquivo do registro muda."""
@@ -349,7 +351,8 @@ class CloudPublisher:
         if mt != self._radar_mtime:
             try:
                 with open(path, encoding="utf-8") as f:
-                    self._radar_snaps = _options_radar_snapshots(json.load(f))
+                    raw = f.read()  # solta o arquivo antes de interpretar: aberto, ele impede o worker de gravar
+                self._radar_snaps = _options_radar_snapshots(json.loads(raw))
                 self._radar_mtime = mt
             except Exception as exc:
                 print(f"[options_radar] bundle ilegível: {exc!r}", flush=True)
@@ -374,11 +377,9 @@ class CloudPublisher:
             reqs = resp.json().get("requests") or []
         except Exception:
             return
-        path = os.path.join(OPTIONS_RADAR_DIR, "requests.json")
-        tmp = path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(reqs, f, ensure_ascii=False)
-        os.replace(tmp, path)
+        # Só grava quando muda. Se o worker estiver lendo, a próxima volta (2 s) tenta de novo.
+        if reqs != self._radar_reqs and write_json_atomic(os.path.join(OPTIONS_RADAR_DIR, "requests.json"), reqs, wait_s=0.2):
+            self._radar_reqs = reqs
 
     def close(self) -> None:
         self._local.close()

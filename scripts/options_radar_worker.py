@@ -18,7 +18,6 @@ import argparse
 import json
 import os
 import sys
-import tempfile
 import threading
 import time
 import traceback
@@ -26,6 +25,8 @@ from datetime import datetime
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
+
+from core.atomic_json import write_json_atomic  # noqa: E402
 
 DEFAULT_DIR = os.environ.get("MW_OPTIONS_RADAR_DIR") or os.path.join(ROOT, "data", "options_radar")
 CYCLE_LIVE_S = 180.0      # mesmo cache do screener no pregão (core/b3_options_strategy_radar.py)
@@ -43,14 +44,6 @@ def analyze_key(symbol: str, expiry: str = "") -> str:
     sym = "".join(c for c in str(symbol or "").upper() if c.isalnum())[:12]
     exp = str(expiry or "").strip()[:10] or "default"
     return f"options_radar_analyze_{sym}_{exp}"
-
-
-def write_json_atomic(path: str, obj) -> None:
-    d = os.path.dirname(path)
-    fd, tmp = tempfile.mkstemp(dir=d, prefix=".tmp_", suffix=".json")
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump(obj, f, ensure_ascii=False, separators=(",", ":"), default=str)
-    os.replace(tmp, path)
 
 
 class RadarWorker:
@@ -71,6 +64,7 @@ class RadarWorker:
         self.on_demand: dict[tuple[str, str], float] = {}   # (símbolo, vencimento) -> último pedido
         self.tickers: dict[str, float] = {}                  # ticker -> último pedido
         self.done_at: dict[str, float] = {}                  # chave do pedido -> quando foi atendido
+        self.unsaved = False                                 # a última gravação achou o bundle ocupado
 
     # ---------- MT5 ----------
     def connect(self) -> bool:
@@ -93,7 +87,9 @@ class RadarWorker:
         with self.state_lock:
             self.bundle["generated_at"] = time.time()
             self.bundle["generated_at_brt"] = datetime.now().strftime("%d/%m/%Y %H:%M:%S")
-            write_json_atomic(self.bundle_path, self.bundle)
+            self.unsaved = not write_json_atomic(self.bundle_path, self.bundle)
+        if self.unsaved:
+            log("bundle ocupado pelo publicador; grava de novo em 2 s")
 
     def put(self, name: str, value) -> None:
         with self.state_lock:
@@ -225,6 +221,8 @@ class RadarWorker:
             while not stop.is_set():
                 try:
                     self.serve_requests()
+                    if self.unsaved:
+                        self.save()
                 except Exception:
                     traceback.print_exc()
                 stop.wait(2.0)
